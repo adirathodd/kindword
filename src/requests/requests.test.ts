@@ -1432,10 +1432,16 @@ describe("a database pool timeout (pool-leak follow-up, D-11)", () => {
   it("fails the run when the outcome write times out after a send, and never sends that row again", async () => {
     await twoDue();
     // First row: its claim commits and the text goes out, then the outcome write and both retries time out.
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => errors.mockRestore());
     const spy = poolGoneAfter(1);
     await expect(send(DUE)).rejects.toThrow("timeout exceeded when trying to connect");
     expect(spy).toHaveBeenCalledTimes(4); // claim + 3 outcome tries; the second row is not claimed
     expect(sms.sent).toHaveLength(1);
+    // The stuck row's ID still reaches the operator log, under its own tag, with no number or text.
+    const logged = errors.mock.calls.flat().join(" ");
+    expect(logged).toMatch(/send_due_requests_outcome: row failed id=\S+ error=pool_timeout/);
+    for (const x of [PHONE, EMAIL, "+12015550111", "lee@example.test"]) expect(logged).not.toContain(x);
     spy.mockRestore();
     expect(await send(plus(DUE, 60_000))).toMatchObject({ sent: 1 }); // only the row never claimed
     expect(sms.sent).toHaveLength(2);

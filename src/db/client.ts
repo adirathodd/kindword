@@ -30,6 +30,8 @@ export function isPoolUnavailable(e: unknown): boolean {
   return false;
 }
 
+// Keep these options the same as the base drizzle(...) call in createDb (logger, casing, cache if ever added), or
+// transactions would run without them.
 const clientDb = (client: PoolClient) => drizzle({ client, schema });
 
 // drizzle-orm 0.45's transaction() checks a client out of the pool and runs BEGIN before its
