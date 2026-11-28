@@ -18,7 +18,7 @@
 // Results are counts and short codes only: never phone numbers, emails, message text, review text or names.
 import { isNotNull, and } from "drizzle-orm";
 import { draftModelFromEnv } from "../ai/config";
-import { db } from "../db/client";
+import { db, isPoolUnavailable } from "../db/client";
 import { sheetSources } from "../db/schema";
 import { ResendEmail, resendConfigFromEnv } from "../email/resend";
 import { BusinessProfileClient, googleOAuthConfigFromEnv } from "../google/businessProfile";
@@ -89,6 +89,7 @@ export const JOBS: Record<string, () => Promise<JobResult>> = {
             outcomes.push(r.ok ? "ok" : r.error);
             if (r.ok) rows.push(...r.rows.map((x) => x.status));
           } catch (e) {
+            if (isPoolUnavailable(e)) throw e; // database unreachable for every sheet: fail the step (D-11 retry)
             outcomes.push(e instanceof GoogleSheetsError ? e.code : "error"); // one sheet's failure skips only that sheet
           }
         }

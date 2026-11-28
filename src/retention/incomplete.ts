@@ -25,8 +25,9 @@ export class RetentionPurgeIncompleteError extends Error {
 }
 
 // Stop a purge after this many connection failures in a row: the database itself is then likely unreachable.
-// drizzle's transaction() does not release its pool client when BEGIN fails, so carrying on through every due item
-// could exhaust the pool (10 clients, shared with the other purge steps) and hang the job instead of failing it.
+// Carrying on through every due item would spend up to 10 s per item on a pool timeout (POOL_CONNECTION_TIMEOUT_MS)
+// and could run the job past its time limit instead of failing it. (A failed BEGIN no longer leaks its pool client:
+// src/db/client.ts releases it.)
 // Only connection-level failures count (see countsTowardStop): an SQL error inside the transaction is rolled back and
 // its client released, so businesses that always fail for their own reason never block the others. A success
 // resets the count.

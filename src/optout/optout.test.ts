@@ -1,7 +1,7 @@
 // Runs against the Postgres in DATABASE_URL. Fake data only: 555-01xx numbers, example.test emails.
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { db } from "../db/client";
 import * as s from "../db/schema";
 import type { InboundSms, SmsProvider } from "../sms/provider";
@@ -379,6 +379,32 @@ describe("confirmation outbox (audit F-9-2)", () => {
     const runs = await Promise.all([sendPendingConfirmations(sms), sendPendingConfirmations(sms)]);
     expect(runs.reduce((n, r) => n + r.sent, 0)).toBe(1);
     expect(sms.sent).toHaveLength(1);
+  });
+
+  it("a pool timeout after the text went out fails the run and leaves the outcome unknown (D-11)", async () => {
+    sms.send = async () => {
+      throw new DOMException("timed out", "TimeoutError"); // the webhook's attempt: lost before Twilio took it
+    };
+    await expect(handleInboundSms(sms, inbound("STOP"))).rejects.toThrow();
+    await age(90);
+    sms = new FakeSms();
+    // The job's updates: expire old rows, claim this one, then mark it sent; the last one times out.
+    const real = db.update.bind(db);
+    let n = 0;
+    const spy = vi.spyOn(db, "update").mockImplementation(((...args: Parameters<typeof real>) => {
+      if (n++ >= 2) throw new Error("timeout exceeded when trying to connect");
+      return real(...args);
+    }) as typeof db.update);
+    onTestFinished(() => spy.mockRestore());
+    await expect(sendPendingConfirmations(sms)).rejects.toThrow("timeout exceeded when trying to connect");
+    expect(sms.sent).toHaveLength(1);
+    expect(spy).toHaveBeenCalledTimes(3); // not recorded as a send error (that would mark it pending: a resend)
+    spy.mockRestore();
+    expect(await row()).toMatchObject({ status: "sending" });
+
+    await age(90);
+    expect(await sendPendingConfirmations(sms)).toMatchObject({ sent: 0, alreadySent: 1, open: 0 });
+    expect(sms.sent).toHaveLength(1); // the retried run looked it up first: no second confirmation
   });
 
   it("a confirmed, Twilio-handled or repeated opt-out leaves nothing for the job", async () => {

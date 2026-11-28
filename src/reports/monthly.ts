@@ -21,7 +21,7 @@
 // lock, an audit row (month=YYYY-MM, no figures) checked before sending and written in the same transaction, and a
 // stable provider idempotency key. The hourly monthly-report job runs it (src/jobs/jobs.ts, vercel.json).
 import { and, count, eq, exists, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
-import { db as defaultDb, type Db } from "../db/client";
+import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
 import { auditLog, locations, oauthTokens, replyDrafts, reviewRequests, suppressionList, visits } from "../db/schema";
 import type { EmailMessage, EmailProvider } from "../email/provider";
 import { GoogleReviewsError, type GoogleReview, type ReviewSource } from "../google/businessProfile";
@@ -401,6 +401,7 @@ export async function sendMonthlyReports(
       });
       if (sent) result.sent++;
     } catch (err) {
+      if (isPoolUnavailable(err)) throw err; // database unreachable for every location: fail the run (D-11 retry)
       // The email provider refused or timed out, or the time zone is bad: no send recorded, so the next run tries
       // again under the same idempotency key. No details logged (they may hold the address); the failure record for
       // operator alerts holds the location, the month and an error code only.

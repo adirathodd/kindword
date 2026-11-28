@@ -8,7 +8,7 @@
 //   sent to a suppressed number, so any such text is the confirmation.
 // Results are counts only, never phone numbers or message text.
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { db as defaultDb, type Db } from "../db/client";
+import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
 import { businesses, locations, optOutConfirmations, suppressionList } from "../db/schema";
 import type { SmsProvider } from "../sms/provider";
 
@@ -103,6 +103,9 @@ export async function sendPendingConfirmations(sms: ConfirmationSms, db: Db = de
       await setStatus(r.id, "sent", db);
       out.sent++;
     } catch (e) {
+      // Database unreachable (for example when marking a sent text): fail the run (D-11 retry). The row stays
+      // "sending", so the next run looks the text up before sending again.
+      if (isPoolUnavailable(e)) throw e;
       await recordSendError(r.id, e, db);
       if ((e as { recipientOptedOut?: unknown } | null)?.recipientOptedOut === true) out.provider++;
       else {

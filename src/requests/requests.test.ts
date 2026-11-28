@@ -1393,3 +1393,77 @@ describe("a database error after the provider call (O-46-1)", () => {
     expect(email.sent).toHaveLength(1); // only the handled row's fallback
   });
 });
+
+describe("a database pool timeout (pool-leak follow-up, D-11)", () => {
+  // The exact error pg-pool throws when no connection frees up within connectionTimeoutMillis.
+  const poolTimeout = () => new Error("timeout exceeded when trying to connect");
+  // Lets the first `ok` db.transaction calls run, then times every later one out (the pool is gone).
+  const poolGoneAfter = (ok: number) => {
+    const real = db.transaction.bind(db);
+    let n = 0;
+    const spy = vi.spyOn(db, "transaction").mockImplementation((async (...args: Parameters<typeof real>) => {
+      if (n++ >= ok) throw poolTimeout();
+      return real(...args);
+    }) as typeof db.transaction);
+    onTestFinished(() => spy.mockRestore());
+    return spy;
+  };
+  const twoDue = async () => {
+    const t = await makeTenant();
+    const v1 = await t.visit(await t.customer());
+    const v2 = await t.visit(await t.customer({ phone: "+12015550111", mail: "lee@example.test" }));
+    await scheduleReviewRequests({ now: VISIT });
+    return { t, v1, v2 };
+  };
+
+  it("fails the send run at the first row instead of trying every row", async () => {
+    const { v1, v2 } = await twoDue();
+    const spy = poolGoneAfter(0);
+    await expect(send(DUE)).rejects.toThrow("timeout exceeded when trying to connect");
+    expect(spy).toHaveBeenCalledTimes(1); // the second row is not tried
+    expect(sms.sent).toEqual([]);
+    spy.mockRestore();
+    // Nothing was claimed, so the retried run sends both.
+    expect(await send(DUE)).toMatchObject({ sent: 2 });
+    expect((await one(v1)).status).toBe("sent");
+    expect((await one(v2)).status).toBe("sent");
+  });
+
+  it("fails the run when the outcome write times out after a send, and never sends that row again", async () => {
+    await twoDue();
+    // First row: its claim commits and the text goes out, then the outcome write and both retries time out.
+    const spy = poolGoneAfter(1);
+    await expect(send(DUE)).rejects.toThrow("timeout exceeded when trying to connect");
+    expect(spy).toHaveBeenCalledTimes(4); // claim + 3 outcome tries; the second row is not claimed
+    expect(sms.sent).toHaveLength(1);
+    spy.mockRestore();
+    expect(await send(plus(DUE, 60_000))).toMatchObject({ sent: 1 }); // only the row never claimed
+    expect(sms.sent).toHaveLength(2);
+    expect(new Set(sms.sent.map((m) => m.to)).size).toBe(2); // no customer texted twice
+  });
+
+  it("fails scheduling at the first visit instead of trying every visit", async () => {
+    const t = await makeTenant();
+    await t.visit(await t.customer());
+    await t.visit(await t.customer({ phone: "+12015550111", mail: "lee@example.test" }));
+    const spy = poolGoneAfter(0);
+    await expect(scheduleReviewRequests({ now: VISIT })).rejects.toThrow("timeout exceeded when trying to connect");
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("still counts any other database error as one failed row and goes on", async () => {
+    const { v1, v2 } = await twoDue();
+    const real = db.transaction.bind(db);
+    let n = 0;
+    const spy = vi.spyOn(db, "transaction").mockImplementation((async (...args: Parameters<typeof real>) => {
+      if (n++ === 0) throw Object.assign(new Error("Connection terminated unexpectedly"), { name: "DatabaseError" });
+      return real(...args);
+    }) as typeof db.transaction);
+    onTestFinished(() => spy.mockRestore());
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => errors.mockRestore());
+    expect(await send(DUE)).toMatchObject({ sent: 1, errors: 1 });
+    const statuses = [(await one(v1)).status, (await one(v2)).status].sort();
+    expect(statuses).toEqual(["scheduled", "sent"]);
+  });
+});

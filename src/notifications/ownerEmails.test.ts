@@ -2,7 +2,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { db } from "../db/client";
 import * as s from "../db/schema";
 import type { EmailMessage, EmailProvider } from "../email/provider";
@@ -418,5 +418,52 @@ describe("lowRatingIdempotencyKey", () => {
       lowRatingIdempotencyKey(randomUUID(), sorted),
     ]);
     expect(keys.size).toBe(5);
+  });
+});
+
+describe("owner emails when the database pool times out (D-11)", () => {
+  const poolGone = () => {
+    const spy = vi
+      .spyOn(db, "transaction")
+      .mockRejectedValue(new Error("timeout exceeded when trying to connect") as never);
+    onTestFinished(() => spy.mockRestore());
+    return spy;
+  };
+
+  it("the digest run fails at the first location instead of trying every location", async () => {
+    const a = await tenant();
+    const b = await tenant();
+    await draft(a);
+    await draft(b);
+    const spy = poolGone();
+    await expect(sendDailyDigests({ email, baseUrl: BASE, now: NOW })).rejects.toThrow(
+      "timeout exceeded when trying to connect",
+    );
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(email.sent).toEqual([]);
+    // Not recorded as an owner-email failure (that is for the email provider), so no misleading operator alert.
+    for (const loc of [a, b]) expect(await audit(loc, "owner_email_failed")).toEqual([]);
+    spy.mockRestore();
+    await sendDailyDigests({ email, baseUrl: BASE, now: NOW });
+    expect(to(email, a)).toHaveLength(1);
+    expect(to(email, b)).toHaveLength(1);
+  });
+
+  it("the low-rating run fails at the first location instead of trying every location", async () => {
+    const a = await tenant();
+    const b = await tenant();
+    await review(a, { rating: 1 });
+    await review(b, { rating: 2 });
+    const spy = poolGone();
+    await expect(sendLowRatingAlerts({ email, baseUrl: BASE, now: NOW })).rejects.toThrow(
+      "timeout exceeded when trying to connect",
+    );
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(email.sent).toEqual([]);
+    for (const loc of [a, b]) expect(await audit(loc, "owner_email_failed")).toEqual([]);
+    spy.mockRestore();
+    await sendLowRatingAlerts({ email, baseUrl: BASE, now: NOW });
+    expect(to(email, a)).toHaveLength(1);
+    expect(to(email, b)).toHaveLength(1);
   });
 });

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { and, eq, or, sql } from "drizzle-orm";
 import Papa from "papaparse";
 import { z } from "zod";
-import { db as defaultDb, type Db } from "../db/client";
+import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
 import { businesses, consentAttestations, consentMethod, customers, locations, visits } from "../db/schema";
 import { customerRetentionCutoff } from "../retention/customers";
 import { normalizePhone, parseTime } from "./normalize";
@@ -276,6 +276,8 @@ export async function importRows(
         return ["inserted", existing ? "existing_customer" : "ok"];
       });
     } catch (e) {
+      // A pool timeout holds no row values: passed on as is so the sheet-intake job can tell the database is down.
+      if (isPoolUnavailable(e)) throw e;
       // pg error details can echo column values; surface only the code and constraint.
       const err = e as { cause?: { code?: string; constraint?: string }; code?: string; constraint?: string };
       const pg = err.cause ?? err;
