@@ -8,12 +8,14 @@ import { db } from "../../db/client";
 import * as s from "../../db/schema";
 import type { EmailMessage } from "../../email/provider";
 import * as inbox from "../inbox/route";
+import * as inboxSignOut from "../inbox/sign-out/route";
 import * as openInbox from "./inbox/[locationId]/route";
 import * as register from "./register/route";
 import * as resetReq from "./reset/route";
 import * as reset from "./reset/[token]/route";
 import * as home from "./route";
 import * as signIn from "./sign-in/route";
+import * as accountSignOut from "./sign-out/route";
 import * as verify from "./verify/[token]/route";
 
 const BASE = "https://reviews.example.test";
@@ -442,6 +444,41 @@ describe("/account entry point", () => {
     const res = await home.GET(nav(mine.cookie));
     expect(res.status).toBe(200);
     expect(await res.text()).toContain("Pat Plumbing");
+  });
+
+  // Audit A-78-1: a single-location owner never sees the account page (and its Sign out button) on their own
+  // navigation, so the inbox's Sign out must also end the account session on this device. Otherwise the next visit to
+  // /account (the landing page's "Sign in" link) silently opens a new inbox session.
+  it("signing out of an inbox opened from the account also signs the owner out of the account on this device", async () => {
+    const mine = await verifiedAccount("out@acct.example.test");
+    const [loc] = await addLocations(mine.businessId, "Only");
+    const inboxCookie = cookieOf(await home.GET(nav(mine.cookie)));
+    const out = await inboxSignOut.POST(post({}, { cookie: inboxCookie, "sec-fetch-site": "same-origin" }));
+    // 307 keeps the POST, so the browser posts the same-origin form on to /account/sign-out, which gets the account
+    // cookie (Path=/account) that /inbox/sign-out never sees.
+    expect(out.status).toBe(307);
+    expect(out.headers.get("location")).toBe("/account/sign-out");
+    expect(out.headers.get("set-cookie")).toMatch(/^owner_session=;.*Path=\/inbox; Expires=Thu, 01 Jan 1970/);
+    expect((await inbox.GET(get(inboxCookie))).status).not.toBe(200); // the inbox session is over
+    const done = await accountSignOut.POST(post({}, { cookie: mine.cookie, "sec-fetch-site": "same-origin" }));
+    expect(done.status).toBe(303);
+    expect(done.headers.get("location")).toBe("/account/sign-in");
+    // The next visit to /account asks the owner to sign in instead of opening the inbox again.
+    const again = await home.GET(nav(mine.cookie));
+    expect(again.status).toBe(303);
+    expect(again.headers.get("location")).toBe("/account/sign-in");
+    expect((await sessionsFor(loc.id)).length).toBe(1);
+  });
+
+  it("signing out of an inbox opened by an emailed link still ends there", async () => {
+    const mine = await verifiedAccount("linkout@acct.example.test");
+    const [loc] = await addLocations(mine.businessId, "Only");
+    const inboxCookie = cookieOf(await home.GET(nav(mine.cookie)));
+    // Same session, as if it came from an emailed link: no account behind it.
+    await db.update(s.ownerSessions).set({ accountId: null }).where(eq(s.ownerSessions.locationId, loc.id));
+    const out = await inboxSignOut.POST(post({}, { cookie: inboxCookie, "sec-fetch-site": "same-origin" }));
+    expect(out.status).toBe(200);
+    expect(await out.text()).toContain("You are signed out.");
   });
 
   it("sends a signed-out owner to the sign-in screen, which offers an emailed link", async () => {
