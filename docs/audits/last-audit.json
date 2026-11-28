@@ -219,7 +219,7 @@
       "pr": 78,
       "classification": "introduced by #78",
       "severity": "medium",
-      "status": "fixed in this PR",
+      "status": "fixed in #100",
       "spec": "FR-13 / D-2 takes a single-location owner from /account straight to the inbox; FR-24 and Security owner-account sessions (sign-out on this device was the account page's Sign out, the only way to end an account session short of a password reset).",
       "summary": "After #78 a single-location owner never sees the account page on their own navigation, so its Sign out button is unreachable. The inbox's Sign out ends only the inbox session (its route never sees the account cookie, which is scoped to Path=/account) and says 'You are signed out', but the 30-day account session stays. The next visit to /account, for example the landing page's new 'Sign in' link on a shared computer, silently opens a fresh inbox session with no password.",
       "reproduction": "Route-level test on main 5c6b909: verified account with one location; GET /account (same-origin navigate) -> 303 /inbox; POST /inbox/sign-out -> 200 'You are signed out'; GET /account again -> 303 /inbox with a new inbox Set-Cookie (received [200, true, 303, '/inbox', true]). The new regression test failed on main (expected 307, got 200).",
@@ -285,8 +285,8 @@
   "spec_drift": ["O-92-1"],
   "fix_prs": [
     {
-      "pr": null,
-      "url": null,
+      "pr": 100,
+      "url": "https://github.com/adirathodd/kindword/pull/100",
       "branch": "claude/cool-meitner-raodnc",
       "base": "main (5c6b909)",
       "remediates": [78],
