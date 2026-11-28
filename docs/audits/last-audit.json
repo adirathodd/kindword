@@ -1,196 +1,104 @@
 {
-  "audit_id": "audit-2026-11-28-01",
-  "started_at": "2026-11-28T17:40Z",
-  "completed_at": "2026-11-28",
+  "audit_id": "audit-2026-11-28-02",
+  "started_at": "2026-11-28T23:45Z",
+  "completed_at": "2026-11-29",
   "status": "complete_with_documented_issues",
   "target_branch": "main",
   "repository_note": "GitHub reports the repository as adirathodd/kindword; adirathodd/review-automation redirects.",
   "previous_audit": {
-    "audit_id": "audit-2026-11-27-03",
+    "audit_id": "audit-2026-11-28-01",
     "status": "complete_with_documented_issues",
-    "end_sha": "c8b15b95e870e79488983c38980c5132a0a91227",
-    "record": "this file before this audit (merged with #92)"
+    "end_sha": "5c6b909f3ba5191a7c90153376332f75eb5314de",
+    "record": "this file before this audit (merged with #100)"
   },
   "baseline": {
-    "sha": "c8b15b95e870e79488983c38980c5132a0a91227",
+    "sha": "5c6b909f3ba5191a7c90153376332f75eb5314de",
     "inferred": false,
-    "reasoning": "next_audit_starts_after of audit-2026-11-27-03"
+    "reasoning": "next_audit_starts_after of audit-2026-11-28-01"
   },
-  "end_sha": "5c6b909f3ba5191a7c90153376332f75eb5314de",
-  "end_sha_note": "origin/main was 5c6b909 when this audit started (fetched 2026-11-28); rechecked before the fix PR was opened.",
+  "end_sha": "c1a2a6298a5dc8bba8121b4bc5a0e431741ef58b",
+  "end_sha_note": "origin/main was c1a2a62 when this audit started (fetched 2026-11-28T23:45Z); rechecked before the fix PR was opened.",
   "spec": {
     "file": "docs/SPEC.md",
     "note": "The Claude Doc was not read or written (no Claude Docs connector here). This audit does not edit the SPEC.",
     "changes_in_period": [
-      "#93: SPEC sync at c8b15b9 (status rows)",
-      "#78: FR-13 status row (D-2 entry point built)",
-      "#94: FR-6 status row (O-46-1, reminder and alert gap)",
-      "#95: Retention status row (O-59-1)",
-      "#97: FR-20 status row and S-5 note"
+      "#99 (with #101 stacked): SPEC sync at 5c6b909, S-5 decided (imports allowed during onboarding, nothing sent until live), A-78-1 recorded and an open Sign-out scope decision",
+      "#102: FR-6 and FR-8 status rows (pool timeout, leaked client)"
     ]
   },
   "in_scope": [
     {
-      "pr": 93,
-      "title": "SPEC sync at main c8b15b9 (sync-2026-11-27-07)",
-      "url": "https://github.com/adirathodd/kindword/pull/93",
+      "pr": 100,
+      "title": "Audit fix for #78: inbox Sign out also ends the account session it was opened from (A-78-1) + audit record",
+      "url": "https://github.com/adirathodd/kindword/pull/100",
       "author": "adirathodd",
-      "merge_commit": "329e9668980534332416e703c2398dffac1e1d78",
+      "merge_commit": "8f14b43a55f0e23256edb5bdd791a068a93baa11",
       "merge_type": "squash",
-      "merged_at": "2026-11-28T16:31Z",
+      "merged_at": "2026-11-28T21:58Z",
+      "depends_on": "#78",
+      "changed_files": [
+        "docs/audits/last-audit.json",
+        "src/app/account/routes.test.ts",
+        "src/app/inbox/sign-out/route.ts",
+        "src/inbox/auth.ts"
+      ],
+      "previously_audited": "fix PR of audit-2026-11-28-01; merged code re-read here",
+      "audit_status": "audited (no findings)",
+      "findings": []
+    },
+    {
+      "pr": 99,
+      "title": "SPEC sync at main 5c6b909 (sync-2026-11-28-06) + S-5 decision (includes #101)",
+      "url": "https://github.com/adirathodd/kindword/pull/99",
+      "author": "adirathodd",
+      "merge_commit": "78f38b1c6195b20761cf672fcc5e7fc27ee2887b",
+      "merge_type": "squash",
+      "merged_at": "2026-11-28T22:07Z",
       "depends_on": "none",
       "changed_files": ["docs/SPEC.md", "docs/sync/last-sync.json", "docs/sync/proposed-spec-changes.md"],
       "previously_audited": false,
-      "audit_status": "audited (docs only; O-92-1)",
+      "audit_status": "audited (docs only; no findings). S-5 option B matches main: sends gate on status live (requests.ts), imports allowed for onboarding/paused.",
       "findings": []
     },
     {
-      "pr": 92,
-      "title": "Audit fix for #86: scan nested folders that share a name with a skipped root folder (A-86-1) + audit record",
-      "url": "https://github.com/adirathodd/kindword/pull/92",
+      "pr": 102,
+      "title": "Free leaked pool clients and stop job loops on a pool timeout (SPEC Reliability, D-11)",
+      "url": "https://github.com/adirathodd/kindword/pull/102",
       "author": "adirathodd",
-      "merge_commit": "84ef5978956ce78de05158a32f53df8fc964375c",
+      "merge_commit": "c1a2a6298a5dc8bba8121b4bc5a0e431741ef58b",
       "merge_type": "squash",
-      "merged_at": "2026-11-28T16:31Z",
-      "depends_on": "#86",
-      "changed_files": [
-        "docs/audits/last-audit.json",
-        "src/google/endpointGuard.ts",
-        "src/google/endpointGuard.test.ts"
-      ],
-      "previously_audited": "fix PR of audit-2026-11-27-03; its merged code audited here",
-      "audit_status": "audited (no findings)",
-      "findings": []
-    },
-    {
-      "pr": 96,
-      "title": "Database pool: a query fails after 10 s waiting for a connection instead of hanging",
-      "url": "https://github.com/adirathodd/kindword/pull/96",
-      "author": "adirathodd",
-      "merge_commit": "436bb04f8c581d472083e4d43cc82e675490b4c1",
-      "merge_type": "squash",
-      "merged_at": "2026-11-28T16:31Z",
-      "depends_on": "none",
-      "changed_files": ["src/db/client.ts", "src/db/client.test.ts"],
-      "previously_audited": false,
-      "audit_status": "audited (no findings)",
-      "findings": []
-    },
-    {
-      "pr": 98,
-      "title": "Low-rating email: hash the review IDs into the idempotency key (audit O-40-2)",
-      "url": "https://github.com/adirathodd/kindword/pull/98",
-      "author": "adirathodd",
-      "merge_commit": "3957df4429f161bab78c0cb30d3f813c685cbc10",
-      "merge_type": "squash",
-      "merged_at": "2026-11-28T16:32Z",
-      "depends_on": "none",
-      "changed_files": ["src/notifications/ownerEmails.ts", "src/notifications/ownerEmails.test.ts"],
-      "previously_audited": false,
-      "audit_status": "audited (no findings; closes O-40-2)",
-      "findings": []
-    },
-    {
-      "pr": 78,
-      "title": "Implement D-2: /account owner entry point (FR-13)",
-      "url": "https://github.com/adirathodd/kindword/pull/78",
-      "author": "adirathodd",
-      "merge_commit": "6dc340095e0dd9fc34b0f6111e629140d55685d3",
-      "merge_type": "squash",
-      "merged_at": "2026-11-28T16:32Z",
-      "depends_on": "#28",
-      "changed_files": [
-        "docs/SPEC.md",
-        "public/landing/index.html",
-        "src/app/account/route.ts",
-        "src/app/account/routes.test.ts",
-        "src/ui/brand.test.ts"
-      ],
-      "previously_audited": false,
-      "audit_status": "audited (A-78-1 verified, fixed in this PR)",
-      "findings": ["A-78-1", "O-78-1"]
-    },
-    {
-      "pr": 79,
-      "title": "Improve owner sign-up, sign-in, sign-in link and reset pages",
-      "url": "https://github.com/adirathodd/kindword/pull/79",
-      "author": "adirathodd",
-      "merge_commit": "a48b311751ab92bb1b97bc5dcc6b5180dae6485a",
-      "merge_type": "squash",
-      "merged_at": "2026-11-28T16:32Z",
-      "depends_on": "none",
-      "changed_files": ["docs/BRAND.md", "src/accounts/http.ts", "src/accounts/http.test.ts", "src/inbox/http.ts"],
-      "previously_audited": false,
-      "audit_status": "audited (no findings)",
-      "findings": []
-    },
-    {
-      "pr": 94,
-      "title": "Review-request sends survive a database error after the provider call (audit O-46-1)",
-      "url": "https://github.com/adirathodd/kindword/pull/94",
-      "author": "adirathodd",
-      "merge_commit": "a3d452c4f88de3302b04ab8c966d126c8c3516eb",
-      "merge_type": "squash",
-      "merged_at": "2026-11-28T16:36Z",
-      "depends_on": "none",
+      "merged_at": "2026-11-28T22:08Z",
+      "depends_on": "#96 (pool timeout), #94 (outcome write retries)",
       "changed_files": [
         "docs/SPEC.md",
         "docs/sync/proposed-spec-changes.md",
-        "src/requests/requests.ts",
-        "src/requests/requests.test.ts"
-      ],
-      "previously_audited": false,
-      "audit_status": "audited (no findings; documented gap O-94-1)",
-      "findings": ["O-94-1"]
-    },
-    {
-      "pr": 95,
-      "title": "Retention purges keep going past a failing business or location (audit O-59-1)",
-      "url": "https://github.com/adirathodd/kindword/pull/95",
-      "author": "adirathodd",
-      "merge_commit": "0d2bd8297fa0ba1c6d1ed1d40ac8fa9e3d9c25ad",
-      "merge_type": "squash",
-      "merged_at": "2026-11-28T16:55Z",
-      "depends_on": "#96 (pool timeout makes the connection-failure stop meaningful)",
-      "changed_files": [
-        "docs/SPEC.md",
-        "docs/sync/proposed-spec-changes.md",
-        "src/retention/businesses.ts",
-        "src/retention/businesses.test.ts",
-        "src/retention/customers.ts",
-        "src/retention/customers.test.ts",
-        "src/retention/incomplete.ts"
-      ],
-      "previously_audited": false,
-      "audit_status": "audited (no findings; closes O-59-1)",
-      "findings": []
-    },
-    {
-      "pr": 97,
-      "title": "CSV and Sheet intake refuse an offboarded business (SPEC FR-20, Security)",
-      "url": "https://github.com/adirathodd/kindword/pull/97",
-      "author": "adirathodd",
-      "merge_commit": "5c6b909f3ba5191a7c90153376332f75eb5314de",
-      "merge_type": "squash",
-      "merged_at": "2026-11-28T17:09Z",
-      "depends_on": "none",
-      "changed_files": [
-        "docs/SPEC.md",
-        "docs/sync/proposed-spec-changes.md",
+        "src/db/client.ts",
+        "src/db/client.test.ts",
         "src/intake/importCsv.ts",
         "src/intake/importCsv.test.ts",
-        "src/intake/pollSheet.ts",
-        "src/intake/pollSheet.test.ts"
+        "src/jobs/jobs.ts",
+        "src/jobs/sheetIntake.test.ts",
+        "src/notifications/ownerEmails.ts",
+        "src/notifications/ownerEmails.test.ts",
+        "src/optout/confirmations.ts",
+        "src/optout/optout.test.ts",
+        "src/reports/monthly.ts",
+        "src/reports/monthly.test.ts",
+        "src/requests/requests.ts",
+        "src/requests/requests.test.ts",
+        "src/retention/incomplete.ts",
+        "src/reviews/draft.ts",
+        "src/reviews/draft.test.ts"
       ],
       "previously_audited": false,
-      "audit_status": "audited (no findings)",
-      "findings": []
+      "audit_status": "audited (A-102-1 verified, test-only, fixed in this PR)",
+      "findings": ["A-102-1"]
     }
   ],
   "not_in_scope": ["open, unmerged PRs #49 and #51: next cycle if merged"],
   "direct_commits_outside_prs": [],
   "worktrees": {
-    "note": "Nine squash commits on main in order 329e966 (#93), 84ef597 (#92), 436bb04 (#96), 3957df4 (#98), 6dc3400 (#78), a48b311 (#79), a3d452c (#94), 0d2bd82 (#95), 5c6b909 (#97). Each was reviewed as a diff against its parent and traced on main. The only finding (A-78-1, #78) was reproduced on main at 5c6b909; no later PR touches the sign-out or /account routes, so main is #78's code in context and no separate worktree was needed. No other finding needed an older tree."
+    "note": "Three squash commits on main: 8f14b43 (#100), 78f38b1 (#99), c1a2a62 (#102). #102 was checked out in its own worktree at c1a2a62 (base 78f38b1) and reproduced there and on main (identical: c1a2a62 is main). #100 and #99 were reviewed as diffs against their parents; no later PR touches the sign-out routes."
   },
   "completed_stages": [
     "scope_inventory",
@@ -203,72 +111,51 @@
     "report"
   ],
   "spec_requirements_reviewed": [
-    "FR-13 / D-2 (#78): /account is the entry URL; single-location owner goes straight to the inbox; several locations keep buttons; signed-out owner gets sign-in with emailed-link option; landing page links Sign in to /account. Session opening limited to same-origin or typed navigations (CSRF, prefetch). Traced sign-in POST -> 303 /account -> inbox, inbox and account sign-out, cookie paths (/inbox, /account)",
-    "FR-24 and Security owner accounts (#79, #78): same answers for known and unknown emails unchanged (markup only; every signUp() error maps to a field or the form, checked against src/accounts/accounts.ts), field names, autocomplete and POST targets unchanged; brand tokens only (docs/BRAND.md)",
-    "FR-6 / Reliability idempotency (#94): outcome write retried twice, guarded under the row lock by status='sent' and sent_at = the claim time (the claim sets sent_at: now from the same run), sent path keyed on the one sent audit row; failure and retry paths change status so the guard sees an applied write; no row is sent twice",
-    "Retention (Security) (#95): per-business and per-location failure isolation; the purge job runs each step in steps(), so a failing customers step never stops the business purge; errors logged by ID and SQLSTATE only",
-    "Reliability (#96): pool connectionTimeoutMillis 10 s; a hung pool now throws and the queue retries",
-    "FR-13 low-rating email idempotency (#98): key is location ID + SHA-256 of the sorted, de-duplicated review IDs, under 256 characters; review IDs are not review text, so no retention impact",
-    "FR-20 (#97): offboarded business refused before reading a Sheet or parsing a CSV and per row under FOR SHARE (offboarding's UPDATE waits); importRows has only these two callers; onboarding and paused still import (S-5 open)",
-    "Provider notes, Google OAuth (#92): skipDir root-only skip verified by its test",
-    "Hard constraints: no phone numbers, message or review text added to logs in this period (new logs carry row IDs, SQLSTATE or error class only); no schema change"
+    "Reliability / D-11 (#102): createDb's transaction() releases its client on every path; a failed BEGIN, COMMIT or ROLLBACK closes the client (release(err)), a callback error returns it healthy. Checked against drizzle-orm 0.45 NodePgSession.transaction (PoolClient path does not re-connect; savepoints unchanged) and pg-pool's two timeout messages (index.js lines 224, 276). migrate() still uses drizzle's own session transaction (migrations only).",
+    "FR-6 / idempotency (#102): a pool timeout is rethrown only after the row's claim committed (status sent) or before any claim; the retried run never re-sends a claimed row; rows are claimed one at a time, so no claimed-but-unsent batch is left behind",
+    "FR-8 (#102): a pool timeout after a confirmation text leaves the row 'sending', so the next run looks it up with Twilio first (no second text)",
+    "FR-2a / sheet intake (#102): a pool timeout mid-sheet leaves last_row_id unchanged; the re-read is idempotent (row-ID dedup and visits onConflictDoNothing on external_visit_id)",
+    "Hard constraint, logs (#102): rowError logs row ID and 'pool_timeout' only; importCsv rethrows the pg-pool error unchanged, which holds no row values",
+    "FR-13 / FR-24 sign-out (#100): /inbox/sign-out 307s to /account/sign-out only for account-opened sessions; same-origin check holds on the re-posted request",
+    "S-5 decision text (#99) against main's FR-20 send gate"
   ],
   "findings": [
     {
-      "id": "A-78-1",
-      "pr": 78,
-      "classification": "introduced by #78",
-      "severity": "medium",
-      "status": "fixed in #100",
-      "spec": "FR-13 / D-2 takes a single-location owner from /account straight to the inbox; FR-24 and Security owner-account sessions (sign-out on this device was the account page's Sign out, the only way to end an account session short of a password reset).",
-      "summary": "After #78 a single-location owner never sees the account page on their own navigation, so its Sign out button is unreachable. The inbox's Sign out ends only the inbox session (its route never sees the account cookie, which is scoped to Path=/account) and says 'You are signed out', but the 30-day account session stays. The next visit to /account, for example the landing page's new 'Sign in' link on a shared computer, silently opens a fresh inbox session with no password.",
-      "reproduction": "Route-level test on main 5c6b909: verified account with one location; GET /account (same-origin navigate) -> 303 /inbox; POST /inbox/sign-out -> 200 'You are signed out'; GET /account again -> 303 /inbox with a new inbox Set-Cookie (received [200, true, 303, '/inbox', true]). The new regression test failed on main (expected 307, got 200).",
-      "fix": "signOut() (src/inbox/auth.ts) returns whether the ended session was opened from an account (owner_sessions.account_id). /inbox/sign-out then answers 307 to /account/sign-out with the inbox cookie cleared; 307 keeps the same-origin POST, so the browser posts on to /account/sign-out, which receives the account cookie, revokes that session and redirects to /account/sign-in. An inbox opened by an emailed link keeps the old 'Signed out' page.",
-      "behaviour_change": "A multi-location owner who signs out of an inbox opened from /account is now also signed out of the account on that device (Sign out means this device). Owner to confirm.",
-      "regression_tests": [
-        "signing out of an inbox opened from the account also signs the owner out of the account on this device (failed on main)",
-        "signing out of an inbox opened by an emailed link still ends there"
-      ],
-      "browser_check": "next start + Playwright Chromium on a seeded fake account: /account -> /inbox; Sign out -> /account/sign-in; account_sessions.revoked_at set; landing 'Sign in' -> /account/sign-in. Seed data deleted."
+      "id": "A-102-1",
+      "pr": 102,
+      "classification": "introduced by #102 (test only; no production code affected)",
+      "severity": "low",
+      "status": "fixed in this PR",
+      "spec": "Reliability / D-11 regression coverage added by #102 (the test that proves a monthly-report run stops at the first pool timeout). Also blocks the CLAUDE.md rule that a PR merges only when the 'check' CI job is green.",
+      "summary": "src/reports/monthly.test.ts 'fails the run at the first location instead of trying every location' asserted exactly one Google read. sendMonthlyReports walks every recipient in the database ordered by location ID (random UUIDs), so any other live location without a Google connection that sorts first (left by another test file, or an earlier run against the same database) hits the transaction before either test tenant is read: zero reads, and the test fails. CI passed on main only because its database is fresh and the order happened to favour the test.",
+      "reproduction": "Full suite on a freshly migrated local database at c1a2a62: 1 failed / 813 passed (expected [] to have a length of 1 but got +0). Deterministic: one inserted live location with ID 00000000-0000-4000-8000-0000000000a1 and no activity -> the test fails every time.",
+      "fix": "The test now records how many Google reads happened when the (mocked) pool timeout was thrown and asserts none happen after it, the transaction is tried once, and at most one of its own two locations is read. Mutation check: with the isPoolUnavailable rethrow removed from monthly.ts the new test fails; with it, it passes with the blocking row present."
     }
   ],
   "observations": [
     {
-      "id": "O-78-1",
-      "pr": 78,
-      "classification": "documented behaviour of #78",
+      "id": "O-102-1",
+      "pr": 102,
+      "classification": "documented scope of #102",
       "severity": "nit",
       "status": "open (no change)",
-      "summary": "Every own navigation to /account by a single-location owner inserts a new 30-day owner_sessions row and a signed_in audit row; earlier inbox sessions on the device stay valid until they expire. Not a SPEC violation; a reset still ends them all. Possible later change: reuse a live inbox session on the device."
+      "summary": "Loops not given the pool-timeout rethrow keep their old per-item behaviour (for example review polling per location and operator alerts). Not a SPEC violation: each item still fails after 10 s and the next scheduled run retries; a later change could add isPoolUnavailable there too."
     },
     {
-      "id": "O-94-1",
-      "pr": 94,
-      "classification": "documented gap of #94 (owner to decide)",
-      "severity": "low",
-      "status": "open (already in the SPEC FR-6 status row)",
-      "summary": "A row whose outcome write still fails after three tries stays sent: no email fallback, its reminder is still scheduled 3 days later, and no operator alert (alerts read the failed audit row it never got). Logged by row ID under send_due_requests_outcome only."
-    },
-    {
-      "id": "O-92-1",
-      "pr": "92, 93, 94, 95, 97",
-      "classification": "SPEC drift (docs)",
+      "id": "O-102-2",
+      "pr": 102,
+      "classification": "test hygiene, pre-existing pattern",
       "severity": "nit",
-      "status": "open (for the SPEC sync routine)",
-      "summary": "docs/SPEC.md Implementation status still says 'on main at c8b15b9'; the 'Google least privilege' row still says 'Implemented, one coverage gap (noncompliant)' and 'fix in open #92', but #92 merged, so A-86-1 is fixed on main. #96 (pool timeout) and #98 (O-40-2 closed) are not mentioned. The Doc still needs the edits listed in docs/sync/proposed-spec-changes.md (#94, #95, #97 and earlier)."
-    },
-    {
-      "id": "O-94-2",
-      "pr": "94, 96 (interaction)",
-      "classification": "interaction between #94 and #96 (reliability, not a SPEC violation)",
-      "severity": "nit",
-      "status": "open (unconfirmed)",
-      "summary": "#96 says drizzle's transaction() does not release its pool client when BEGIN fails. #94's recordOutcome retries the outcome write up to 3 times per row, and sendDueRequests now continues the batch after a failed row. If the database drops connections mid-batch, each such row could leak up to 3 clients from the 10-client pool, so a warm instance could run out sooner than before. #96's 10 s timeout makes later queries fail rather than hang. No message is sent twice: the row stays claimed.",
-      "verification": "Not reproduced. node_modules is not installed in this rerun, so the drizzle leak claim (stated in #96 and #95, not verified here) and the multiplied leak were not exercised. Suggested check: fake a pool whose BEGIN throws and count the clients still checked out after one sendDueRequests run."
+      "status": "open (no change)",
+      "summary": "Other #102 pool-timeout tests (ownerEmails digest and low-rating) also run over every recipient in the database; their assertions (one transaction try, nothing sent) hold in any order, so they are not flaky. Two full-suite runs on a dirty database and one on a fresh one passed after the fix."
     }
   ],
-  "closed_in_period": ["A-86-1 (by #92)", "O-40-2 (by #98)", "O-46-1 (by #94, with gap O-94-1)", "O-59-1 (by #95)"],
+  "closed_in_period": ["A-78-1 (by #100)", "S-5 (decided in #99)"],
   "still_open_from_earlier_audits": [
+    "O-92-1",
+    "O-94-1",
+    "O-94-2",
+    "O-78-1",
     "O-87-1 (partly superseded by O-92-1)",
     "O-87-2",
     "O-86-1",
@@ -291,39 +178,30 @@
     "O-53-2",
     "F-7-5 part 2 data check"
   ],
-  "spec_drift": ["O-92-1"],
-  "fix_prs": [
-    {
-      "pr": 100,
-      "url": "https://github.com/adirathodd/kindword/pull/100",
-      "branch": "claude/cool-meitner-raodnc",
-      "base": "main (5c6b909)",
-      "remediates": [78],
-      "findings": ["A-78-1"]
-    }
+  "spec_drift": [
+    "SPEC Implementation status header names 5c6b909; #102's rows are already in. For the SPEC sync routine: mention A-102-1 if wanted (test only)."
   ],
+  "fix_prs": [],
   "validation": {
-    "environment": "local Postgres 16 (CI uses 17); Node 24 via npx node@24 (session default Node 22 is too old for the Argon2 and runtime tests)",
+    "environment": "local Postgres 16 (CI uses 17); Node 24 via npx node@24",
     "main_at_end_sha": {
-      "vitest": "789/789 passed (42 files) at 5c6b909",
-      "migrations": "applied to a fresh database"
+      "vitest": "813/814 on a fresh database (A-102-1 failed); A-102-1 failed deterministically with one blocking row"
     },
     "fix_branch": {
       "prettier": "clean",
       "eslint": "clean",
-      "vitest": "791/791 passed (2 new)",
-      "tsc": "passed (after next build typegen)",
-      "next_build": "passed",
-      "drizzle_kit_generate": "no schema changes",
-      "new_test_before_fix": "failed on main (expected 307, got 200), as expected",
-      "browser": "Playwright Chromium against next start: sign-out chain ends the account session"
+      "vitest_fresh_db": "814/814 passed",
+      "vitest_dirty_db": "814/814 passed, twice",
+      "monthly_test_file": "14/14 passed three times with the blocking row present",
+      "mutation": "rethrow removed -> new test fails",
+      "next_build": "passed (type-checks)",
+      "drizzle_kit_generate": "no schema changes"
     }
   },
-  "merge_order": ["the fix PR (independent; based on main 5c6b909; no other open fix PR)"],
+  "merge_order": ["the fix PR (independent; based on main c1a2a62; test-only; no other open fix PR)"],
   "unresolved": [
     "Claude Doc edits still pending (no Claude Docs connector here); listed in docs/sync/proposed-spec-changes.md",
-    "O-92-1, O-94-1, O-78-1 and the earlier items listed in still_open_from_earlier_audits"
+    "O-102-1, O-102-2 and the items in still_open_from_earlier_audits"
   ],
-  "next_audit_starts_after": "5c6b909f3ba5191a7c90153376332f75eb5314de",
-  "rerun_note": "Second run against the same range (c8b15b9..5c6b909) on 2026-11-28: main unchanged at 5c6b909; #100 open, mergeable_state clean, check green. Re-read #94, #95 and #97: no new verified findings. Added O-94-2 (interaction, unconfirmed). No new PR."
+  "next_audit_starts_after": "c1a2a6298a5dc8bba8121b4bc5a0e431741ef58b"
 }
