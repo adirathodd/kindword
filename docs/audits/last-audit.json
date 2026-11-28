@@ -256,6 +256,15 @@
       "severity": "nit",
       "status": "open (for the SPEC sync routine)",
       "summary": "docs/SPEC.md Implementation status still says 'on main at c8b15b9'; the 'Google least privilege' row still says 'Implemented, one coverage gap (noncompliant)' and 'fix in open #92', but #92 merged, so A-86-1 is fixed on main. #96 (pool timeout) and #98 (O-40-2 closed) are not mentioned. The Doc still needs the edits listed in docs/sync/proposed-spec-changes.md (#94, #95, #97 and earlier)."
+    },
+    {
+      "id": "O-94-2",
+      "pr": "94, 96 (interaction)",
+      "classification": "interaction between #94 and #96 (reliability, not a SPEC violation)",
+      "severity": "nit",
+      "status": "open (unconfirmed)",
+      "summary": "#96 says drizzle's transaction() does not release its pool client when BEGIN fails. #94's recordOutcome retries the outcome write up to 3 times per row, and sendDueRequests now continues the batch after a failed row. If the database drops connections mid-batch, each such row could leak up to 3 clients from the 10-client pool, so a warm instance could run out sooner than before. #96's 10 s timeout makes later queries fail rather than hang. No message is sent twice: the row stays claimed.",
+      "verification": "Not reproduced. node_modules is not installed in this rerun, so the drizzle leak claim (stated in #96 and #95, not verified here) and the multiplied leak were not exercised. Suggested check: fake a pool whose BEGIN throws and count the clients still checked out after one sendDueRequests run."
     }
   ],
   "closed_in_period": ["A-86-1 (by #92)", "O-40-2 (by #98)", "O-46-1 (by #94, with gap O-94-1)", "O-59-1 (by #95)"],
@@ -315,5 +324,6 @@
     "Claude Doc edits still pending (no Claude Docs connector here); listed in docs/sync/proposed-spec-changes.md",
     "O-92-1, O-94-1, O-78-1 and the earlier items listed in still_open_from_earlier_audits"
   ],
-  "next_audit_starts_after": "5c6b909f3ba5191a7c90153376332f75eb5314de"
+  "next_audit_starts_after": "5c6b909f3ba5191a7c90153376332f75eb5314de",
+  "rerun_note": "Second run against the same range (c8b15b9..5c6b909) on 2026-11-28: main unchanged at 5c6b909; #100 open, mergeable_state clean, check green. Re-read #94, #95 and #97: no new verified findings. Added O-94-2 (interaction, unconfirmed). No new PR."
 }
