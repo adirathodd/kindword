@@ -91,7 +91,7 @@
         "src/reviews/draft.test.ts"
       ],
       "previously_audited": false,
-      "audit_status": "audited (A-102-1 verified, test-only, fixed in this PR)",
+      "audit_status": "audited (A-102-1 verified, test only, fixed in #104)",
       "findings": ["A-102-1"]
     }
   ],
@@ -125,7 +125,7 @@
       "pr": 102,
       "classification": "introduced by #102 (test only; no production code affected)",
       "severity": "low",
-      "status": "fixed in this PR",
+      "status": "fixed in #104",
       "spec": "Reliability / D-11 regression coverage added by #102 (the test that proves a monthly-report run stops at the first pool timeout). Also blocks the CLAUDE.md rule that a PR merges only when the 'check' CI job is green.",
       "summary": "src/reports/monthly.test.ts 'fails the run at the first location instead of trying every location' asserted exactly one Google read. sendMonthlyReports walks every recipient in the database ordered by location ID (random UUIDs), so any other live location without a Google connection that sorts first (left by another test file, or an earlier run against the same database) hits the transaction before either test tenant is read: zero reads, and the test fails. CI passed on main only because its database is fresh and the order happened to favour the test.",
       "reproduction": "Full suite on a freshly migrated local database at c1a2a62: 1 failed / 813 passed (expected [] to have a length of 1 but got +0). Deterministic: one inserted live location with ID 00000000-0000-4000-8000-0000000000a1 and no activity -> the test fails every time.",
@@ -181,7 +181,16 @@
   "spec_drift": [
     "SPEC Implementation status header names 5c6b909; #102's rows are already in. For the SPEC sync routine: mention A-102-1 if wanted (test only)."
   ],
-  "fix_prs": [],
+  "fix_prs": [
+    {
+      "pr": 104,
+      "url": "https://github.com/adirathodd/kindword/pull/104",
+      "branch": "claude/cool-meitner-t01tgd",
+      "base": "main (c1a2a62)",
+      "remediates": [102],
+      "findings": ["A-102-1"]
+    }
+  ],
   "validation": {
     "environment": "local Postgres 16 (CI uses 17); Node 24 via npx node@24",
     "main_at_end_sha": {
