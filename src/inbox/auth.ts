@@ -165,21 +165,27 @@ export async function getOwnerSession(
   return row ?? null;
 }
 
-export async function signOut(secret: string | undefined | null, db: Db = defaultDb) {
+// Returns whether the ended session was opened from an owner account (/account), so the caller can end that account
+// session on this device too (audit A-78-1).
+export async function signOut(
+  secret: string | undefined | null,
+  db: Db = defaultDb,
+): Promise<{ fromAccount: boolean } | undefined> {
   if (!looksLikeSecret(secret)) return;
   const [row] = await db
     .update(ownerSessions)
     .set({ revokedAt: new Date() })
     .where(and(eq(ownerSessions.sessionTokenHash, hash(secret)), isNull(ownerSessions.revokedAt)))
-    .returning({ id: ownerSessions.id, locationId: ownerSessions.locationId });
-  if (row)
-    await db.insert(auditLog).values({
-      locationId: row.locationId,
-      entity: "owner_session",
-      entityId: row.id,
-      action: "signed_out",
-      actor: `owner_session:${row.id}`,
-    });
+    .returning({ id: ownerSessions.id, locationId: ownerSessions.locationId, accountId: ownerSessions.accountId });
+  if (!row) return;
+  await db.insert(auditLog).values({
+    locationId: row.locationId,
+    entity: "owner_session",
+    entityId: row.id,
+    action: "signed_out",
+    actor: `owner_session:${row.id}`,
+  });
+  return { fromAccount: row.accountId !== null };
 }
 
 // Operator action: ends every session and unused sign-in link for the location (e.g. a leaked link, offboarding).

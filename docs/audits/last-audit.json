@@ -1,112 +1,196 @@
 {
-  "audit_id": "audit-2026-11-27-03",
-  "started_at": "2026-11-27T19:45Z",
-  "completed_at": "2026-11-27",
+  "audit_id": "audit-2026-11-28-01",
+  "started_at": "2026-11-28T17:40Z",
+  "completed_at": "2026-11-28",
   "status": "complete_with_documented_issues",
   "target_branch": "main",
   "repository_note": "GitHub reports the repository as adirathodd/kindword; adirathodd/review-automation redirects.",
   "previous_audit": {
-    "audit_id": "audit-2026-11-27-02",
+    "audit_id": "audit-2026-11-27-03",
     "status": "complete_with_documented_issues",
-    "end_sha": "9d771e167474cfb9c99f07ea8b2b349350c718d7",
-    "record": "this file before this audit (merged with #87)"
+    "end_sha": "c8b15b95e870e79488983c38980c5132a0a91227",
+    "record": "this file before this audit (merged with #92)"
   },
   "baseline": {
-    "sha": "9d771e167474cfb9c99f07ea8b2b349350c718d7",
+    "sha": "c8b15b95e870e79488983c38980c5132a0a91227",
     "inferred": false,
-    "reasoning": "next_audit_starts_after of audit-2026-11-27-02"
+    "reasoning": "next_audit_starts_after of audit-2026-11-27-03"
   },
-  "end_sha": "c8b15b95e870e79488983c38980c5132a0a91227",
-  "end_sha_note": "origin/main was c8b15b9 when this audit started; rechecked before the record PR was opened.",
+  "end_sha": "5c6b909f3ba5191a7c90153376332f75eb5314de",
+  "end_sha_note": "origin/main was 5c6b909 when this audit started (fetched 2026-11-28); rechecked before the fix PR was opened.",
   "spec": {
     "file": "docs/SPEC.md",
-    "note": "The Claude Doc was not read or written (no Claude Docs connector). This audit does not edit the SPEC.",
+    "note": "The Claude Doc was not read or written (no Claude Docs connector here). This audit does not edit the SPEC.",
     "changes_in_period": [
-      "#89: FR-9 Implementation status row (gap A-82-1, T-82-1 notes)",
-      "#86: new Implementation status row 'Google least privilege (Provider notes)'"
+      "#93: SPEC sync at c8b15b9 (status rows)",
+      "#78: FR-13 status row (D-2 entry point built)",
+      "#94: FR-6 status row (O-46-1, reminder and alert gap)",
+      "#95: Retention status row (O-59-1)",
+      "#97: FR-20 status row and S-5 note"
     ]
   },
   "in_scope": [
     {
-      "pr": 91,
-      "title": "Sheet intake: accept a service-account key with CRLF line endings (FR-2a, audit O-41-2)",
-      "url": "https://github.com/adirathodd/kindword/pull/91",
+      "pr": 93,
+      "title": "SPEC sync at main c8b15b9 (sync-2026-11-27-07)",
+      "url": "https://github.com/adirathodd/kindword/pull/93",
       "author": "adirathodd",
-      "merge_commit": "4c03f9349c517202f21930f977fd82b0e43538d2",
+      "merge_commit": "329e9668980534332416e703c2398dffac1e1d78",
       "merge_type": "squash",
-      "merged_at": "2026-11-27T19:39Z",
-      "depends_on": "#37",
-      "changed_files": ["src/intake/googleSheets.ts", "src/intake/googleSheets.test.ts"],
+      "merged_at": "2026-11-28T16:31Z",
+      "depends_on": "none",
+      "changed_files": ["docs/SPEC.md", "docs/sync/last-sync.json", "docs/sync/proposed-spec-changes.md"],
+      "previously_audited": false,
+      "audit_status": "audited (docs only; O-92-1)",
+      "findings": []
+    },
+    {
+      "pr": 92,
+      "title": "Audit fix for #86: scan nested folders that share a name with a skipped root folder (A-86-1) + audit record",
+      "url": "https://github.com/adirathodd/kindword/pull/92",
+      "author": "adirathodd",
+      "merge_commit": "84ef5978956ce78de05158a32f53df8fc964375c",
+      "merge_type": "squash",
+      "merged_at": "2026-11-28T16:31Z",
+      "depends_on": "#86",
+      "changed_files": [
+        "docs/audits/last-audit.json",
+        "src/google/endpointGuard.ts",
+        "src/google/endpointGuard.test.ts"
+      ],
+      "previously_audited": "fix PR of audit-2026-11-27-03; its merged code audited here",
+      "audit_status": "audited (no findings)",
+      "findings": []
+    },
+    {
+      "pr": 96,
+      "title": "Database pool: a query fails after 10 s waiting for a connection instead of hanging",
+      "url": "https://github.com/adirathodd/kindword/pull/96",
+      "author": "adirathodd",
+      "merge_commit": "436bb04f8c581d472083e4d43cc82e675490b4c1",
+      "merge_type": "squash",
+      "merged_at": "2026-11-28T16:31Z",
+      "depends_on": "none",
+      "changed_files": ["src/db/client.ts", "src/db/client.test.ts"],
       "previously_audited": false,
       "audit_status": "audited (no findings)",
       "findings": []
     },
     {
-      "pr": 87,
-      "title": "Audit fix for #82: date a failed last email retry by when it went out (FR-9, A-82-1) + audit record",
-      "url": "https://github.com/adirathodd/kindword/pull/87",
+      "pr": 98,
+      "title": "Low-rating email: hash the review IDs into the idempotency key (audit O-40-2)",
+      "url": "https://github.com/adirathodd/kindword/pull/98",
       "author": "adirathodd",
-      "merge_commit": "dbcd50d7c9e4c51fd3380b92e3bf69961e072717",
+      "merge_commit": "3957df4429f161bab78c0cb30d3f813c685cbc10",
       "merge_type": "squash",
-      "merged_at": "2026-11-27T19:39Z",
-      "depends_on": "#82",
-      "changed_files": ["docs/audits/last-audit.json", "src/requests/requests.ts", "src/requests/requests.test.ts"],
-      "previously_audited": "fix PR of audit-2026-11-27-02; its merged code audited here",
-      "audit_status": "audited (no findings; O-87-1 SPEC drift)",
-      "findings": []
-    },
-    {
-      "pr": 88,
-      "title": "FR-9 regression test: a request that may have gone out still counts after it is skipped (T-82-1)",
-      "url": "https://github.com/adirathodd/kindword/pull/88",
-      "author": "adirathodd",
-      "merge_commit": "21373ce7d57366adc535b2d8e5b50ef9cba64321",
-      "merge_type": "squash",
-      "merged_at": "2026-11-27T19:39Z",
-      "depends_on": "#82",
-      "changed_files": ["src/requests/requests.test.ts"],
-      "previously_audited": false,
-      "audit_status": "audited (test only; no findings)",
-      "findings": []
-    },
-    {
-      "pr": 89,
-      "title": "SPEC sync rerun at main 9d771e1: FR-9 gap A-82-1 (sync-2026-11-27-04; supersedes #85)",
-      "url": "https://github.com/adirathodd/kindword/pull/89",
-      "author": "adirathodd",
-      "merge_commit": "320c6677ceb4d5d6be6ff98523871237bb7e2fb1",
-      "merge_type": "squash",
-      "merged_at": "2026-11-27T19:40Z",
+      "merged_at": "2026-11-28T16:32Z",
       "depends_on": "none",
-      "changed_files": ["docs/SPEC.md", "docs/sync/last-sync.json", "docs/sync/proposed-spec-changes.md"],
+      "changed_files": ["src/notifications/ownerEmails.ts", "src/notifications/ownerEmails.test.ts"],
       "previously_audited": false,
-      "audit_status": "audited (docs only; O-87-1)",
+      "audit_status": "audited (no findings; closes O-40-2)",
       "findings": []
     },
     {
-      "pr": 86,
-      "title": "Repo-wide test that fails the build on any other Google endpoint (SPEC Provider notes: Google OAuth)",
-      "url": "https://github.com/adirathodd/kindword/pull/86",
+      "pr": 78,
+      "title": "Implement D-2: /account owner entry point (FR-13)",
+      "url": "https://github.com/adirathodd/kindword/pull/78",
       "author": "adirathodd",
-      "merge_commit": "c8b15b95e870e79488983c38980c5132a0a91227",
+      "merge_commit": "6dc340095e0dd9fc34b0f6111e629140d55685d3",
       "merge_type": "squash",
-      "merged_at": "2026-11-27T19:44:04Z",
+      "merged_at": "2026-11-28T16:32Z",
+      "depends_on": "#28",
+      "changed_files": [
+        "docs/SPEC.md",
+        "public/landing/index.html",
+        "src/app/account/route.ts",
+        "src/app/account/routes.test.ts",
+        "src/ui/brand.test.ts"
+      ],
+      "previously_audited": false,
+      "audit_status": "audited (A-78-1 verified, fixed in this PR)",
+      "findings": ["A-78-1", "O-78-1"]
+    },
+    {
+      "pr": 79,
+      "title": "Improve owner sign-up, sign-in, sign-in link and reset pages",
+      "url": "https://github.com/adirathodd/kindword/pull/79",
+      "author": "adirathodd",
+      "merge_commit": "a48b311751ab92bb1b97bc5dcc6b5180dae6485a",
+      "merge_type": "squash",
+      "merged_at": "2026-11-28T16:32Z",
+      "depends_on": "none",
+      "changed_files": ["docs/BRAND.md", "src/accounts/http.ts", "src/accounts/http.test.ts", "src/inbox/http.ts"],
+      "previously_audited": false,
+      "audit_status": "audited (no findings)",
+      "findings": []
+    },
+    {
+      "pr": 94,
+      "title": "Review-request sends survive a database error after the provider call (audit O-46-1)",
+      "url": "https://github.com/adirathodd/kindword/pull/94",
+      "author": "adirathodd",
+      "merge_commit": "a3d452c4f88de3302b04ab8c966d126c8c3516eb",
+      "merge_type": "squash",
+      "merged_at": "2026-11-28T16:36Z",
       "depends_on": "none",
       "changed_files": [
         "docs/SPEC.md",
         "docs/sync/proposed-spec-changes.md",
-        "src/google/endpointGuard.ts",
-        "src/google/endpointGuard.test.ts"
+        "src/requests/requests.ts",
+        "src/requests/requests.test.ts"
       ],
       "previously_audited": false,
-      "audit_status": "audited (A-86-1 verified and fixed in this PR)",
-      "findings": ["A-86-1", "O-86-1", "O-86-2"]
+      "audit_status": "audited (no findings; documented gap O-94-1)",
+      "findings": ["O-94-1"]
+    },
+    {
+      "pr": 95,
+      "title": "Retention purges keep going past a failing business or location (audit O-59-1)",
+      "url": "https://github.com/adirathodd/kindword/pull/95",
+      "author": "adirathodd",
+      "merge_commit": "0d2bd8297fa0ba1c6d1ed1d40ac8fa9e3d9c25ad",
+      "merge_type": "squash",
+      "merged_at": "2026-11-28T16:55Z",
+      "depends_on": "#96 (pool timeout makes the connection-failure stop meaningful)",
+      "changed_files": [
+        "docs/SPEC.md",
+        "docs/sync/proposed-spec-changes.md",
+        "src/retention/businesses.ts",
+        "src/retention/businesses.test.ts",
+        "src/retention/customers.ts",
+        "src/retention/customers.test.ts",
+        "src/retention/incomplete.ts"
+      ],
+      "previously_audited": false,
+      "audit_status": "audited (no findings; closes O-59-1)",
+      "findings": []
+    },
+    {
+      "pr": 97,
+      "title": "CSV and Sheet intake refuse an offboarded business (SPEC FR-20, Security)",
+      "url": "https://github.com/adirathodd/kindword/pull/97",
+      "author": "adirathodd",
+      "merge_commit": "5c6b909f3ba5191a7c90153376332f75eb5314de",
+      "merge_type": "squash",
+      "merged_at": "2026-11-28T17:09Z",
+      "depends_on": "none",
+      "changed_files": [
+        "docs/SPEC.md",
+        "docs/sync/proposed-spec-changes.md",
+        "src/intake/importCsv.ts",
+        "src/intake/importCsv.test.ts",
+        "src/intake/pollSheet.ts",
+        "src/intake/pollSheet.test.ts"
+      ],
+      "previously_audited": false,
+      "audit_status": "audited (no findings)",
+      "findings": []
     }
   ],
-  "not_in_scope": ["open, unmerged PRs #49, #51, #78, #79: next cycle if merged"],
+  "not_in_scope": ["open, unmerged PRs #49 and #51: next cycle if merged"],
   "direct_commits_outside_prs": [],
   "worktrees": {
-    "note": "Five squash commits in order 4c03f93 (#91), dbcd50d (#87), 21373ce (#88), 320c667 (#89), c8b15b9 (#86). Each was reviewed as a diff against its parent and traced on main; #86 is the last commit, so main at c8b15b9 is its exact state and its finding was reproduced there. #87, #88 and #91 touch separate code from #86; no finding needed an older tree, so no separate worktree was created."
+    "note": "Nine squash commits on main in order 329e966 (#93), 84ef597 (#92), 436bb04 (#96), 3957df4 (#98), 6dc3400 (#78), a48b311 (#79), a3d452c (#94), 0d2bd82 (#95), 5c6b909 (#97). Each was reviewed as a diff against its parent and traced on main. The only finding (A-78-1, #78) was reproduced on main at 5c6b909; no later PR touches the sign-out or /account routes, so main is #78's code in context and no separate worktree was needed. No other finding needed an older tree."
   },
   "completed_stages": [
     "scope_inventory",
@@ -119,96 +203,117 @@
     "report"
   ],
   "spec_requirements_reviewed": [
-    "Provider notes, Google OAuth: 'no other endpoint is called anywhere; a test fails the build if another Google method is called' (#86 guard: allowlist, constant uses, imports, SDKs, manifests, directory walk)",
-    "FR-2a: service-account key read from env; CRLF (real and escaped) normalised before the PEM check; errors name the setting only, never the value (#91)",
-    "FR-9: #87 sets scheduled_for to the send time only when a failed send may have gone out and was not refused; scheduled_for is read by no report or reminder code (grep), so the change only moves the end of the 90-day span; stale, deferred, refused and retry paths over-count at most (O-82-2)",
-    "FR-9 T-82-1 (#88): the test exercises the isNotNull(maybe_sent_at) clause through a skipped opted-out retry",
-    "Hard constraints: no phone numbers, message or review text added to logs; no schema change"
+    "FR-13 / D-2 (#78): /account is the entry URL; single-location owner goes straight to the inbox; several locations keep buttons; signed-out owner gets sign-in with emailed-link option; landing page links Sign in to /account. Session opening limited to same-origin or typed navigations (CSRF, prefetch). Traced sign-in POST -> 303 /account -> inbox, inbox and account sign-out, cookie paths (/inbox, /account)",
+    "FR-24 and Security owner accounts (#79, #78): same answers for known and unknown emails unchanged (markup only; every signUp() error maps to a field or the form, checked against src/accounts/accounts.ts), field names, autocomplete and POST targets unchanged; brand tokens only (docs/BRAND.md)",
+    "FR-6 / Reliability idempotency (#94): outcome write retried twice, guarded under the row lock by status='sent' and sent_at = the claim time (the claim sets sent_at: now from the same run), sent path keyed on the one sent audit row; failure and retry paths change status so the guard sees an applied write; no row is sent twice",
+    "Retention (Security) (#95): per-business and per-location failure isolation; the purge job runs each step in steps(), so a failing customers step never stops the business purge; errors logged by ID and SQLSTATE only",
+    "Reliability (#96): pool connectionTimeoutMillis 10 s; a hung pool now throws and the queue retries",
+    "FR-13 low-rating email idempotency (#98): key is location ID + SHA-256 of the sorted, de-duplicated review IDs, under 256 characters; review IDs are not review text, so no retention impact",
+    "FR-20 (#97): offboarded business refused before reading a Sheet or parsing a CSV and per row under FOR SHARE (offboarding's UPDATE waits); importRows has only these two callers; onboarding and paused still import (S-5 open)",
+    "Provider notes, Google OAuth (#92): skipDir root-only skip verified by its test",
+    "Hard constraints: no phone numbers, message or review text added to logs in this period (new logs carry row IDs, SQLSTATE or error class only); no schema change"
   ],
   "findings": [
     {
-      "id": "A-86-1",
-      "pr": 86,
-      "classification": "introduced by #86",
-      "severity": "low",
+      "id": "A-78-1",
+      "pr": 78,
+      "classification": "introduced by #78",
+      "severity": "medium",
       "status": "fixed in this PR",
-      "spec": "Provider notes, Google OAuth: 'no other endpoint is called anywhere; a test fails the build if another Google method is called'.",
-      "summary": "The repo scan in endpointGuard.test.ts skipped every directory named design, coverage, .next, .vercel or .claude at any depth, not only the repo-root build and tool folders. A Google call in src/app/design/ (a plausible Next.js route) or src/reports/coverage/ passed npm test and CI. No such folder exists on main or the open PRs today, so nothing is exposed yet.",
-      "reproduction": "Planted a fetch of the Business Profile account-management API (the #86 plant) in src/app/design/zzplant.ts and src/reports/coverage/zzplant.ts on main: guard 26/26 passed. The same file in src/x/ failed as expected. After the fix the src/app/design plant fails the repo scan. Plants removed.",
-      "fix": "skipDir() in src/google/endpointGuard.ts: node_modules and .git skipped at any depth; .next, .claude, .vercel, coverage and design only at the repo root. The test's walker uses it.",
+      "spec": "FR-13 / D-2 takes a single-location owner from /account straight to the inbox; FR-24 and Security owner-account sessions (sign-out on this device was the account page's Sign out, the only way to end an account session short of a password reset).",
+      "summary": "After #78 a single-location owner never sees the account page on their own navigation, so its Sign out button is unreachable. The inbox's Sign out ends only the inbox session (its route never sees the account cookie, which is scoped to Path=/account) and says 'You are signed out', but the 30-day account session stays. The next visit to /account, for example the landing page's new 'Sign in' link on a shared computer, silently opens a fresh inbox session with no password.",
+      "reproduction": "Route-level test on main 5c6b909: verified account with one location; GET /account (same-origin navigate) -> 303 /inbox; POST /inbox/sign-out -> 200 'You are signed out'; GET /account again -> 303 /inbox with a new inbox Set-Cookie (received [200, true, 303, '/inbox', true]). The new regression test failed on main (expected 307, got 200).",
+      "fix": "signOut() (src/inbox/auth.ts) returns whether the ended session was opened from an account (owner_sessions.account_id). /inbox/sign-out then answers 307 to /account/sign-out with the inbox cookie cleared; 307 keeps the same-origin POST, so the browser posts on to /account/sign-out, which receives the account cookie, revokes that session and redirects to /account/sign-in. An inbox opened by an emailed link keeps the old 'Signed out' page.",
+      "behaviour_change": "A multi-location owner who signs out of an inbox opened from /account is now also signed out of the account on that device (Sign out means this device). Owner to confirm.",
       "regression_tests": [
-        "scans source in nested folders that share a name with a skipped root folder (temp-dir tree; failed with the old name-based skip, passes now)"
-      ]
+        "signing out of an inbox opened from the account also signs the owner out of the account on this device (failed on main)",
+        "signing out of an inbox opened by an emailed link still ends there"
+      ],
+      "browser_check": "next start + Playwright Chromium on a seeded fake account: /account -> /inbox; Sign out -> /account/sign-in; account_sessions.revoked_at set; landing 'Sign in' -> /account/sign-in. Seed data deleted."
     }
   ],
   "observations": [
     {
-      "id": "O-87-1",
-      "pr": "87, 88, 89",
+      "id": "O-78-1",
+      "pr": 78,
+      "classification": "documented behaviour of #78",
+      "severity": "nit",
+      "status": "open (no change)",
+      "summary": "Every own navigation to /account by a single-location owner inserts a new 30-day owner_sessions row and a signed_in audit row; earlier inbox sessions on the device stay valid until they expire. Not a SPEC violation; a reset still ends them all. Possible later change: reuse a live inbox session on the device."
+    },
+    {
+      "id": "O-94-1",
+      "pr": 94,
+      "classification": "documented gap of #94 (owner to decide)",
+      "severity": "low",
+      "status": "open (already in the SPEC FR-6 status row)",
+      "summary": "A row whose outcome write still fails after three tries stays sent: no email fallback, its reminder is still scheduled 3 days later, and no operator alert (alerts read the failed audit row it never got). Logged by row ID under send_due_requests_outcome only."
+    },
+    {
+      "id": "O-92-1",
+      "pr": "92, 93, 94, 95, 97",
       "classification": "SPEC drift (docs)",
       "severity": "nit",
       "status": "open (for the SPEC sync routine)",
-      "summary": "docs/SPEC.md's FR-9 Implementation status row (from #89) still says 'Implemented, one failure-path gap (noncompliant)', 'test in open #88' and 'fix in open #87'; both merged, so on main the gap A-82-1 is fixed and T-82-1 is pinned. Header and table still say synced at 9d771e1. The FR-2a row does not mention #91's CRLF handling (O-41-2 closed). The Doc still needs the #80, #82, #86 and #89 edits listed in docs/sync/proposed-spec-changes.md."
-    },
-    {
-      "id": "O-86-1",
-      "pr": 86,
-      "classification": "documented limit of #86",
-      "severity": "nit",
-      "status": "open (owner question in #86)",
-      "summary": "The guard checks paths, not HTTP methods (DELETE on the post-reply path would pass); businessProfile.test.ts checks methods for today's calls. Owner to decide whether the guard should pin methods."
-    },
-    {
-      "id": "O-86-2",
-      "pr": 86,
-      "classification": "SPEC ambiguity",
-      "severity": "nit",
-      "status": "open (owner question in #86)",
-      "summary": "Provider notes say 'one Google client module that exposes only list reviews and post reply; no other endpoint is called anywhere', but the SPEC also requires the Sheets read (FR-2a) and the landing page loads Google Fonts; the consent and revoke endpoints (connect step, FR-20) are not listed. The guard allows the first two. Recommend the note say it covers the owner's Business Profile grant and list these exceptions."
-    },
-    {
-      "id": "O-87-2",
-      "pr": "87 (inherits pre-existing behaviour)",
-      "classification": "pre-existing (sent_at: now in sendDueRequests predates this period; #87 reuses the same run-level now)",
-      "severity": "nit",
-      "status": "open (unconfirmed magnitude; no code change)",
-      "summary": "sendDueRequests takes now once per run and sends up to BATCH (200) rows one after another, so sent_at (and, since #87, the scheduled_for kept for an unknown-outcome email retry) is the run's start, not when that send went out. The FR-9 span can end earlier than the real send by up to the batch's run time (seconds to a few minutes), so a new visit due right at the 90-day mark could in principle be asked that much under 90 days. Not reproduced (needs a timed multi-row batch). Possible fix: date each send by now plus time elapsed in the run; left for an owner decision because it changes every sent_at."
-    },
-    "Closed in this period: A-82-1 (by #87), T-82-1 (by #88), O-41-2 (by #91), O-82-1 (by #89 header move, now superseded by O-87-1). Still open from earlier audits: O-82-2, O-80-1, O-80-2, O-72-1, O-72-2, O-59-1, A-45-1/D-13, A-5..A-8, S-1..S-5, S-8, S-9, O-37-1, O-40-1, O-40-2, O-41-1, O-41-3, O-46-1, O-53-1, O-53-2, F-7-5 part 2 data check."
+      "summary": "docs/SPEC.md Implementation status still says 'on main at c8b15b9'; the 'Google least privilege' row still says 'Implemented, one coverage gap (noncompliant)' and 'fix in open #92', but #92 merged, so A-86-1 is fixed on main. #96 (pool timeout) and #98 (O-40-2 closed) are not mentioned. The Doc still needs the edits listed in docs/sync/proposed-spec-changes.md (#94, #95, #97 and earlier)."
+    }
   ],
-  "spec_drift": ["O-87-1"],
+  "closed_in_period": ["A-86-1 (by #92)", "O-40-2 (by #98)", "O-46-1 (by #94, with gap O-94-1)", "O-59-1 (by #95)"],
+  "still_open_from_earlier_audits": [
+    "O-87-1 (partly superseded by O-92-1)",
+    "O-87-2",
+    "O-86-1",
+    "O-86-2",
+    "O-82-2",
+    "O-80-1",
+    "O-80-2",
+    "O-72-1",
+    "O-72-2",
+    "A-45-1/D-13",
+    "A-5..A-8",
+    "S-1..S-5",
+    "S-8",
+    "S-9",
+    "O-37-1",
+    "O-40-1",
+    "O-41-1",
+    "O-41-3",
+    "O-53-1",
+    "O-53-2",
+    "F-7-5 part 2 data check"
+  ],
+  "spec_drift": ["O-92-1"],
   "fix_prs": [
     {
-      "pr": 92,
-      "url": "https://github.com/adirathodd/kindword/pull/92",
-      "branch": "claude/cool-meitner-ncp7e5",
-      "base": "main (c8b15b9)",
-      "remediates": [86],
-      "findings": ["A-86-1"]
+      "pr": null,
+      "url": null,
+      "branch": "claude/cool-meitner-raodnc",
+      "base": "main (5c6b909)",
+      "remediates": [78],
+      "findings": ["A-78-1"]
     }
   ],
   "validation": {
-    "environment": "local Postgres 16 (CI uses 17); Node 24.22.3 via npx node@24 (session default Node 22 is too old for the Argon2 and runtime tests)",
+    "environment": "local Postgres 16 (CI uses 17); Node 24 via npx node@24 (session default Node 22 is too old for the Argon2 and runtime tests)",
     "main_at_end_sha": {
-      "vitest": "750/750 passed (40 files) at c8b15b9",
-      "migrations": "0000..0017 applied to a fresh database"
+      "vitest": "789/789 passed (42 files) at 5c6b909",
+      "migrations": "applied to a fresh database"
     },
     "fix_branch": {
       "prettier": "clean",
       "eslint": "clean",
-      "vitest": "751/751 passed (1 new)",
-      "tsc": "passed",
+      "vitest": "791/791 passed (2 new)",
+      "tsc": "passed (after next build typegen)",
       "next_build": "passed",
       "drizzle_kit_generate": "no schema changes",
-      "new_test_before_fix": "failed with the old name-based skip, as expected",
-      "planted_call": "src/app/design plant passes on main, fails the repo scan on this branch"
+      "new_test_before_fix": "failed on main (expected 307, got 200), as expected",
+      "browser": "Playwright Chromium against next start: sign-out chain ends the account session"
     }
   },
-  "merge_order": ["this PR (independent; based on main c8b15b9)"],
+  "merge_order": ["the fix PR (independent; based on main 5c6b909; no other open fix PR)"],
   "unresolved": [
-    "Claude Doc edits for #80, #82, #86 and #89 still pending (no Claude Docs connector here); listed in docs/sync/proposed-spec-changes.md",
-    "O-87-1 (SPEC status rows behind main), O-86-1, O-86-2 and the earlier items listed in observations"
+    "Claude Doc edits still pending (no Claude Docs connector here); listed in docs/sync/proposed-spec-changes.md",
+    "O-92-1, O-94-1, O-78-1 and the earlier items listed in still_open_from_earlier_audits"
   ],
-  "next_audit_starts_after": "c8b15b95e870e79488983c38980c5132a0a91227",
-  "rerun_note": "Second run against the same range (9d771e1..c8b15b9) on 2026-11-27: main unchanged at c8b15b9; #91, #87, #88 and #86 re-read; no new verified findings. Added O-87-2 (pre-existing, unconfirmed). No new PR."
+  "next_audit_starts_after": "5c6b909f3ba5191a7c90153376332f75eb5314de"
 }
