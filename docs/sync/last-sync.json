@@ -37,13 +37,14 @@
     "partial": ["FR-2", "FR-2a", "FR-5", "FR-11", "FR-13", "FR-17", "FR-19", "FR-20", "FR-23", "FR-24"],
     "not_implemented": ["FR-1", "FR-15", "FR-18", "FR-25"],
     "later": ["FR-4", "FR-21"],
-    "noncompliant": ["FR-24: imports not refused for onboarding businesses (S-5)"],
+    "noncompliant": [],
     "status_changes_since_last_sync": {
       "Google least privilege (Provider notes)": "Implemented, one coverage gap (noncompliant) -> Implemented (#92 fixed A-86-1)",
       "FR-13": "Partial, noncompliant (D-2 not built) -> Partial (D-2 built by #78; only the FR-25 picker missing)",
       "FR-6": "Implemented (not live-tested), unchanged; #94 recorded (row edited by #94)",
       "FR-20": "Partial, unchanged; #97 recorded (row edited by #97)",
-      "Retention (Security)": "Implemented, unchanged; O-59-1 fixed by #95 (row edited by #95)"
+      "Retention (Security)": "Implemented, unchanged; O-59-1 fixed by #95 (row edited by #95)",
+      "FR-24": "Partial, noncompliant (S-5) -> Partial (owner decided S-5 on 2026-11-28: imports allowed in onboarding, nothing sent until live; main already complies)"
     }
   },
   "spec_changes": [
@@ -51,7 +52,8 @@
     "Implementation status intro: on main at 5c6b909 (2026-11-28)",
     "Google least privilege row: Implemented (#86, #92); gap A-86-1 replaced by the root-only skip rule",
     "FR-13 row: #98 low-rating idempotency key (O-40-2)",
-    "Decisions needed: new open items 'Operator alert for unrecorded send outcomes and failed purges (O-46-1, O-59-1)' and 'Import while paused (FR-20, S-5)'"
+    "Decisions needed: new open items 'Operator alert for unrecorded send outcomes and failed purges (O-46-1, O-59-1)' and 'Import while paused (FR-20, S-5)'",
+    "Owner decision S-5 (2026-11-28, option B): FR-24 and Flow 0 step 3 say nothing is sent (not imported or sent) until live; S-5 ticked; FR-24 status row drops the import gap; FR-20 row, D-7 premise and the fake-signup risk row reworded to match"
   ],
   "doc_edits_pending": "docs/sync/proposed-spec-changes.md (all earlier edits plus this sync's); no Claude Docs connector in this session",
   "notion_changes": "see the SPEC sync log entry sync-2026-11-28-06",
@@ -66,7 +68,6 @@
     "D-6 drafts for reviews answered on Google",
     "D-7 owner emails and review reads during onboarding (with A-6)",
     "D-8 waitlist scope and retention",
-    "S-5 import while onboarding",
     "A-6 emailed link before verification",
     "Sheet template dates and tab (O-37-1)",
     "D-9 job scheduler in the Stack line",
@@ -97,5 +98,6 @@
   ],
   "cross_check": "No audit record covers c8b15b9..5c6b909 yet (docs/audits/last-audit.json is audit-2026-11-27-03, ending at c8b15b9); the SPEC rows written by #78, #94, #95 and #97 were checked against the code",
   "status": "complete_with_documented_discrepancies",
-  "next_sync_starts_after": "5c6b909f3ba5191a7c90153376332f75eb5314de"
+  "next_sync_starts_after": "5c6b909f3ba5191a7c90153376332f75eb5314de",
+  "decisions_recorded": ["S-5 import while onboarding: decided 2026-11-28 by the owner (option B)"]
 }
