@@ -1,25 +1,25 @@
 {
-  "sync_id": "sync-2026-11-28-06",
-  "synced_at": "2026-11-28 ~17:30-18:30 UTC (scheduled)",
+  "sync_id": "sync-2026-11-28-07",
+  "synced_at": "2026-11-28 ~19:50-20:30 UTC (scheduled rerun at same SHA)",
   "repository": "adirathodd/review-automation (GitHub reports adirathodd/kindword)",
   "target_branch": "main",
   "audited_sha": "5c6b909f3ba5191a7c90153376332f75eb5314de",
   "main_moved_during_run": false,
   "previous_sync": {
-    "sync_id": "sync-2026-11-27-07",
-    "audited_sha": "c8b15b95e870e79488983c38980c5132a0a91227",
+    "sync_id": "sync-2026-11-28-06",
+    "audited_sha": "5c6b909f3ba5191a7c90153376332f75eb5314de",
     "status": "complete_with_documented_discrepancies",
-    "pr": "#93 (merged as 329e966); reruns sync-2026-11-27-08 and sync-2026-11-28-01..05 at the same SHA made no PR"
+    "pr": "#99 (open; this run's commit is stacked on it)"
   },
-  "commits_reviewed": "c8b15b9..5c6b909: #93 (previous SPEC sync), #92 (A-86-1 fix + audit record audit-2026-11-27-03), #96 (pool connectionTimeoutMillis 10 s), #98 (low-rating idempotency key, O-40-2), #78 (D-2 /account entry point), #79 (auth page markup and BRAND.md), #94 (O-46-1 outcome write retried), #95 (O-59-1 purge keeps going), #97 (intake refuses offboarded). Open PRs #49 (FR-15) and #51 (FR-1) not used as evidence",
+  "commits_reviewed": "No new commits on main since sync-2026-11-28-06 (main still 5c6b909). New input: open PR #100 (audit-2026-11-28-01, c8b15b9..5c6b909) reports bug A-78-1 on main; verified here by reading main's code. #99, #100, #49, #51 not used as evidence of implementation",
   "sources_of_truth": {
     "spec": "docs/SPEC.md and the Claude Doc https://claude.ai/artifact/2MP1j84JD2TXC7B8SwriPs, always kept in sync (owner decision D-1, 2026-11-24)",
     "status_and_priorities": "Notion: Kindword (v1.0), https://app.notion.com/p/420000200ba98170a686ee8e3cb40d3d",
     "sync_log": "Notion: SPEC sync log, https://app.notion.com/p/421000200ba9812c94dccabe099500f0",
     "doc_status": "Read via the Artifact tool: it is a Claude Docs document; no Claude Docs connector in this session, so its text could not be read or written. Edits the Doc still needs: docs/sync/proposed-spec-changes.md"
   },
-  "evidence": "Code read on main: src/app/account/route.ts (single location -> inbox only on same-origin or typed navigation; signed-out -> /account/sign-in), public/landing/index.html Sign in link, next.config.ts rewrite of / to the landing page, sign-in page 'Email me a sign-in link instead'; skipDir() in src/google/endpointGuard.ts (root-only skips); lowRatingIdempotencyKey (SHA-256); poolConfig (connectionTimeoutMillis 10000); recordOutcome and the per-row catch in src/requests/requests.ts; src/retention/incomplete.ts (MAX_CONSECUTIVE_FAILURES 3) and the batched customer purge; isOffboarded and the per-row share-locked status check in src/intake. Node 24.22.3 + Postgres 16, migrations 0000..0017 applied to a fresh database: 789/789 vitest pass",
-  "requirements_reviewed": "Every Implementation status row against the commits in range: FR-6, FR-13, FR-20, Retention (Security) and Google least privilege changed; FR-24 checked (#79 is markup only; S-5, D-3, D-4 still open); all other rows have no code change in their areas",
+  "evidence": "Code read on main 5c6b909: src/app/inbox/sign-out/route.ts calls signOut() (src/inbox/auth.ts), which revokes only the owner_sessions row and clears the inbox cookie; the account cookie is Path=/account (src/accounts/http.ts) so /inbox/sign-out never receives it; src/app/account/route.ts reopens an inbox for a single-location owner on any later own navigation. Test results from sync-2026-11-28-06 (789/789 at 5c6b909) still apply; no code changed",
+  "requirements_reviewed": "FR-13 (A-78-1) and Security owner-session lines; all other rows unchanged since sync-2026-11-28-06 at the same SHA",
   "requirements": {
     "implemented": [
       "FR-3",
@@ -39,25 +39,19 @@
     "later": ["FR-4", "FR-21"],
     "noncompliant": [],
     "status_changes_since_last_sync": {
-      "Google least privilege (Provider notes)": "Implemented, one coverage gap (noncompliant) -> Implemented (#92 fixed A-86-1)",
-      "FR-13": "Partial, noncompliant (D-2 not built) -> Partial (D-2 built by #78; only the FR-25 picker missing)",
-      "FR-6": "Implemented (not live-tested), unchanged; #94 recorded (row edited by #94)",
-      "FR-20": "Partial, unchanged; #97 recorded (row edited by #97)",
-      "Retention (Security)": "Implemented, unchanged; O-59-1 fixed by #95 (row edited by #95)",
-      "FR-24": "Partial, noncompliant (S-5) -> Partial (owner decided S-5 on 2026-11-28: imports allowed in onboarding, nothing sent until live; main already complies)"
-    }
+      "FR-13": "Partial, unchanged; bug A-78-1 recorded (sign-out leaves the account session open; no explicit SPEC rule, decision Sign-out scope opened)"
+    },
+    "bugs_on_main": [
+      "A-78-1 (FR-13/FR-24 sessions): inbox Sign out leaves the 30-day account session; fix in open #100"
+    ]
   },
   "spec_changes": [
-    "Header: last synced against 5c6b909 on 2026-11-28",
-    "Implementation status intro: on main at 5c6b909 (2026-11-28)",
-    "Google least privilege row: Implemented (#86, #92); gap A-86-1 replaced by the root-only skip rule",
-    "FR-13 row: #98 low-rating idempotency key (O-40-2)",
-    "Decisions needed: new open items 'Operator alert for unrecorded send outcomes and failed purges (O-46-1, O-59-1)' and 'Import while paused (FR-20, S-5)'",
-    "Owner decision S-5 (2026-11-28, option B): FR-24 and Flow 0 step 3 say nothing is sent (not imported or sent) until live; S-5 ticked; FR-24 status row drops the import gap; FR-20 row, D-7 premise and the fake-signup risk row reworded to match"
+    "FR-13 status row: A-78-1 bug sentence",
+    "Decisions needed: new open item Sign-out scope (A-78-1, FR-13, FR-24, Security)"
   ],
   "doc_edits_pending": "docs/sync/proposed-spec-changes.md (all earlier edits plus this sync's); no Claude Docs connector in this session",
   "notion_changes": "see the SPEC sync log entry sync-2026-11-28-06",
-  "open_documentation_prs": ["this PR (sync-2026-11-28-06)"],
+  "open_documentation_prs": ["#99 (sync-2026-11-28-06 + S-5)", "this PR (sync-2026-11-28-07, stacked on #99)"],
   "open_decisions": [
     "D-3 password change (FR-24)",
     "D-4 breached-password check outage (FR-24)",
@@ -78,7 +72,8 @@
     "D-14 to D-18 (FR-25, #73; D-18 a lawyer should check)",
     "Google guard scope (O-86-1 HTTP methods, O-86-2 Provider note exceptions)",
     "Operator alert for unrecorded send outcomes and failed purges (O-46-1 gap, #95 question)",
-    "Import while paused (#97)"
+    "Import while paused (#97)",
+    "Sign-out scope (A-78-1; #100 proposes inbox sign-out also ends the account session on that device)"
   ],
   "open_observations": [
     "O-1 no E.164 check on locations.sms_number",
@@ -90,13 +85,14 @@
     "O-80-1 a clock running ahead can make /api/status/jobs report a job late for up to an hour (false alarm only)",
     "O-80-2 simultaneous delivered and undelivered receipts for one SID could both apply (not seen with real Twilio)",
     "Leaked pool client after a failed BEGIN and per-row catches swallowing pool timeouts (Notion to-do, follow-up of #96)",
-    "Low-rating retry with a changed body for the same reviews gets a 409 (Notion to-do, follow-up of #98)"
+    "Low-rating retry with a changed body for the same reviews gets a 409 (Notion to-do, follow-up of #98)",
+    "O-78-1 each /account visit by a single-location owner creates a new 30-day inbox session row (from #100's audit)"
   ],
   "owner_actions": [
     "Point an uptime monitor outside Vercel at GET /api/status/jobs (#62); until then the Stack 'daily check that jobs ran' has no watcher",
     "Resend webhook for email.delivered (RESEND_WEBHOOK_SECRET, #66)"
   ],
-  "cross_check": "No audit record covers c8b15b9..5c6b909 yet (docs/audits/last-audit.json is audit-2026-11-27-03, ending at c8b15b9); the SPEC rows written by #78, #94, #95 and #97 were checked against the code",
+  "cross_check": "audit-2026-11-28-01 (open PR #100) reviewed #93, #92, #96, #98, #78, #79, #94, #95, #97: one bug A-78-1 (confirmed here), O-92-1 SPEC drift already fixed by #99",
   "status": "complete_with_documented_discrepancies",
   "next_sync_starts_after": "5c6b909f3ba5191a7c90153376332f75eb5314de",
   "decisions_recorded": ["S-5 import while onboarding: decided 2026-11-28 by the owner (option B)"]
