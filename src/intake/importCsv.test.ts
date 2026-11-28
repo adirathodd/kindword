@@ -238,6 +238,32 @@ describe("importCsv", () => {
   });
 });
 
+// D-11: a pool timeout is passed on as is (it holds no row values), so the sheet-intake job sees the database is down
+// and fails the step instead of moving on to the next sheet. Any other row error is still reworded (it can echo values).
+describe("importCsv when the database pool times out", () => {
+  const ROW = `Pat Doe,201-555-0140,pat@example.test,2026-11-20 14:30,${CONSENT}`;
+  it("rethrows the pool timeout unchanged and stores nothing", async () => {
+    const poolTimeout = new Error("timeout exceeded when trying to connect");
+    const spy = vi.spyOn(db, "transaction").mockRejectedValue(poolTimeout as never);
+    try {
+      await expect(run(csv(ROW))).rejects.toBe(poolTimeout);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await customersOf()).toHaveLength(0);
+  });
+
+  it("still rewords any other row error to its code", async () => {
+    const pgError = Object.assign(new Error("duplicate key value (+12015550140)"), { code: "23505", constraint: "c" });
+    const spy = vi.spyOn(db, "transaction").mockRejectedValue(pgError as never);
+    try {
+      await expect(run(csv(ROW))).rejects.toThrow("importCsv: row 2 failed (23505 c)");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 // SPEC FR-20 and Security: nothing more is collected for an offboarded business. Onboarding (S-5, open) and paused
 // still import, as before.
 describe("importCsv for an offboarded business", () => {

@@ -6,7 +6,7 @@
 // chosen yet, so callers run runReviewRequestJobs (or the three steps) every few minutes.
 import { and, asc, eq, inArray, isNotNull, isNull, lte, notExists, or, sql, gt, lt, ne } from "drizzle-orm";
 import { z } from "zod";
-import { db as defaultDb, type Db } from "../db/client";
+import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
 import {
   auditLog,
   businesses,
@@ -75,8 +75,14 @@ export function sendConfigFromEnv(env: Record<string, string | undefined> = proc
 
 // F-7-5: one bad row (e.g. a stored time zone Intl rejects) must not abort the run for every other tenant. It is
 // counted and logged by ID and error class only, then retried on the next run.
+// A pool timeout (isPoolUnavailable) is logged like any row failure (the row ID still reaches the operator, e.g. an
+// outcome that could not be written after a send) and then rethrown: the database is unreachable for every row, so the
+// run fails and the queue retries it (D-11) instead of waiting 10 s per remaining row. A row claimed before it (marked
+// sent) stays sent, so a retried run never sends it again.
 const rowError = (job: string, id: string) => (e: unknown) => {
-  console.error(`${job}: row failed id=${id} error=${e instanceof Error ? e.name : "unknown"}`);
+  const pool = isPoolUnavailable(e);
+  console.error(`${job}: row failed id=${id} error=${pool ? "pool_timeout" : e instanceof Error ? e.name : "unknown"}`);
+  if (pool) throw e;
   return "error" as const;
 };
 

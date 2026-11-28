@@ -4,7 +4,7 @@
 // every other draft goes to the owner as awaiting_owner. Nothing here posts anything.
 // Fail safe: when the risk check cannot run, the draft is held. The audit log gets IDs and actions only.
 import { and, asc, count, eq, notExists, notInArray, sql } from "drizzle-orm";
-import { db as defaultDb, type Db } from "../db/client";
+import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
 import { auditLog, businesses, locations, replyDrafts, reviews } from "../db/schema";
 import {
   DraftModelError,
@@ -241,6 +241,9 @@ export async function draftPendingReviews(
 
   for (const r of pending) {
     const outcome = await draftOne(model, r, now, db).catch(async (e) => {
+      // The database is unreachable: stop the run (the queue retries it, D-11) rather than call the model for every
+      // pending review and then fail to save each draft.
+      if (isPoolUnavailable(e)) throw e;
       if (e instanceof ModelRateLimitError) return "rate_limited" as const;
       if (!causedByReview(e)) return "provider_error" as const;
       const reason = e instanceof ModelRefusalError ? "refused" : "model_error";

@@ -30,6 +30,7 @@ import { escapeHtml as e } from "../inbox/auth";
 import { DELIVERED_ACTION } from "../requests/delivery";
 import { DIGEST_HOUR, inboxUrl, lockLocation, recipients, type Recipient } from "../notifications/ownerEmails";
 import { recordOwnerEmailFailure, utcMonth } from "../notifications/sendFailures";
+import { isPoolUnavailable } from "../db/client";
 
 const ACTOR = "system:monthly_report";
 const SENT_ACTION = "monthly_report_sent";
@@ -401,6 +402,7 @@ export async function sendMonthlyReports(
       });
       if (sent) result.sent++;
     } catch (err) {
+      if (isPoolUnavailable(err)) throw err; // database unreachable for every location: fail the run (D-11 retry)
       // The email provider refused or timed out, or the time zone is bad: no send recorded, so the next run tries
       // again under the same idempotency key. No details logged (they may hold the address); the failure record for
       // operator alerts holds the location, the month and an error code only.

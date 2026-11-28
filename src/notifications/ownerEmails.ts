@@ -18,7 +18,7 @@
 // its digest on the first run at or after DIGEST_HOUR local time), sendLowRatingAlerts every few minutes.
 import { createHash } from "node:crypto";
 import { and, asc, eq, inArray, isNull, lte, ne, notExists, sql } from "drizzle-orm";
-import { db as defaultDb, type Db } from "../db/client";
+import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
 import { auditLog, businesses, locations, ownerAccounts, replyDrafts, reviews } from "../db/schema";
 import type { EmailMessage, EmailProvider } from "../email/provider";
 import { escapeHtml as e } from "../inbox/auth";
@@ -221,6 +221,7 @@ export async function sendDailyDigests(
       });
       if (sent) result.sent++;
     } catch (err) {
+      if (isPoolUnavailable(err)) throw err; // database unreachable for every location: fail the run (D-11 retry)
       // The email provider refused or timed out: no send was recorded, so the next run tries again under the same
       // idempotency key. One location's failure does not stop the others. No details logged (they may hold the
       // address); the failure record for operator alerts holds the location, the day and an error code only.
@@ -354,6 +355,7 @@ export async function sendLowRatingAlerts(deps: OwnerEmailDeps, db: Db = default
       });
       if (sent) result.sent++;
     } catch (err) {
+      if (isPoolUnavailable(err)) throw err; // database unreachable for every location: fail the run (D-11 retry)
       result.failed++; // retried on the next run under the same idempotency key; nothing logged
       await recordOwnerEmailFailure(
         { locationId: r.locationId, kind: "low_rating", period: utcDay(now), error: err, at: now },

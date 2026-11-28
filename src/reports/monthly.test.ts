@@ -1,7 +1,7 @@
 // Runs against the Postgres in DATABASE_URL. Fake data only: example.test emails, made-up reviews, 555-01xx numbers.
 import { and, eq, inArray } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { db } from "../db/client";
 import * as s from "../db/schema";
 import type { EmailMessage, EmailProvider } from "../email/provider";
@@ -445,5 +445,30 @@ describe("sendMonthlyReports", () => {
     for (const t of [off, disabled, noEmail]) await request(t, { attempt: 1, sentAt: NOV("05T15:00:00Z") });
     await run();
     for (const t of [off, disabled, noEmail]) expect(to(email, t.locationId)).toHaveLength(0);
+  });
+});
+
+describe("sendMonthlyReports when the database pool times out (D-11)", () => {
+  it("fails the run at the first location instead of trying every location", async () => {
+    const a = await tenant({ connected: true });
+    const b = await tenant({ connected: true });
+    const spy = vi
+      .spyOn(db, "transaction")
+      .mockRejectedValue(new Error("timeout exceeded when trying to connect") as never);
+    onTestFinished(() => spy.mockRestore());
+    await expect(run()).rejects.toThrow("timeout exceeded when trying to connect");
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(source.calls).toHaveLength(1); // one Google read, not one per location
+    expect(email.sent).toEqual([]);
+    const failures = (loc: string) =>
+      db
+        .select()
+        .from(s.auditLog)
+        .where(and(eq(s.auditLog.locationId, loc), eq(s.auditLog.action, "owner_email_failed")));
+    for (const t of [a, b]) expect(await failures(t.locationId)).toEqual([]);
+    spy.mockRestore();
+    await run();
+    expect(to(email, a.locationId)).toHaveLength(1);
+    expect(to(email, b.locationId)).toHaveLength(1);
   });
 });
