@@ -21,7 +21,7 @@
 // lock, an audit row (month=YYYY-MM, no figures) checked before sending and written in the same transaction, and a
 // stable provider idempotency key. The hourly monthly-report job runs it (src/jobs/jobs.ts, vercel.json).
 import { and, count, eq, exists, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
-import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
+import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, locations, oauthTokens, replyDrafts, reviewRequests, suppressionList, visits } from "../db/schema";
 import type { EmailMessage, EmailProvider } from "../email/provider";
 import { GoogleReviewsError, type GoogleReview, type ReviewSource } from "../google/businessProfile";
@@ -30,6 +30,7 @@ import { escapeHtml as e } from "../inbox/auth";
 import { DELIVERED_ACTION } from "../requests/delivery";
 import { DIGEST_HOUR, inboxUrl, lockLocation, recipients, type Recipient } from "../notifications/ownerEmails";
 import { recordOwnerEmailFailure, utcMonth } from "../notifications/sendFailures";
+import { isPoolUnavailable } from "../db/client";
 
 const ACTOR = "system:monthly_report";
 const SENT_ACTION = "monthly_report_sent";
