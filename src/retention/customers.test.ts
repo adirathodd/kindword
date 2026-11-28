@@ -102,8 +102,10 @@ describe("purgeExpiredCustomers", () => {
       actor: "system:retention",
       detail: "reason=retention_12m",
     });
-    // IDs and reason only: no name, email or phone in the audit row.
-    expect(JSON.stringify(audits)).not.toMatch(/@|Pat|555/);
+    // IDs and reason only: no name, email or phone in the audit row. Check only the text fields:
+    // random UUIDs and timestamps can contain "555" by chance.
+    const auditText = audits.map(({ entity, action, actor, detail }) => ({ entity, action, actor, detail }));
+    expect(JSON.stringify(auditText)).not.toMatch(/@|Pat|555/);
   });
 
   it("keeps a customer with any visit inside the 12 months", async () => {
