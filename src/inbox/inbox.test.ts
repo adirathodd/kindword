@@ -101,6 +101,51 @@ afterEach(async () => {
 });
 afterAll(() => db.$client.end());
 
+describe("sign-in link and email verification (A-6)", () => {
+  async function account(locationId: string, email: string) {
+    const [l] = await db.select().from(s.locations).where(eq(s.locations.id, locationId));
+    const [a] = await db
+      .insert(s.ownerAccounts)
+      .values({
+        businessId: l.businessId,
+        name: "Owner",
+        email,
+        normalizedEmail: email,
+        passwordHash: "not-a-real-hash",
+        termsVersion: "v1",
+        termsAcceptedAt: NOW,
+      })
+      .returning();
+    return a.id;
+  }
+  const verifiedAt = async (id: string) =>
+    (await db.select().from(s.ownerAccounts).where(eq(s.ownerAccounts.id, id)))[0].emailVerifiedAt;
+
+  it("marks an unverified account verified when its link is used, once", async () => {
+    const email = `a6-${Date.now()}@example.test`;
+    const loc = await makeTenant("Gamma Electric", email);
+    const id = await account(loc, email);
+    const { url } = await createSignInLink(loc, { baseUrl: BASE, now: NOW, accountId: id });
+    expect(await redeemSignInToken(tokenOf(url), { now: NOW })).not.toBeNull();
+    expect(await verifiedAt(id)).toEqual(NOW);
+    const later = new Date(NOW.getTime() + MIN);
+    const again = await createSignInLink(loc, { baseUrl: BASE, now: later, accountId: id });
+    await redeemSignInToken(tokenOf(again.url), { now: later });
+    expect(await verifiedAt(id)).toEqual(NOW); // the first verification time is kept
+    const rows = (await audit(id)).filter((r) => r.action === "email_verified");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].detail).toBe("via=sign_in_link");
+  });
+
+  it("does not verify an account whose email is not the address the link went to", async () => {
+    const loc = await makeTenant("Delta Roofing", `owner-${Date.now()}@example.test`);
+    const id = await account(loc, `other-${Date.now()}@example.test`);
+    const { url } = await createSignInLink(loc, { baseUrl: BASE, now: NOW, accountId: id });
+    expect(await redeemSignInToken(tokenOf(url), { now: NOW })).not.toBeNull();
+    expect(await verifiedAt(id)).toBeNull();
+  });
+});
+
 describe("sign-in links", () => {
   it("emails the owner a link and stores only the token's hash", async () => {
     const email = new FakeEmail();
