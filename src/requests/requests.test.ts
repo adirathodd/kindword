@@ -256,6 +256,21 @@ describe("channel (FR-6)", () => {
     expect(await one(v)).toMatchObject({ status: "skipped", skipReason: "stale" });
   });
 
+  it("sends emails with no Twilio account configured, and holds texts instead of emailing them (D-12)", async () => {
+    const t = await makeTenant();
+    const texted = await t.visit(await t.customer({ mail: null }));
+    const emailed = await t.visit(await t.customer({ phone: null, mail: "other@example.com" }));
+    const both = await t.visit(await t.customer({ phone: "+12015550999", mail: "both@example.com" }));
+    await scheduleReviewRequests({ now: VISIT });
+    expect((await one(both)).channel).toBe("sms"); // a consented phone is texted, never emailed instead
+    expect(await sendDueRequests({ sms: null, email }, { now: DUE, config })).toMatchObject({ sent: 1, waiting: 2 });
+    expect(email.sent.map((m) => m.to)).toEqual(["other@example.com"]);
+    expect((await one(emailed)).status).toBe("sent");
+    for (const v of [texted, both]) expect(await one(v)).toMatchObject({ status: "scheduled", sentAt: null });
+    expect(await send(DUE)).toMatchObject({ sent: 2 }); // once Twilio is configured, the held texts go out
+    expect(sms.sent).toHaveLength(2);
+  });
+
   it("falls back to email when the text fails, and never sends on both channels", async () => {
     const t = await makeTenant();
     const v = await t.visit(await t.customer());

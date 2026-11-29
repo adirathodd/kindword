@@ -102,9 +102,16 @@ export const JOBS: Record<string, () => Promise<JobResult>> = {
     steps({
       run: async () => {
         const config = configure(() => sendConfigFromEnv());
-        const sms = new TwilioSms(configure(() => twilioConfigFromEnv()));
+        // No Twilio account yet (D-12): emails go out, texts wait. A partly set or malformed Twilio setting still fails.
+        const twilioSet = ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN"].some((k) => process.env[k]?.trim());
+        const sms = twilioSet ? new TwilioSms(configure(() => twilioConfigFromEnv())) : null;
         const r = await runReviewRequestJobs({ sms, email: email() }, { config });
-        return { scheduled: r.scheduled.scheduled, reminders: r.reminders.scheduled, ...r.sent };
+        return {
+          scheduled: r.scheduled.scheduled,
+          reminders: r.reminders.scheduled,
+          ...r.sent,
+          sms: sms ? "on" : "off",
+        };
       },
     }),
 

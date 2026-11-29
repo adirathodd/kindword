@@ -58,7 +58,8 @@ const opts = (o: RequestJobOptions) => ({
   dedupMs: o.dedupMs ?? 90 * DAY,
 });
 
-export type Providers = { sms: SmsProvider; email: EmailProvider };
+// sms is null when no Twilio account is configured: email requests still go out and texts wait (D-12).
+export type Providers = { sms: SmsProvider | null; email: EmailProvider };
 export type SendConfig = { baseUrl: string; postalAddress: string };
 
 // Checked before anything is claimed, so a missing setting can never mark requests failed.
@@ -340,7 +341,9 @@ export async function sendDueRequests(
     .where(and(eq(reviewRequests.status, "scheduled"), lte(reviewRequests.scheduledFor, now)))
     .orderBy(
       badZoneLast,
-      sql`case when ${businesses.status} = 'live' and (${reviewRequests.channel} = 'email' or ${locations.smsNumber} is not null) then 0 else 1 end`,
+      providers.sms
+        ? sql`case when ${businesses.status} = 'live' and (${reviewRequests.channel} = 'email' or ${locations.smsNumber} is not null) then 0 else 1 end`
+        : sql`case when ${businesses.status} = 'live' and ${reviewRequests.channel} = 'email' then 0 else 1 end`,
       asc(reviewRequests.scheduledFor),
     )
     .limit(BATCH);
@@ -391,7 +394,7 @@ export async function sendDueRequests(
       };
       if (tooLate(now.getTime())) return expire();
       if (b.status !== "live") return "waiting"; // onboarding, paused or offboarded: nothing goes out (FR-20)
-      if (rr.channel === "sms" && !l.smsNumber) return "waiting"; // 10DLC not approved yet
+      if (rr.channel === "sms" && (!l.smsNumber || !providers.sms)) return "waiting"; // 10DLC not approved, or no Twilio (D-12)
       const address = rr.channel === "sms" ? c.normalizedPhone : c.normalizedEmail;
       if (!address) return skip("no_consent"); // customer rows are never edited by imports, so not expected
       if (!inSendWindow(now, l.timezone)) {
@@ -498,7 +501,7 @@ async function deliver(
   try {
     messageId =
       rr.channel === "sms"
-        ? await providers.sms.send(l.smsNumber!, s.address, smsBody(lang, attempt, s.businessName, link))
+        ? await providers.sms!.send(l.smsNumber!, s.address, smsBody(lang, attempt, s.businessName, link))
         : await providers.email.send({
             ...reviewEmail({
               lang,
