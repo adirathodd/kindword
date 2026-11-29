@@ -1,271 +1,99 @@
 {
-  "audit_id": "audit-2026-11-29-03",
+  "audit_id": "audit-2026-11-29-04",
   "started_at": "2026-11-29",
   "completed_at": "2026-11-29",
   "status": "complete_fix_prs_open",
   "target_branch": "main",
   "repository_note": "GitHub reports the repository as adirathodd/kindword; adirathodd/review-automation redirects.",
   "previous_audit": {
-    "audit_id": "audit-2026-11-29-02",
-    "status": "complete_no_findings",
-    "end_sha": "0cb8c973d3c042614bef24393d6ca3a140cb18c7",
-    "record": "this file before this audit (merged with #109)"
+    "audit_id": "audit-2026-11-29-03",
+    "status": "complete_fix_prs_open",
+    "end_sha": "273d019698cd6494a3e64f71cecd298c1784c2e7",
+    "record": "this file before this audit (merged with #124)"
   },
   "baseline": {
-    "sha": "0cb8c973d3c042614bef24393d6ca3a140cb18c7",
+    "sha": "273d019698cd6494a3e64f71cecd298c1784c2e7",
     "inferred": false,
-    "reasoning": "next_audit_starts_after of audit-2026-11-29-02"
+    "reasoning": "next_audit_starts_after of audit-2026-11-29-03"
   },
-  "end_sha": "273d019698cd6494a3e64f71cecd298c1784c2e7",
-  "end_sha_note": "origin/main was 273d019 when this audit started. 13 squash commits, linear, each from a merged PR; no direct commits.",
+  "end_sha": "e51c54dba02dc9e285525cec8f9e7599afeaee81",
+  "end_sha_note": "origin/main was e51c54d when this audit started and when it ended. 4 squash commits, linear, each from a merged PR; no direct commits.",
   "spec": {
     "file": "docs/SPEC.md",
     "note": "The Claude Doc was not read or written (no Claude Docs connector here). This audit does not edit the SPEC.",
     "changes_in_period": [
-      "#110 sync header",
-      "#111 owner decisions (D-3..D-9, D-12, D-13, A-1/A-2, A-6, FR-5, FR-7, FR-2a)",
-      "#118 owner decisions (D-14..D-18, O-86-1/2, O-46-1/O-59-1, FR-20 paused import, A-78-1, digest retry)",
-      "#113-#117, #119-#121: Implementation and Built lines"
+      "#125 SPEC sync at 273d019: Implementation status for #112-#121, four new Decisions needed items, F-121-1 marked decided (adopt #122's rule)"
     ]
   },
   "in_scope": [
     {
-      "pr": 109,
-      "title": "Audit record: audit-2026-11-29-02 (main 51e3ffb..0cb8c97, no findings)",
-      "url": "https://github.com/adirathodd/kindword/pull/109",
+      "pr": 124,
+      "title": "Audit record: audit-2026-11-29-03 (main 0cb8c97..273d019, 2 findings, fix PRs #122 #123)",
+      "url": "https://github.com/adirathodd/kindword/pull/124",
       "author": "adirathodd",
-      "merge_commit": "a2b8fa8175a7ef877685f3879a59412da3227478",
+      "merge_commit": "18aca85cc2cb1e9d1c296cdbfc852f9a1e55e583",
       "merge_type": "squash",
-      "merged_at": "2026-11-29T06:06:34Z",
+      "merged_at": "2026-11-29T15:55:05Z",
       "depends_on": "none",
       "changed_files": ["docs/audits/last-audit.json"],
       "previously_audited": false,
-      "audit_status": "audited (record only; matches the previous audit)",
+      "audit_status": "audited (record only)",
       "findings": []
     },
     {
-      "pr": 110,
-      "title": "SPEC sync at main 0cb8c97 (sync-2026-11-29-02)",
-      "url": "https://github.com/adirathodd/kindword/pull/110",
+      "pr": 125,
+      "title": "SPEC sync at main 273d019 (sync-2026-11-29-03)",
+      "url": "https://github.com/adirathodd/kindword/pull/125",
       "author": "adirathodd",
-      "merge_commit": "e86bdf64a093ad281f80ae3357a828881f66f5dc",
+      "merge_commit": "2a7ca9d2da8b2e250613a98638508cb96a4e7636",
       "merge_type": "squash",
-      "merged_at": "2026-11-29T06:06:49Z",
+      "merged_at": "2026-11-29T15:55:10Z",
       "depends_on": "none",
       "changed_files": ["docs/SPEC.md", "docs/sync/last-sync.json", "docs/sync/proposed-spec-changes.md"],
       "previously_audited": false,
-      "audit_status": "audited (docs only; no findings)",
+      "audit_status": "audited (docs only; used as the SPEC for #122/#123)",
       "findings": []
     },
     {
-      "pr": 111,
-      "title": "SPEC: record owner decisions of 2026-11-29",
-      "url": "https://github.com/adirathodd/kindword/pull/111",
+      "pr": 123,
+      "title": "Audit fix for #119: Google guard catches quoted and shorthand method keys (F-119-1)",
+      "url": "https://github.com/adirathodd/kindword/pull/123",
       "author": "adirathodd",
-      "merge_commit": "edf8ddcdf941a16d97cd76e8b2b5dad6e55b9411",
+      "merge_commit": "a1c820b039550d0df7705d9e37373e13edb0e93d",
       "merge_type": "squash",
-      "merged_at": "2026-11-29T06:21:30Z",
-      "depends_on": "none",
-      "changed_files": ["docs/SPEC.md", "docs/sync/proposed-spec-changes.md"],
+      "merged_at": "2026-11-29T15:55:14Z",
+      "depends_on": "#119",
+      "changed_files": ["src/google/endpointGuard.ts", "src/google/endpointGuard.test.ts"],
       "previously_audited": false,
-      "audit_status": "audited (owner decisions; used as the SPEC for #112-#117)",
-      "findings": []
+      "audit_status": "audited",
+      "findings": ["F-123-1"]
     },
     {
-      "pr": 112,
-      "title": "Send email review requests without a Twilio account (D-12)",
-      "url": "https://github.com/adirathodd/kindword/pull/112",
+      "pr": 122,
+      "title": "Audit fix for #121: review-content alert only when the daily purge should have deleted it (F-121-1)",
+      "url": "https://github.com/adirathodd/kindword/pull/122",
       "author": "adirathodd",
-      "merge_commit": "39f2eb57425ad4730e54730799e244413a87af5f",
+      "merge_commit": "e51c54dba02dc9e285525cec8f9e7599afeaee81",
       "merge_type": "squash",
-      "merged_at": "2026-11-29T06:27:46Z",
-      "depends_on": "#111 (D-12 decision)",
+      "merged_at": "2026-11-29T15:55:18Z",
+      "depends_on": "#121, #125 (owner decision)",
       "changed_files": [
-        "src/jobs/dispatch.test.ts",
-        "src/jobs/jobs.ts",
-        "src/requests/requests.test.ts",
-        "src/requests/requests.ts"
-      ],
-      "previously_audited": false,
-      "audit_status": "audited (no bugs)",
-      "findings": []
-    },
-    {
-      "pr": 113,
-      "title": "Close drafts the owner answered on Google (D-6)",
-      "url": "https://github.com/adirathodd/kindword/pull/113",
-      "author": "adirathodd",
-      "merge_commit": "951409950551114006c0ac1dd54d7072ad37dd8e",
-      "merge_type": "squash",
-      "merged_at": "2026-11-29T06:39:54Z",
-      "depends_on": "#111 (D-6)",
-      "changed_files": [
-        "docs/SPEC.md",
-        "drizzle/0018_nostalgic_venom.sql",
-        "drizzle/meta/0018_snapshot.json",
-        "drizzle/meta/_journal.json",
-        "src/db/schema.ts",
-        "src/reviews/poll.test.ts",
-        "src/reviews/poll.ts"
-      ],
-      "previously_audited": false,
-      "audit_status": "audited (no bugs; observations O-113-1, O-113-2)",
-      "findings": []
-    },
-    {
-      "pr": 114,
-      "title": "Accept US M/D/YYYY dates in CSV and Sheet intake (FR-2a)",
-      "url": "https://github.com/adirathodd/kindword/pull/114",
-      "author": "adirathodd",
-      "merge_commit": "19538fe8aa6661bc18af93a9acf331ba291161b0",
-      "merge_type": "squash",
-      "merged_at": "2026-11-29T06:44:04Z",
-      "depends_on": "#111 (FR-2a)",
-      "changed_files": ["docs/SPEC.md", "src/intake/importCsv.test.ts", "src/intake/normalize.ts"],
-      "previously_audited": false,
-      "audit_status": "audited (no bugs)",
-      "findings": []
-    },
-    {
-      "pr": 115,
-      "title": "Count an emailed sign-in link as email verification (A-6)",
-      "url": "https://github.com/adirathodd/kindword/pull/115",
-      "author": "adirathodd",
-      "merge_commit": "6d0d16291e1d5213fb2fb5b0bd4cf954b76a7875",
-      "merge_type": "squash",
-      "merged_at": "2026-11-29T06:49:56Z",
-      "depends_on": "#111 (A-6)",
-      "changed_files": ["docs/SPEC.md", "src/inbox/auth.ts", "src/inbox/inbox.test.ts"],
-      "previously_audited": false,
-      "audit_status": "audited (no bugs)",
-      "findings": []
-    },
-    {
-      "pr": 116,
-      "title": "Delete waitlist rows 12 months after the latest request (D-8)",
-      "url": "https://github.com/adirathodd/kindword/pull/116",
-      "author": "adirathodd",
-      "merge_commit": "b55d0b029a3a8cfbbcc39242764685a55448192b",
-      "merge_type": "squash",
-      "merged_at": "2026-11-29T06:55:16Z",
-      "depends_on": "#111 (D-8)",
-      "changed_files": [
-        "docs/SPEC.md",
-        "src/compliance/compliance.ts",
-        "src/jobs/dispatch.test.ts",
-        "src/jobs/jobs.ts",
-        "src/retention/waitlist.test.ts",
-        "src/retention/waitlist.ts"
-      ],
-      "previously_audited": false,
-      "audit_status": "audited (no code bug; SPEC ambiguity O-116-1 for the owner)",
-      "findings": []
-    },
-    {
-      "pr": 117,
-      "title": "Keep consent evidence 4 years after the last text (D-13)",
-      "url": "https://github.com/adirathodd/kindword/pull/117",
-      "author": "adirathodd",
-      "merge_commit": "4ae983f4c8132b20e7a7b499ebe843ad2b656c16",
-      "merge_type": "squash",
-      "merged_at": "2026-11-29T07:04:42Z",
-      "depends_on": "#111 (D-13); #112 (same send loop)",
-      "changed_files": [
-        "docs/SPEC.md",
-        "drizzle/0019_flowery_king_cobra.sql",
-        "drizzle/meta/0019_snapshot.json",
-        "drizzle/meta/_journal.json",
-        "src/accounts/accounts.ts",
-        "src/compliance/compliance.test.ts",
-        "src/compliance/compliance.ts",
-        "src/db/schema.ts",
-        "src/jobs/dispatch.test.ts",
-        "src/jobs/jobs.ts",
-        "src/requests/requests.test.ts",
-        "src/requests/requests.ts",
-        "src/retention/consent.test.ts",
-        "src/retention/consent.ts"
-      ],
-      "previously_audited": false,
-      "audit_status": "audited (no bugs; observations O-117-1, O-117-2)",
-      "findings": []
-    },
-    {
-      "pr": 118,
-      "title": "SPEC: record owner decisions on the newer open items (2026-11-29)",
-      "url": "https://github.com/adirathodd/kindword/pull/118",
-      "author": "adirathodd",
-      "merge_commit": "0647988347471c8fdb211781717f8bd522bfe688",
-      "merge_type": "squash",
-      "merged_at": "2026-11-29T07:14:17Z",
-      "depends_on": "none",
-      "changed_files": ["docs/SPEC.md"],
-      "previously_audited": false,
-      "audit_status": "audited (owner decisions; used as the SPEC for #119-#121)",
-      "findings": []
-    },
-    {
-      "pr": 119,
-      "title": "Pin HTTP methods in the Google endpoint guard (O-86-1)",
-      "url": "https://github.com/adirathodd/kindword/pull/119",
-      "author": "adirathodd",
-      "merge_commit": "2aebdd7dfc15bb5c273fec1238a0960467945935",
-      "merge_type": "squash",
-      "merged_at": "2026-11-29T07:19:45Z",
-      "depends_on": "#118 (O-86-1 decision)",
-      "changed_files": ["docs/SPEC.md", "src/google/endpointGuard.test.ts", "src/google/endpointGuard.ts"],
-      "previously_audited": false,
-      "audit_status": "audited (1 verified bug, fixed in #123)",
-      "findings": ["F-119-1"]
-    },
-    {
-      "pr": 120,
-      "title": "Alert the operator on unrecorded send outcomes and overdue purges",
-      "url": "https://github.com/adirathodd/kindword/pull/120",
-      "author": "adirathodd",
-      "merge_commit": "5a5aed7b93419de2c1f298118881ec1d6cbb5038",
-      "merge_type": "squash",
-      "merged_at": "2026-11-29T07:26:31Z",
-      "depends_on": "#118 (O-46-1/O-59-1 decision)",
-      "changed_files": [
-        "docs/SPEC.md",
+        "src/notifications/operatorAlerts.ts",
         "src/notifications/operatorAlerts.test.ts",
-        "src/notifications/operatorAlerts.ts"
+        "src/reviews/purge.ts"
       ],
       "previously_audited": false,
-      "audit_status": "audited (no bugs)",
+      "audit_status": "audited (no findings; O-122-1)",
       "findings": []
-    },
-    {
-      "pr": 121,
-      "title": "Alert when Google review content nears the 30-day limit",
-      "url": "https://github.com/adirathodd/kindword/pull/121",
-      "author": "adirathodd",
-      "merge_commit": "273d019698cd6494a3e64f71cecd298c1784c2e7",
-      "merge_type": "squash",
-      "merged_at": "2026-11-29T07:46:34Z",
-      "depends_on": "#120 (same alert kind)",
-      "changed_files": [
-        "docs/SPEC.md",
-        "drizzle/0020_colossal_psylocke.sql",
-        "drizzle/meta/0020_snapshot.json",
-        "drizzle/meta/_journal.json",
-        "src/db/schema.ts",
-        "src/notifications/operatorAlerts.test.ts",
-        "src/notifications/operatorAlerts.ts"
-      ],
-      "previously_audited": false,
-      "audit_status": "audited (1 verified bug, fixed in #122; nit O-121-1)",
-      "findings": ["F-121-1"]
     }
   ],
   "not_in_scope": [
-    "open, unmerged PRs #49 and #51: next cycle if merged",
-    "fix PRs #122 and #123 opened by this audit"
+    "open, unmerged PRs #49, #51 and #126 (FR-25): next cycle if merged",
+    "fix PR #128 opened by this audit"
   ],
   "direct_commits_outside_prs": [],
   "worktrees": {
-    "note": "Linear squash history; each PR was reviewed as a diff against its parent with callers traced on main 273d019 (each later PR's src/ tree contains the earlier ones). Worktrees: one per fix PR (fix/audit-2026-11-29-03-pr121-review-alert, fix/audit-2026-11-29-03-pr119-method-guard, both from 273d019) and one combined worktree merging both. Only #119 and #121 needed remediation."
+    "note": "Linear squash history; each PR reviewed as a diff against its parent with callers traced on main e51c54d. One fix worktree (fix/audit-2026-11-29-04-pr123-method-assign from e51c54d). Only #123 needed remediation."
   },
   "completed_stages": [
     "scope_inventory",
@@ -278,103 +106,50 @@
     "report"
   ],
   "spec_requirements_reviewed": [
-    "#112 D-12/FR-6: no Twilio settings -> sms provider null; email requests send; sms rows wait (never emailed instead); ordering puts sendable email first; partial Twilio settings still fail",
-    "#113 D-6/Flow 3 step 5: a known review with a reply on Google closes draft/awaiting_owner/held/approved/failed drafts as answered_on_google with an audit row; inbox approve allows only awaiting_owner/held under a row lock, so a closed draft cannot be approved; digest and inbox lists exclude it; low-rating email already skips has_reply",
-    "#114 FR-2a: M/D/YYYY with optional 24-hour time, month first, 4-digit year; invalid calendar dates rejected; consent_date uses the same parser",
-    "#115 FR-24/A-6: redeeming a sign-in link verifies the account only when the session's owner_email equals the account's normalized email (both lowercased/trimmed)",
-    "#116 D-8: nightly purge deletes waitlist rows with updated_at <= now - 12 months; privacy page updated (see O-116-1)",
-    "#117 D-13: consent_evidence row written in the claim transaction for every sms send (reminders move last_text_at via greatest()); no FKs so the customer and offboarding purges keep it; purge deletes evidence 4 years after last_text_at and sms_opt_ins 4 years after the last text to that number at that location or after consent if never texted; no name or email stored; E.164 check",
-    "#119 Provider notes (methods pinned): F-119-1",
-    "#120 O-46-1/O-59-1 decision: send_unrecorded = status sent, >=15 min, no 'sent' audit row (runs end within the 300 s function limit, so no false positive from a long batch); business alert at 30 days > purge's 29-day cutoff; customer alert at 12 months + 2 days > daily purge",
-    "#121 Google 30-day limit / failed-purge alert: F-121-1; migration 0020 index is additive",
-    "Hard constraints re-checked for the period: no phone/message/review text in logs or alert emails; consent record enforced in DB for consent_evidence (NOT NULL fields); no new send paths; every migration additive and generated"
+    "#122 Decisions (F-121-1, decided: adopt #122's rule) and Operator alert Built line: missedBy = min(now - 29.5 d, last purge finish - 15 min - 29 d); stopped = no purge run or last run older than JOB_MAX_AGE_MS.purge (26 h); the min is correct (within 11 h 45 min of a run every 29.5-day item was in that run's cutoff); job_runs is written after every run, ok or failed, so a failed review step leaves content that is alerted; FR-22 purge cutoff unchanged (DEFAULT_MARGIN_MS = 1 day); no review text or names in the alert",
+    "#123 Provider notes (methods pinned): F-123-1; quoted and shorthand keys verified caught; no false positives on the two real client modules (repo-wide guard test green)",
+    "#125: SPEC sync text checked against main 273d019; no requirement changes beyond the owner's F-121-1 decision",
+    "Hard constraints re-checked for the period: no new send paths, logs or stored personal data; no schema changes or migrations"
   ],
   "findings": [
     {
-      "id": "F-119-1",
-      "pr": 119,
-      "classification": "introduced by #119",
+      "id": "F-123-1",
+      "pr": 123,
+      "classification": "gap left by #123 in the guard introduced by #119 (#123 fixed F-119-1 incompletely)",
       "severity": "low",
-      "status": "fixed in #123 (open)",
+      "status": "fixed in #128 (open)",
       "spec": "Provider notes, Google OAuth: a test fails the build if another Google host, path or HTTP method is used (methods pinned, decided 2026-11-29)",
-      "summary": "checkMethods matched only a bare `method:` key; a quoted key (\"method\": \"DELETE\") or shorthand `{ method }` passed the build guard.",
-      "evidence": "checkSourceFile on the real businessProfile.ts plus each snippet returned [] for quoted and shorthand, a violation for the bare literal; new assertions fail on main"
-    },
-    {
-      "id": "F-121-1",
-      "pr": 121,
-      "classification": "introduced by #121",
-      "severity": "medium",
-      "status": "fixed in #122 (open)",
-      "spec": "Decisions 2026-11-29: the operator-alerts job emails the operator about a retention purge step that failed",
-      "summary": "The review-content alert fired on age alone (29.5 days), but the daily 06:30 UTC purge deletes at 29 days, so content last fetched ~06:30-18:30 UTC reached 29.5 days before the next healthy run: a false 'check the purge now' email for roughly half of all content that stops being refreshed.",
-      "evidence": "test: purge ran 06:31Z; review fetched 2026-10-28T08:00Z; alert at 22:00Z reported it; next purge at 2026-11-27T06:30Z deletes it at 29.9 days"
+      "summary": "checkMethods read only object keys; a method set by assignment (init.method = \"DELETE\", o[\"method\"] = ..., ??=) or by a computed key ({ [\"method\"]: \"DELETE\" }) passed the build guard, and call() sends init.method.",
+      "evidence": "checkSourceFile on a businessProfile.ts fixture returned [] for each snippet on main e51c54d; new assertions fail without the fix (1 failed / 28 passed) and pass with it"
     }
   ],
   "observations": [
     {
-      "id": "O-116-1",
-      "pr": 116,
-      "classification": "SPEC ambiguity",
-      "severity": "owner decision",
-      "status": "open",
-      "summary": "The owner's D-8 decision (Decisions list) says waitlist rows go '12 months after sign-up' and #111 wrote 'after created_at'; #116 changed the Data model and Retention lines to 'after updated_at (the latest request)' to match its code, while the Decisions entry still says 'after sign-up'. A repeat request keeps a row longer than 12 months from first sign-up. Owner: confirm latest request (current code) or first sign-up (created_at)."
-    },
-    {
-      "id": "O-113-1",
-      "pr": 113,
-      "classification": "future interaction with #49 (FR-15, unmerged)",
+      "id": "O-122-1",
+      "pr": 122,
+      "classification": "SPEC gap (owner decision)",
       "severity": "tracked",
       "status": "open",
-      "summary": "Once replies are posted, our own posted reply makes has_reply true; a draft still 'approved' or 'failed' when the poll sees our reply (post succeeded, outcome not yet recorded) would be closed as answered_on_google instead of posted. Check in #49's review."
+      "summary": "Under the decided rule, a stopped purge is recognised only when the last run is older than 26 h (JOB_MAX_AGE_MS.purge). With a daily run deleting at 29 days, if one 06:30 UTC run is missed, content last fetched just after the previous run's cutoff passes Google's 30 days around 06:30 the next day, and the alert fires about 08:31 (26 h after the last run), so it reports the breach rather than preceding it. Before #122 the age-only rule alerted ~12 h earlier but falsely for healthy content. Inherent to one daily run with a 1-day margin (purge.ts's comment that a run 'up to a day late still removes content in time' is not true for content fetched just after the previous cutoff). Options for the owner: run the review purge more often (e.g. hourly; the purge is idempotent), or treat the purge as stopped once the scheduled 06:30 run is ~30 min overdue. Not changed here: the owner adopted the current rule."
     },
     {
-      "id": "O-113-2",
-      "pr": 113,
-      "classification": "SPEC gap",
-      "severity": "tracked",
-      "status": "open",
-      "summary": "If the owner later deletes their Google reply, the review's has_reply returns to false but its draft stays answered_on_google, and draftPendingReviews skips any review with a draft, so it gets no new draft and does not reappear in the inbox. SPEC D-6 does not say what happens then."
-    },
-    {
-      "id": "O-117-1",
-      "pr": 117,
-      "classification": "SPEC ambiguity (lawyer)",
-      "severity": "tracked",
-      "status": "open",
-      "summary": "The opt-out confirmation text (optout-confirmations job) is a text to that number but does not move consent_evidence.last_text_at. Whether '4 years after the last text' covers that confirmation is for the lawyer review of D-13."
-    },
-    {
-      "id": "O-117-2",
-      "pr": 117,
-      "classification": "deploy note",
+      "id": "O-123-1",
+      "pr": 123,
+      "classification": "tooling limit",
       "severity": "nit",
-      "status": "no action",
-      "summary": "No backfill of consent_evidence for texts sent before migration 0019; no live texts have been sent (CLAUDE.md), so nothing is missing."
+      "status": "documented",
+      "summary": "A regex guard cannot see a method key built at runtime ({ [k]: v } with k = \"method\", Reflect.set, spreads from other modules). The per-client runtime tests that check the requests actually made remain the backstop."
     },
     {
-      "id": "O-121-1",
-      "pr": 121,
-      "classification": "introduced (deploy transition)",
+      "id": "O-125-1",
+      "pr": 125,
+      "classification": "SPEC drift (status text)",
       "severity": "nit",
-      "status": "accepted, no action",
-      "summary": "#121 changed purge_overdue alert details to kind=...; alerts written under #120's format do not count as recent, so a still-overdue item can be re-alerted once after deploy."
-    },
-    {
-      "id": "O-112-1",
-      "pr": 112,
-      "classification": "behavior note",
-      "severity": "none",
-      "status": "matches D-12",
-      "summary": "With no Twilio, a text-only request waits until it goes stale at 72 hours, then is skipped; D-12 says it waits until Twilio is configured, and FR-5 staleness still applies."
+      "status": "open",
+      "summary": "SPEC Implementation status row 'Google least privilege' says 'one coverage gap (noncompliant)' and the Retention row may still mention F-121-1 as open; #122 and #123 have merged. Next SPEC sync should update both (and the Claude Doc); after #128 the row can say the remaining limit is O-123-1."
     }
   ],
-  "closed_in_period": [
-    "O-86-1 (by #119; F-119-1 completes it)",
-    "O-106-1 (owner chose (a) accept, #118)",
-    "A-5..A-8 partly: A-6 built in #115",
-    "D-6, D-8, D-12, D-13 built (#113, #116, #112, #117)"
-  ],
+  "closed_in_period": ["F-119-1 (by #123; F-123-1 completes it)", "F-121-1 (by #122, owner decision in #125)"],
   "still_open_from_earlier_audits": [
     "O-92-1",
     "O-94-1",
@@ -401,74 +176,41 @@
     "O-53-2",
     "F-7-5 part 2 data check",
     "O-102-1",
-    "O-102-2"
+    "O-102-2",
+    "O-116-1",
+    "O-113-1",
+    "O-113-2",
+    "O-117-1"
   ],
-  "spec_drift": [
-    "F-121-1 fix: the Decisions 'Built:' line for the operator alerts says review content is alerted 29.5 days after it was last fetched; after #122 add 'that a purge run should already have deleted (or while the purge job is not running)'. Not edited here; listed in #122 for the owner (and the Claude Doc).",
-    "O-116-1: Decisions entry vs Data model/Retention lines for waitlist retention."
-  ],
+  "spec_drift": ["O-125-1"],
   "fix_prs": [
     {
-      "pr": 122,
-      "url": "https://github.com/adirathodd/kindword/pull/122",
-      "branch": "fix/audit-2026-11-29-03-pr121-review-alert",
-      "base": "main 273d019",
-      "remediates": [121],
-      "findings": ["F-121-1"],
-      "files": [
-        "src/notifications/operatorAlerts.ts",
-        "src/notifications/operatorAlerts.test.ts",
-        "src/reviews/purge.ts"
-      ],
-      "mergeable": "independent"
-    },
-    {
-      "pr": 123,
-      "url": "https://github.com/adirathodd/kindword/pull/123",
-      "branch": "fix/audit-2026-11-29-03-pr119-method-guard",
-      "base": "main 273d019",
-      "remediates": [119],
-      "findings": ["F-119-1"],
+      "pr": 128,
+      "url": "https://github.com/adirathodd/kindword/pull/128",
+      "branch": "fix/audit-2026-11-29-04-pr123-method-assign",
+      "base": "main e51c54d",
+      "remediates": [123, 119],
+      "findings": ["F-123-1"],
       "files": ["src/google/endpointGuard.ts", "src/google/endpointGuard.test.ts"],
       "mergeable": "independent"
     }
   ],
   "validation": {
     "environment": "local Postgres 16 (CI uses 17); Node 24 via npx node@24; DATABASE_URL and UNSUBSCRIBE_SECRET as in CI",
-    "main_at_end_sha": {
-      "vitest": "838/838 passed"
-    },
-    "fix_122_alone": {
+    "fix_128": {
       "prettier": "clean",
       "eslint": "clean",
-      "vitest": "842/842",
-      "regression_before_fix": "1 failed",
-      "mutation_stopped_false": "2 failed"
-    },
-    "fix_123_alone": {
-      "prettier": "clean",
-      "eslint": "clean",
-      "vitest": "838/838",
-      "regression_before_fix": "1 failed"
-    },
-    "combined_122_123": {
-      "prettier": "clean",
-      "eslint": "clean",
-      "vitest_dirty_db": "842/842",
-      "vitest_fresh_db": "842/842",
-      "targeted_files_x3": "56/56 each",
+      "vitest": "842/842 passed",
+      "regression_before_fix": "1 failed / 28 passed (endpointGuard.test.ts)",
       "next_build": "passed",
-      "drizzle_kit_generate": "no schema changes"
+      "schema": "no changes"
     }
   },
-  "merge_order": [
-    "#122 and #123 in any order (disjoint files, combined run green)",
-    "this record-only PR (independent; based on main 273d019)"
-  ],
+  "merge_order": ["#128 and this record-only PR in any order (disjoint files)"],
   "unresolved": [
-    "Claude Doc edits still pending (no Claude Docs connector here); see docs/sync/proposed-spec-changes.md and #122's suggested Built-line wording",
-    "O-116-1 and O-113-2 await owner decisions; O-117-1 for the lawyer review",
+    "O-122-1 awaits an owner decision",
+    "O-125-1 for the next SPEC sync; Claude Doc edits still pending (no Claude Docs connector here)",
     "Items in still_open_from_earlier_audits"
   ],
-  "next_audit_starts_after": "273d019698cd6494a3e64f71cecd298c1784c2e7"
+  "next_audit_starts_after": "e51c54dba02dc9e285525cec8f9e7599afeaee81"
 }
