@@ -12,6 +12,8 @@ import { auditLog, replyDrafts, reviews } from "../db/schema";
 export const RETENTION_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const BATCH = 500;
+// The default margin: content goes 29 days after its last fetch (the operator alert reads this too).
+export const DEFAULT_MARGIN_MS = DAY_MS;
 
 export type PurgeOptions = {
   now?: Date;
@@ -23,7 +25,7 @@ export type PurgeResult = { reviews: number; drafts: number; cutoff: Date };
 
 export async function purgeExpiredReviews(opts: PurgeOptions = {}, db: Db = defaultDb): Promise<PurgeResult> {
   const now = opts.now ?? new Date();
-  const marginMs = opts.marginMs ?? DAY_MS;
+  const marginMs = opts.marginMs ?? DEFAULT_MARGIN_MS;
   if (!Number.isFinite(marginMs) || marginMs < 0 || marginMs >= RETENTION_DAYS * DAY_MS)
     throw new Error("purgeExpiredReviews: marginMs must be between 0 and 30 days");
   const cutoff = new Date(now.getTime() - RETENTION_DAYS * DAY_MS + marginMs);
