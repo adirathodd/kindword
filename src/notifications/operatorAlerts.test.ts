@@ -8,6 +8,7 @@ import * as s from "../db/schema";
 import type { EmailMessage, EmailProvider } from "../email/provider";
 import { TwilioSendError } from "../sms/twilio";
 import { ALERT_ACTIONS, PURGE_REALERT_MS, REVIEW_CHECK_STALE_MS, sendOperatorAlerts } from "./operatorAlerts";
+import { purgeExpiredReviews } from "../reviews/purge";
 import { recordOwnerEmailFailure, type OwnerEmailKind } from "./sendFailures";
 
 const HOUR = 60 * 60 * 1000;
@@ -86,6 +87,12 @@ const ownerEmailFailed = (locationId: string, kind: OwnerEmailKind, period: stri
   recordOwnerEmailFailure({ locationId, kind, period, error: error ?? new Error("provider down"), at: when });
 
 const run = (email: FakeEmail, now = NOW) => sendOperatorAlerts({ email, operatorEmail: OPERATOR, now });
+// The purge job's last finished run (job_runs), which the review-content alert reads.
+const purgeRan = (when: Date) =>
+  db
+    .insert(s.jobRuns)
+    .values({ name: "purge", lastRunAt: when, lastResult: "ok" })
+    .onConflictDoUpdate({ target: s.jobRuns.name, set: { lastRunAt: when, lastResult: "ok" } });
 
 beforeAll(async () => {
   await migrate(db, { migrationsFolder: "./drizzle" });
@@ -185,6 +192,7 @@ describe("overdue review-content purge (Google's 30-day limit)", () => {
         reviewerName: "Sam Reviewer",
         fetchedAt: new Date(NOW.getTime() - daysAgo * 24 * HOUR),
       });
+    await purgeRan(at(-1)); // a daily purge run after all three passed 29 days
     await review(29.75);
     await review(29.6);
     await review(29); // not yet: the purge deletes it at 29 days, alert from 29.5
@@ -197,6 +205,61 @@ describe("overdue review-content purge (Google's 30-day limit)", () => {
     expect(text).not.toContain("Secret review words");
     expect(text).not.toContain("Sam Reviewer");
     expect(await run(email, at(1))).toMatchObject({ sent: 0 });
+  });
+});
+
+// Audit F-121-1: the purge runs once a day (06:30 UTC) and deletes content 29 days after its last fetch, so content
+// that stops being refreshed is normally deleted anywhere from 29 to just under 30 days after that fetch.
+describe("review-content alert follows the daily purge (audit F-121-1)", () => {
+  const RUN = new Date("2026-11-26T06:31:00Z"); // today's purge run finished
+  const review = (locationId: string, fetchedAt: Date) =>
+    db
+      .insert(s.reviews)
+      .values({ locationId, googleReviewId: `alert-${randomUUID()}`, rating: 4, text: "t", fetchedAt })
+      .returning({ id: s.reviews.id });
+  const mentions = (email: FakeEmail, locationId: string) =>
+    email.sent.some((m) => m.text.includes(`location ${locationId}): 1 Google review`));
+
+  it("stays quiet about content today's purge was not yet due to delete, which the next run deletes in time", async () => {
+    const { locationId } = await location();
+    await purgeRan(RUN);
+    // 29 days after this fetch is 2026-11-26T08:00Z, after today's run; 29.5 days is 20:00Z.
+    const fetchedAt = new Date("2026-10-28T08:00:00Z");
+    const [r] = await review(locationId, fetchedAt);
+    const email = new FakeEmail();
+    await run(email, at(7)); // 22:00Z, 29.58 days after the fetch
+    expect(mentions(email, locationId)).toBe(false);
+    const next = new Date("2026-11-27T06:30:00Z");
+    await purgeExpiredReviews({ now: next });
+    expect(await db.select().from(s.reviews).where(eq(s.reviews.id, r.id))).toEqual([]);
+    expect(next.getTime() - fetchedAt.getTime()).toBeLessThan(30 * 24 * HOUR); // within Google's limit
+  });
+
+  it("alerts about content a purge run after its 29-day mark left in place", async () => {
+    const { locationId } = await location();
+    await purgeRan(RUN);
+    await review(locationId, new Date("2026-10-27T20:00:00Z")); // 29 days passed at 2026-11-25T20:00Z
+    const email = new FakeEmail();
+    expect(await run(email)).toMatchObject({ sent: 1 });
+    expect(mentions(email, locationId)).toBe(true);
+  });
+
+  it("alerts at 29.5 days when the purge job has stopped running", async () => {
+    const { locationId } = await location();
+    await purgeRan(new Date(NOW.getTime() - 3 * 24 * HOUR));
+    await review(locationId, new Date(NOW.getTime() - 29.6 * 24 * HOUR));
+    const email = new FakeEmail();
+    expect(await run(email)).toMatchObject({ sent: 1 });
+    expect(mentions(email, locationId)).toBe(true);
+  });
+
+  it("alerts at 29.5 days when the purge job has never run", async () => {
+    const { locationId } = await location();
+    await db.delete(s.jobRuns).where(eq(s.jobRuns.name, "purge"));
+    await review(locationId, new Date(NOW.getTime() - 29.6 * 24 * HOUR));
+    const email = new FakeEmail();
+    expect(await run(email)).toMatchObject({ sent: 1 });
+    expect(mentions(email, locationId)).toBe(true);
   });
 });
 
