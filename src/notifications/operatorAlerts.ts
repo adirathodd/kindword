@@ -22,7 +22,9 @@
 //   customer, and its reminder still goes out 3 days later (decided 2026-11-29). Each request is alerted once.
 // - purge_overdue: a retention deadline has passed (audit O-59-1, #95): a business offboarded 30 days ago or more
 //   still exists, or a location still holds customers whose last visit is more than 12 months and 2 days old (the
-//   daily purge plus a day's slack). Read from the data, not from the purge's log, so it fires however the purge
+//   daily purge plus a day's slack), or a location still holds Google review content 29.5 days after it was last
+//   fetched (Google's limit is 30 days; the review purge deletes at 29, so this leaves half a day to act). Read from
+//   the data, not from the purge's log, so it fires however the purge
 //   failed, including a job that stopped running. Alerted again every 7 days while it stays overdue.
 // Offboarded businesses are left out, except for purge_overdue: nothing sends or polls for them.
 //
@@ -45,12 +47,14 @@ import {
   oauthTokens,
   optOutConfirmations,
   reviewRequests,
+  reviews,
   visits,
 } from "../db/schema";
 import type { EmailMessage, EmailProvider } from "../email/provider";
 import { escapeHtml as e } from "../inbox/auth";
 import { OFFBOARDED_RETENTION_DAYS } from "../retention/businesses";
 import { customerRetentionCutoff } from "../retention/customers";
+import { RETENTION_DAYS as REVIEW_RETENTION_DAYS } from "../reviews/purge";
 import { FAILURE_ACTIONS } from "./sendFailures";
 
 export const REVIEW_CHECK_STALE_MS = 3 * 60 * 60 * 1000; // "the review check has not run in 3 hours"
@@ -58,6 +62,7 @@ export const UNRECORDED_AFTER_MS = 15 * 60 * 1000; // a run writes the outcome s
 const DAY_MS = 24 * 60 * 60 * 1000;
 const CUSTOMER_PURGE_SLACK_MS = 2 * DAY_MS;
 export const PURGE_REALERT_MS = 7 * DAY_MS;
+export const REVIEW_OVERDUE_MS = (REVIEW_RETENTION_DAYS - 0.5) * DAY_MS;
 const ACTOR = "system:operator_alert";
 export const ALERT_ACTIONS = {
   send_failed: "operator_alert_send_failed",
@@ -91,7 +96,7 @@ export type ConfirmationFailure = Place & { confirmationId: string; attempts: nu
 export type UnrecordedSend = Place & { requestId: string; channel: string; sentAt: Date };
 // kind business: offboarded since `since`, still not deleted. kind customers: `count` customers past the window.
 export type PurgeOverdue = Place & {
-  kind: "business" | "customers";
+  kind: "business" | "customers" | "reviews";
   itemId: string;
   since: Date | null;
   count: number;
@@ -411,11 +416,15 @@ async function unrecordedSends(q: Q, now: Date): Promise<UnrecordedSend[]> {
 
 const utcDay = (d: Date) => d.toISOString().slice(0, 10);
 
-// Businesses past the offboarding deadline and locations holding customers past the 12-month window, each without an
-// alert in the last 7 days.
+// Businesses past the offboarding deadline, and locations holding customers past the 12-month window or review content
+// near Google's 30-day limit, each without an alert of that kind in the last 7 days.
 async function overduePurges(q: Q, now: Date): Promise<PurgeOverdue[]> {
   const recently = new Date(now.getTime() - PURGE_REALERT_MS);
-  const alertedRecently = (entity: string, id: typeof businesses.id | typeof locations.id) =>
+  const alertedRecently = (
+    entity: string,
+    id: typeof businesses.id | typeof locations.id,
+    kind: PurgeOverdue["kind"],
+  ) =>
     notExists(
       q
         .select({ x: sql`1` })
@@ -426,6 +435,7 @@ async function overduePurges(q: Q, now: Date): Promise<PurgeOverdue[]> {
             eq(auditLog.entityId, id),
             eq(auditLog.action, ALERT_ACTIONS.purge_overdue),
             gt(auditLog.at, recently),
+            sql`starts_with(${auditLog.detail}, ${`kind=${kind}`})`,
           ),
         ),
     );
@@ -436,7 +446,7 @@ async function overduePurges(q: Q, now: Date): Promise<PurgeOverdue[]> {
       and(
         eq(businesses.status, "offboarded"),
         lte(businesses.offboardedAt, new Date(now.getTime() - OFFBOARDED_RETENTION_DAYS * DAY_MS)),
-        alertedRecently("business", businesses.id),
+        alertedRecently("business", businesses.id, "business"),
       ),
     )
     .orderBy(asc(businesses.offboardedAt), asc(businesses.id));
@@ -458,7 +468,30 @@ async function overduePurges(q: Q, now: Date): Promise<PurgeOverdue[]> {
     .innerJoin(locations, eq(locations.id, customers.locationId))
     .innerJoin(businesses, eq(businesses.id, locations.businessId))
     .where(
-      and(lte(lastVisit.at, cutoff), ne(businesses.status, "offboarded"), alertedRecently("location", locations.id)),
+      and(
+        lte(lastVisit.at, cutoff),
+        ne(businesses.status, "offboarded"),
+        alertedRecently("location", locations.id, "customers"),
+      ),
+    )
+    .groupBy(locations.id, locations.name, businesses.name)
+    .orderBy(asc(locations.id));
+  // Offboarded businesses included: their review content is under Google's limit until the business is deleted.
+  const unpurged = await q
+    .select({
+      itemId: locations.id,
+      locationName: locations.name,
+      businessName: businesses.name,
+      count: sql<number>`count(*)::int`,
+    })
+    .from(reviews)
+    .innerJoin(locations, eq(locations.id, reviews.locationId))
+    .innerJoin(businesses, eq(businesses.id, locations.businessId))
+    .where(
+      and(
+        lte(reviews.fetchedAt, new Date(now.getTime() - REVIEW_OVERDUE_MS)),
+        alertedRecently("location", locations.id, "reviews"),
+      ),
     )
     .groupBy(locations.id, locations.name, businesses.name)
     .orderBy(asc(locations.id));
@@ -474,6 +507,15 @@ async function overduePurges(q: Q, now: Date): Promise<PurgeOverdue[]> {
     })),
     ...old.map((l) => ({
       kind: "customers" as const,
+      itemId: l.itemId,
+      since: null,
+      count: l.count,
+      locationId: l.itemId,
+      locationName: l.locationName,
+      businessName: l.businessName,
+    })),
+    ...unpurged.map((l) => ({
+      kind: "reviews" as const,
       itemId: l.itemId,
       since: null,
       count: l.count,
@@ -592,7 +634,9 @@ export function alertLines(a: Alerts, now: Date) {
       items: a.purgeOverdue.map((o) =>
         o.kind === "business"
           ? `${o.businessName ?? "Unknown business"} (business ${o.itemId}): offboarded ${o.since?.toISOString() ?? "at an unknown time"}, past the ${OFFBOARDED_RETENTION_DAYS}-day deletion deadline and not yet deleted. Check the purge job log (retention: business failed).`
-          : `${where(o)}: ${plural(o.count, "customer")} past the 12-month deletion window still stored. Check the purge job log (retention: location failed).`,
+          : o.kind === "customers"
+            ? `${where(o)}: ${plural(o.count, "customer")} past the 12-month deletion window still stored. Check the purge job log (retention: location failed).`
+            : `${where(o)}: ${plural(o.count, "Google review")} (with their reply drafts) still stored 29.5 days after they were last fetched. Google's limit is 30 days: check the purge job (purgeExpiredReviews) now.`,
       ),
     });
   return sections;
@@ -705,7 +749,7 @@ export async function sendOperatorAlerts(deps: OperatorAlertDeps, db: Db = defau
             o.kind === "business" ? "business" : "location",
             o.itemId,
             ALERT_ACTIONS.purge_overdue,
-            o.kind === "business" ? "deadline_days=30" : `customers=${o.count}`,
+            o.kind === "business" ? "kind=business" : `kind=${o.kind};count=${o.count}`,
           ),
         ),
       ]);

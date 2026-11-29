@@ -141,6 +141,13 @@
       "when": 1795935501621,
       "tag": "0019_flowery_king_cobra",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795938033650,
+      "tag": "0020_colossal_psylocke",
+      "breakpoints": true
     }
   ]
 }

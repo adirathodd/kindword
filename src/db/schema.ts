@@ -363,7 +363,11 @@ export const auditLog = pgTable(
     detail: text("detail"), // never review text or phone numbers
     at: ts("at").notNull().defaultNow(),
   },
-  (t) => [index().on(t.locationId, t.at)],
+  (t) => [
+    index().on(t.locationId, t.at),
+    // Operator alerts look up "was this entity already alerted / audited" on every 15-minute run.
+    index().on(t.entity, t.entityId, t.action),
+  ],
 );
 
 // A delivery receipt (Twilio status callback, Resend email.delivered) that matched no request yet: it can arrive

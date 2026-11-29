@@ -1,0 +1,1 @@
+CREATE INDEX "audit_log_entity_entity_id_action_index" ON "audit_log" USING btree ("entity","entity_id","action");
