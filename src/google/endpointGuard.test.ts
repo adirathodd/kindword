@@ -178,6 +178,24 @@ const url = \`\${SHEETS_API}/\${sheetId}/values/\${encodeURIComponent(RANGE)}\` 
     expect(
       checkSourceFile({ path: BP, text: bpModule("type I = { method?: string };\nconst m = init.method;") }),
     ).toEqual([]);
+    // Audit F-123-1: setting the method after the object is built, or with a computed key, is still a method sent.
+    const sent = (code: string) => rules(checkSourceFile({ path: BP, text: bpModule(code) }));
+    expect(sent('const init = { body };\ninit.method = "DELETE";\nawait this.call(url, auth, init);')).toEqual([
+      "google_method_not_allowed DELETE",
+    ]);
+    expect(sent('o["method"] = "DELETE";')).toEqual(["google_method_not_allowed DELETE"]);
+    expect(sent("init.method ??= verb;")).toEqual(["google_method_not_allowed dynamic"]);
+    expect(sent('await this.call(url, auth, { ["method"]: "DELETE" });')).toEqual(["google_method_not_allowed DELETE"]);
+    expect(sent("await this.call(url, auth, { body, [ 'method' ]: 'PATCH' });")).toEqual([
+      "google_method_not_allowed PATCH",
+    ]);
+    expect(
+      sent('init.method = "POST";\no["method"] = "GET";\nawait this.call(url, auth, { ["method"]: "PUT" });'),
+    ).toEqual([]);
+    // Comparing or reading a method is not setting one.
+    expect(
+      sent('if (init.method === "GET" || init.method == "PUT") x = init.method;\nconst v = ok ? init.method : "GET";'),
+    ).toEqual([]);
     // A method named in a whole-line comment is not a call.
     expect(checkSourceFile({ path: BP, text: bpModule('// e.g. { method: "DELETE" } is never sent') })).toEqual([]);
   });

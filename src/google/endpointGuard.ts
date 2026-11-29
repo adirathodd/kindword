@@ -129,7 +129,14 @@ function checkMethods(file: SourceFile, rule: ModuleRule, out: Violation[]) {
   // A `method` key, quoted or not, with its value; or a bare `method` before `,`, `}` or a line end, which is the
   // shorthand `{ method }` (audit F-119-1: both slipped past `method:`). `init.method` is a read, not a key. A bare
   // `method` elsewhere in these two modules (a parameter, a destructured name) is reported as dynamic too.
-  for (const m of code.matchAll(/(?<![.\w$])(["'`]?)method\1\s*(?::\s*([^,}\n]+)|(?=[,}\n]))/g)) {
+  // Audit F-123-1: a method can also be set after the object is built (`init.method = "DELETE"`, `o["method"] = ...`,
+  // `??=` and friends, not `==`) or with a computed key (`{ ["method"]: "DELETE" }`); both are checked the same way.
+  const keys = code.matchAll(/(?<![.\w$])(["'`]?)method\1\s*(?::\s*([^,}\n]+)|(?=[,}\n]))/g);
+  const writes = code.matchAll(
+    /(?:\.\s*method\b|\[\s*(["'`])method\1\s*\])\s*(?:\?\?|\|\||&&)?=(?![=>])\s*([^,;}\n]*)/g,
+  );
+  const computed = code.matchAll(/(?<=[{,]\s*)\[\s*(["'`])method\1\s*\]\s*:\s*([^,}\n]+)/g);
+  for (const m of [...keys, ...writes, ...computed].sort((a, b) => a.index - b.index)) {
     const value = (m[2] ?? "").trim();
     if (value === 'init.method ?? "GET"') continue;
     const literal = /^["'`]([A-Za-z]+)["'`]$/.exec(value)?.[1];
