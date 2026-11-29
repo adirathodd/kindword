@@ -1,5 +1,7 @@
 # Claude Doc edits still needed
 
+**Owner decisions 2026-11-29 (this PR): already applied in the Doc (rev 317).** The Decisions list, FR-2a, FR-5, FR-6, FR-7, FR-24, Flow 0, Flow 3 step 5, Scope, the Stack line, the Security owner-account, Retention and Reliability lines, and the waitlist\_entries and sms\_opt\_ins rows. The S-5 decision (#99) was brought over at the same time. D-9, D-12 and D-13 were added to the Doc's list as decided; the Doc still lacks the other items added on main after rev 268 (D-10, D-11, D-19, O-43-1, the Google guard, operator alert, paused import, sign-out scope and digest retry items). Everything below is still pending.
+
 The Claude Doc (https://claude.ai/artifact/2MP1j84JD2TXC7B8SwriPs) was last brought level with `docs/SPEC.md` at main 33bea94 (Doc rev 268). These later PRs changed `docs/SPEC.md` only, mostly in the **Implementation status** table:
 
 | PR                                                      | Rows                                                                                         |
