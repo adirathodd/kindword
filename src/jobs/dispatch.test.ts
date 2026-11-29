@@ -172,6 +172,13 @@ describe("failures and retries", () => {
     expect(line).not.toContain(ENV.GOOGLE_OAUTH_CLIENT_SECRET);
   });
 
+  it("runs review requests with no Twilio account at all, so email requests still go out (D-12)", async () => {
+    vi.stubEnv("TWILIO_ACCOUNT_SID", "");
+    vi.stubEnv("TWILIO_AUTH_TOKEN", "");
+    await runScheduled(msg("review-requests"));
+    expect(calls.list).toEqual(["runReviewRequestJobs"]);
+  });
+
   it("does not send review requests when sending is misconfigured", async () => {
     vi.stubEnv("TWILIO_AUTH_TOKEN", "");
     await runScheduled(msg("review-requests"));
