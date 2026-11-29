@@ -1,7 +1,7 @@
 // HTTP pieces of the owner inbox: session cookie, same-origin check and HTML pages. Pages are plain server-rendered
 // HTML (like the /u unsubscribe page) with every value escaped; review text is untrusted.
 import { escapeHtml as e } from "./auth";
-import type { Inbox, InboxItem } from "./inbox";
+import type { Inbox, InboxContext, InboxItem } from "./inbox";
 import { BRAND_CSS_VARS } from "../ui/brand";
 
 export const SESSION_COOKIE = "owner_session";
@@ -155,7 +155,7 @@ const NOTICES: Record<string, [string, boolean]> = {
   too_long: ["The reply is too long (4,000 characters at most).", true],
 };
 
-export function inboxPage(inbox: Inbox, notice: string | null) {
+export function inboxPage(inbox: Inbox, notice: string | null, ctx: InboxContext | null = null) {
   const n = notice && Object.hasOwn(NOTICES, notice) ? NOTICES[notice] : undefined; // not inherited keys (?done=constructor)
   const pending = inbox.pending.length
     ? inbox.pending.map(pendingCard).join("")
@@ -171,7 +171,11 @@ export function inboxPage(inbox: Inbox, notice: string | null) {
   return html(
     200,
     "Review replies",
-    `${n ? `<p class="notice${n[1] ? " error" : ""}" role="status">${e(n[0])}</p>` : ""}<h2>Waiting for you (${inbox.pending.length})</h2>${pending}${approved}<h2>Posted in the last 30 days</h2>${posted}<form method="post" action="/inbox/sign-out"><button type="submit">Sign out</button></form>`,
+    // FR-25: which business and location this is, by the owner's own name for it (the nickname, else the official
+    // name); an inbox opened from the account links back to the business and location picker.
+    `${ctx ? `<p class="meta">${e(ctx.label)} · ${e(ctx.locationName)}${ctx.fromAccount ? ' · <a href="/account">Your businesses</a>' : ""}</p>` : ""}${
+      n ? `<p class="notice${n[1] ? " error" : ""}" role="status">${e(n[0])}</p>` : ""
+    }<h2>Waiting for you (${inbox.pending.length})</h2>${pending}${approved}<h2>Posted in the last 30 days</h2>${posted}<form method="post" action="/inbox/sign-out"><button type="submit">Sign out</button></form>`,
   );
 }
 

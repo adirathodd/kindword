@@ -1,9 +1,10 @@
-// Owner entry URL (SPEC FR-13, D-2) and account home (FR-24). A signed-in owner with one location goes straight to its
-// inbox; otherwise the account page shows business status and a button per location to open its approval inbox.
+// Owner entry URL (SPEC FR-13, D-2) and account home (FR-24, FR-25). A signed-in owner with one location in all goes
+// straight to its inbox. Otherwise: with several businesses, a picker (by nickname, else official name); then, for the
+// chosen business (?business=<id>, or the only one), its status, a button per location and the nickname form.
 import { accountOverview, getAccountSession, openInbox } from "../../accounts/accounts";
-import { accountPage, accountSecret } from "../../accounts/http";
+import { accountSecret, businessListPage, businessNotFound, businessPage } from "../../accounts/http";
 import { inboxBaseUrl } from "../../inbox/auth";
-import { redirect, sessionCookie } from "../../inbox/http";
+import { UUID_RE, redirect, sessionCookie } from "../../inbox/http";
 
 // This GET opens an inbox session, so only for a real navigation the owner made on our site or by typing/bookmarking
 // the URL: never cross-site (CSRF), never a prefetch, and never a browser that sends no fetch metadata. Anything else
@@ -19,10 +20,20 @@ function ownNavigation(req: Request) {
 export async function GET(req: Request) {
   const session = await getAccountSession(accountSecret(req));
   if (!session) return redirect("/account/sign-in");
-  const overview = await accountOverview(session);
-  if (overview.locations.length === 1 && ownNavigation(req)) {
-    const s = await openInbox(session, overview.locations[0].id);
+  const bs = await accountOverview(session);
+  const params = new URL(req.url).searchParams;
+  const chosen = params.get("business");
+  if (chosen !== null) {
+    // Only a business linked to this account (FR-25); any other ID, real or not, gets the same 404.
+    const b = UUID_RE.test(chosen) ? bs.find((x) => x.id.toLowerCase() === chosen.toLowerCase()) : undefined;
+    if (!b) return businessNotFound();
+    return businessPage(b, { multi: bs.length > 1, notice: params.get("done") });
+  }
+  const locs = bs.flatMap((b) => b.locations);
+  if (bs.length === 1 && locs.length === 1 && ownNavigation(req)) {
+    const s = await openInbox(session, locs[0].id);
     if (s) return redirect("/inbox", { "Set-Cookie": sessionCookie(s.secret, s.expiresAt, inboxBaseUrl()) });
   }
-  return accountPage(overview);
+  if (bs.length === 1) return businessPage(bs[0], { multi: false, notice: params.get("done") });
+  return businessListPage(bs);
 }

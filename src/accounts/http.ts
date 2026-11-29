@@ -5,7 +5,7 @@ import { escapeHtml as e, inboxBaseUrl } from "../inbox/auth";
 import { html, readCookie } from "../inbox/http";
 import { ResendEmail, resendConfigFromEnv } from "../email/resend";
 import { MIN_PASSWORD, PwnedPasswords } from "./password";
-import type { Deps } from "./accounts";
+import { NICKNAME_MAX, type AccountBusiness, type Deps } from "./accounts";
 
 export const ACCOUNT_COOKIE = "account_session";
 
@@ -201,21 +201,61 @@ const STATUS: Record<string, string> = {
     "We are setting up your account: your consent records, texting registration and Google connection. We will email you when review requests can start. Nothing is sent to your customers until then.",
   live: "Your account is live.",
   paused: "Your account is paused. No review requests are being sent.",
-  offboarded: "Your account is closed.",
+  offboarded: "This business is closed. Nothing is sent for it.",
 };
 
-export const accountPage = (o: { businessName: string; status: string; locations: { id: string; name: string }[] }) =>
+const signOutForm = '<form method="post" action="/account/sign-out"><button type="submit">Sign out</button></form>';
+
+// FR-25 picker, step 1: an account with more than one business chooses one (by nickname, else the official name).
+// A plain GET form, so the choice works without scripts; the business page checks the business is on the account.
+export const businessListPage = (bs: AccountBusiness[]) =>
   html(
     200,
-    o.businessName,
-    `<p>${e(STATUS[o.status] ?? "")}</p>${
-      o.locations.length
-        ? `<h2>Review reply inbox</h2>${o.locations
+    "Your businesses",
+    `<p>Choose a business to open its review reply inbox.</p>${bs
+      .map(
+        (b) =>
+          `<article><h2>${e(b.label)}</h2>${b.nickname ? `<p class="meta">${e(b.name)}</p>` : ""}<p class="meta">${e(
+            STATUS[b.status] ?? "",
+          )}</p><form method="get" action="/account"><input type="hidden" name="business" value="${e(b.id)}"><button type="submit" class="primary">Choose ${e(b.label)}</button></form></article>`,
+      )
+      .join("")}${signOutForm}`,
+  );
+
+const NICKNAME_NOTICES: Record<string, string> = {
+  nickname: "Nickname saved.",
+  nickname_cleared: "Nickname removed.",
+};
+
+// FR-25 picker, step 2 (and the whole account page for a single business): the business's status, a button per
+// location (branch) to open its inbox, and the owner's nickname for it. The official name is what customers and
+// Google see; the nickname only shows on the owner's own pages.
+export const businessPage = (
+  b: AccountBusiness,
+  o: { multi: boolean; notice?: string | null; error?: string | null; nicknameValue?: string },
+) => {
+  const notice = o.notice && Object.hasOwn(NICKNAME_NOTICES, o.notice) ? NICKNAME_NOTICES[o.notice] : null;
+  const value = o.nicknameValue ?? b.nickname ?? "";
+  return html(
+    o.error ? 400 : 200,
+    b.label,
+    `${o.multi ? '<p><a href="/account">All your businesses</a></p>' : ""}${
+      notice ? `<p class="notice" role="status">${e(notice)}</p>` : ""
+    }${b.nickname ? `<p class="meta">${e(b.name)}</p>` : ""}<p>${e(STATUS[b.status] ?? "")}</p>${
+      b.locations.length
+        ? `<h2>Review reply inbox</h2>${b.locations
             .map(
               (l) =>
                 `<form method="post" action="/account/inbox/${e(l.id)}"><button type="submit" class="primary">Open inbox: ${e(l.name)}</button></form>`,
             )
             .join("")}`
         : ""
-    }<form method="post" action="/account/sign-out"><button type="submit">Sign out</button></form>`,
+    }<h2>Nickname</h2><form method="post" action="/account/businesses/${e(b.id)}/nickname"><label class="stack" for="nickname"><span>Your name for this business</span><span class="meta" id="nickname-hint">Up to ${NICKNAME_MAX} characters. Shown only on your own Kindword pages. Customers and Google always see ${e(
+      b.name,
+    )}. Leave it empty to use that name.</span></label><input id="nickname" name="nickname" type="text" value="${e(value)}" maxlength="${NICKNAME_MAX}" autocomplete="off" aria-describedby="nickname-hint${
+      o.error ? ' nickname-error" aria-invalid="true" autofocus' : '"'
+    }>${o.error ? `<p class="notice error" id="nickname-error">${e(o.error)}</p>` : ""}<div class="row"><button type="submit">Save nickname</button></div></form>${signOutForm}`,
   );
+};
+
+export const businessNotFound = () => html(404, "Not found", "<p>That business is not on your account.</p>");

@@ -7,6 +7,7 @@ import {
   integer,
   pgEnum,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -413,7 +414,8 @@ export const sheetSources = pgTable("sheet_sources", {
   lastReadAt: ts("last_read_at"),
 });
 
-// Self-serve owner accounts (SPEC FR-24). One account per business in v0.1. Passwords are stored only as Argon2id
+// Self-serve owner accounts (SPEC FR-24). business_id is the business the login signed up with; further businesses come
+// from account_businesses (FR-25). Passwords are stored only as Argon2id
 // hashes; emails, tokens and hashes are never logged.
 export const accountTokenPurpose = pgEnum("account_token_purpose", ["verify_email", "reset_password"]);
 
@@ -433,6 +435,33 @@ export const ownerAccounts = pgTable("owner_accounts", {
   createdAt: ts("created_at").notNull().defaultNow(),
   disabledAt: ts("disabled_at"),
 });
+
+// Multi-business owner accounts (SPEC FR-25): links a login to each further business it covers. Only the operator adds a
+// link, during that business's onboarding (D-14). A login's own business (owner_accounts.business_id) counts as
+// linked even without a row, so code deployed before migration 0021's backfill keeps working; the row then only
+// holds the nickname. nickname belongs to this link (D-16): set by the owner, shown only on the owner's own pages,
+// never customer-facing or Google-facing; up to 40 characters of trimmed plain text, null when unset.
+export const accountBusinesses = pgTable(
+  "account_businesses",
+  {
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => ownerAccounts.id, { onDelete: "cascade" }),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    nickname: text("nickname"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.accountId, t.businessId] }),
+    index().on(t.businessId),
+    check(
+      "nickname_plain_text",
+      sql`${t.nickname} is null or (char_length(${t.nickname}) between 1 and 40 and ${t.nickname} = btrim(${t.nickname}) and ${t.nickname} !~ '[[:cntrl:]]')`,
+    ),
+  ],
+);
 
 // Email verification (24 hours) and password reset (15 minutes) links: single use, only the hash is stored.
 export const accountTokens = pgTable("account_tokens", {
