@@ -1,25 +1,25 @@
 {
-  "sync_id": "sync-2026-11-29-01",
-  "synced_at": "2026-11-29 ~02:40-03:20 UTC (scheduled)",
+  "sync_id": "sync-2026-11-29-02",
+  "synced_at": "2026-11-29 ~05:40-06:20 UTC (scheduled)",
   "repository": "adirathodd/review-automation (GitHub reports adirathodd/kindword)",
   "target_branch": "main",
-  "audited_sha": "51e3ffbcee901563b69b613a9deaeacc3b06b3d4",
+  "audited_sha": "0cb8c973d3c042614bef24393d6ca3a140cb18c7",
   "main_moved_during_run": false,
   "previous_sync": {
-    "sync_id": "sync-2026-11-28-08",
-    "audited_sha": "c1a2a6298a5dc8bba8121b4bc5a0e431741ef58b",
+    "sync_id": "sync-2026-11-29-01",
+    "audited_sha": "51e3ffbcee901563b69b613a9deaeacc3b06b3d4",
     "status": "complete_with_documented_discrepancies",
-    "pr": "#103 (merged 2026-11-29)"
+    "pr": "#107 (merged 2026-11-29)"
   },
-  "commits_reviewed": "c1a2a62..51e3ffb: #104 (A-102-1, src/reports/monthly.test.ts only, plus audit record audit-2026-11-28-02), #103 (sync-2026-11-28-08, docs only). No application code changed. Open PRs #49 (FR-15), #51 (FR-1), #105 (audit record) and #106 (low-rating key) not used as evidence",
+  "commits_reviewed": "51e3ffb..0cb8c97: #105 (audit record audit-2026-11-29-01, docs only), #106 (low-rating email idempotency key hashes the email as sent; rows sorted; src/notifications/ownerEmails.ts and its test; also the FR-13 status row and a proposed-spec-changes entry), #107 (sync-2026-11-29-01, docs only). Open PRs #49 (FR-15), #51 (FR-1) and #108 (audit record) not used as evidence",
   "sources_of_truth": {
     "spec": "docs/SPEC.md and the Claude Doc https://claude.ai/artifact/2MP1j84JD2TXC7B8SwriPs, always kept in sync (owner decision D-1, 2026-11-24)",
     "status_and_priorities": "Notion: Kindword (v1.0), https://app.notion.com/p/420000200ba98170a686ee8e3cb40d3d",
     "sync_log": "Notion: SPEC sync log, https://app.notion.com/p/421000200ba9812c94dccabe099500f0",
     "doc_status": "No Claude Docs connector in this session; edits the Doc still needs: docs/sync/proposed-spec-changes.md"
   },
-  "evidence": "Diff c1a2a62..51e3ffb read in full (test and docs only). src/notifications/ownerEmails.ts read for the digest key (owner-digest/<location>/<day>, line 152; body has hour counts). Node 24 + Postgres 16, migrations 0000-0017 on a fresh database, then a second run on the same database: 814/814 tests pass both times (A-102-1 test holds on a used database). Prettier clean",
-  "requirements_reviewed": "FR-17 (test change in #104; status unchanged); FR-13 digest key against the new Notion decision item; all other rows unchanged since sync-2026-11-28-08 (no code change)",
+  "evidence": "Diff 51e3ffb..0cb8c97 read in full. lowRatingIdempotencyKey and sendLowRatingAlerts read on main (sorted rows feed both the email and the key; identical retry keeps its key). Postgres 16, migrations 0000-0017 on a fresh database. This container has Node 22.23.5 only (Node 24 could not be installed in this run): 798/821 tests pass; all 23 failures are the Node 24.7+ crypto.argon2 requirement (src/runtime.test.ts, src/accounts/password.test.ts, src/app/account/routes.test.ts, src/app/account/sign-in/link/route.test.ts), none touch #106. src/notifications/ownerEmails.test.ts passes. Prettier clean. Full suite not re-verified on Node 24 this run",
+  "requirements_reviewed": "FR-13 (code change in #106; row already updated by #106 and matches main; status unchanged, Partial for the FR-25 picker); all other rows unchanged since sync-2026-11-29-01 (no other code change)",
   "requirements": {
     "implemented": [
       "FR-3",
@@ -43,12 +43,15 @@
     "bugs_on_main": []
   },
   "spec_changes": [
-    "Header line and Implementation status intro moved to 51e3ffb",
-    "New open item under Decisions needed: Digest retry after a lost send (FR-13, Flow 3 step 5, Reliability)"
+    "Header line and Implementation status intro moved to 0cb8c97",
+    "Decisions needed, Digest retry after a lost send: #106 now described as merged, checked on 0cb8c97"
   ],
   "doc_edits_pending": "docs/sync/proposed-spec-changes.md (all earlier edits plus this sync's); no Claude Docs connector in this session",
-  "notion_changes": "see the SPEC sync log entry sync-2026-11-29-01",
-  "open_documentation_prs": ["this PR (sync-2026-11-29-01)"],
+  "notion_changes": "Ticked 'Low-rating email: a retry whose body changed…' as Done (#106 merged, checked on main). See the SPEC sync log entry sync-2026-11-29-02",
+  "open_documentation_prs": [
+    "this PR (sync-2026-11-29-02)",
+    "#108 duplicates audit-2026-11-29-01, already merged as #105 (owner to close or merge)"
+  ],
   "open_decisions": [
     "D-3 password change (FR-24)",
     "D-4 breached-password check outage (FR-24)",
@@ -82,19 +85,19 @@
     "O-72-2 clock skew over 1 s in the confirmation lookup",
     "O-80-1 a clock running ahead can make /api/status/jobs report a job late for up to an hour (false alarm only)",
     "O-80-2 simultaneous delivered and undelivered receipts for one SID could both apply",
-    "Low-rating retry with a changed body for the same reviews gets a 409 (Notion to-do; fix in open PR #106)",
     "O-78-1 each /account visit by a single-location owner creates a new 30-day inbox session row",
     "Reply posting loop (src/reviews/post.ts, open #49) needs the same pool-timeout rethrow once #49 merges (Notion to-do)",
     "O-102-1 loops without the pool-timeout rethrow (review polling, operator alerts) keep per-item behaviour",
-    "O-102-2 other pool-timeout tests walk every recipient; order-independent, not flaky"
+    "O-102-2 other pool-timeout tests walk every recipient; order-independent, not flaky",
+    "#106 limits: the sending address is not hashed (changing EMAIL_FROM_ADDRESS within 24 hours of a lost send still gets one 409); a changed retry after a lost send that did arrive is a second alert (part of the Digest retry decision)"
   ],
   "owner_actions": [
     "Point an uptime monitor outside Vercel at GET /api/status/jobs (#62)",
     "Resend webhook for email.delivered (RESEND_WEBHOOK_SECRET, #66)",
     "Copy the pending edits in docs/sync/proposed-spec-changes.md into the Claude Doc"
   ],
-  "cross_check": "audit-2026-11-28-02 (on main) covers 5c6b909..c1a2a62; open PR #105 (audit-2026-11-29-01, c1a2a62..51e3ffb, no findings) agrees with this run",
+  "cross_check": "audit-2026-11-29-01 (on main via #105) covers c1a2a62..51e3ffb with no findings; no audit record covers 51e3ffb..0cb8c97 (#106) yet",
   "status": "complete_with_documented_discrepancies",
-  "next_sync_starts_after": "51e3ffbcee901563b69b613a9deaeacc3b06b3d4",
+  "next_sync_starts_after": "0cb8c973d3c042614bef24393d6ca3a140cb18c7",
   "decisions_recorded": []
 }
