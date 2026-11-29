@@ -1,54 +1,74 @@
 {
-  "audit_id": "audit-2026-11-29-01",
-  "started_at": "2026-11-29T01:40Z",
+  "audit_id": "audit-2026-11-29-02",
+  "started_at": "2026-11-29T05:40Z",
   "completed_at": "2026-11-29",
   "status": "complete_no_findings",
   "target_branch": "main",
   "repository_note": "GitHub reports the repository as adirathodd/kindword; adirathodd/review-automation redirects.",
   "previous_audit": {
-    "audit_id": "audit-2026-11-28-02",
-    "status": "complete_with_documented_issues",
-    "end_sha": "c1a2a6298a5dc8bba8121b4bc5a0e431741ef58b",
-    "record": "this file before this audit (merged with #104)"
+    "audit_id": "audit-2026-11-29-01",
+    "status": "complete_no_findings",
+    "end_sha": "51e3ffbcee901563b69b613a9deaeacc3b06b3d4",
+    "record": "this file before this audit (merged with #105)"
   },
   "baseline": {
-    "sha": "c1a2a6298a5dc8bba8121b4bc5a0e431741ef58b",
+    "sha": "51e3ffbcee901563b69b613a9deaeacc3b06b3d4",
     "inferred": false,
-    "reasoning": "next_audit_starts_after of audit-2026-11-28-02"
+    "reasoning": "next_audit_starts_after of audit-2026-11-29-01"
   },
-  "end_sha": "51e3ffbcee901563b69b613a9deaeacc3b06b3d4",
-  "end_sha_note": "origin/main was 51e3ffb when this audit started (fetched 2026-11-29T01:40Z).",
+  "end_sha": "0cb8c973d3c042614bef24393d6ca3a140cb18c7",
+  "end_sha_note": "origin/main was 0cb8c97 when this audit started (fetched 2026-11-29T05:40Z).",
   "spec": {
     "file": "docs/SPEC.md",
     "note": "The Claude Doc was not read or written (no Claude Docs connector here). This audit does not edit the SPEC.",
     "changes_in_period": [
-      "#103: SPEC sync at c1a2a62 (header, Implementation status intro, FR-13 row, Sign-out scope item wording)"
+      "#106: FR-13 Implementation status row (low-rating key hashes the email as sent; digest gap noted)",
+      "#107: SPEC sync at 51e3ffb (header, status intro, new Decisions needed item 'Digest retry after a lost send')"
     ]
   },
   "in_scope": [
     {
-      "pr": 104,
-      "title": "Audit fix for #102: monthly-report pool-timeout test no longer depends on row order (A-102-1) + audit record",
-      "url": "https://github.com/adirathodd/kindword/pull/104",
+      "pr": 105,
+      "title": "Audit record: audit-2026-11-29-01 (main c1a2a62..51e3ffb, no findings)",
+      "url": "https://github.com/adirathodd/kindword/pull/105",
       "author": "adirathodd",
-      "merge_commit": "b07aad4d2c6aa8126a194c028634b311b37bfe9f",
+      "merge_commit": "a8bed2271eb26d6c1e9576310c5e9991128b1b61",
       "merge_type": "squash",
-      "merged_at": "2026-11-29T00:08:38Z",
-      "depends_on": "#102",
-      "changed_files": ["docs/audits/last-audit.json", "src/reports/monthly.test.ts"],
-      "previously_audited": "fix PR of audit-2026-11-28-02; merged code re-read and re-verified here",
-      "audit_status": "audited (no findings)",
+      "merged_at": "2026-11-29T03:58:05Z",
+      "depends_on": "none",
+      "changed_files": ["docs/audits/last-audit.json"],
+      "previously_audited": false,
+      "audit_status": "audited (record only; no findings)",
       "findings": []
     },
     {
-      "pr": 103,
-      "title": "SPEC sync at main c1a2a62 (sync-2026-11-28-08)",
-      "url": "https://github.com/adirathodd/kindword/pull/103",
+      "pr": 106,
+      "title": "Low-rating email: a retry whose body changed gets its own idempotency key (SPEC FR-13, Reliability)",
+      "url": "https://github.com/adirathodd/kindword/pull/106",
       "author": "adirathodd",
-      "merge_commit": "51e3ffbcee901563b69b613a9deaeacc3b06b3d4",
+      "merge_commit": "76f9bf0fe807ed970943353b0cc41103fa9b72f1",
       "merge_type": "squash",
-      "merged_at": "2026-11-29T00:08:43Z",
-      "depends_on": "none (based on c1a2a62; merged 5 s after #104, no shared files)",
+      "merged_at": "2026-11-29T03:58:09Z",
+      "depends_on": "#98 (earlier key hash)",
+      "changed_files": [
+        "docs/SPEC.md",
+        "docs/sync/proposed-spec-changes.md",
+        "src/notifications/ownerEmails.ts",
+        "src/notifications/ownerEmails.test.ts"
+      ],
+      "previously_audited": false,
+      "audit_status": "audited (no bugs; two observations)",
+      "findings": []
+    },
+    {
+      "pr": 107,
+      "title": "SPEC sync at main 51e3ffb (sync-2026-11-29-01)",
+      "url": "https://github.com/adirathodd/kindword/pull/107",
+      "author": "adirathodd",
+      "merge_commit": "0cb8c973d3c042614bef24393d6ca3a140cb18c7",
+      "merge_type": "squash",
+      "merged_at": "2026-11-29T03:58:15Z",
+      "depends_on": "#106 (merged 6 s earlier; no overlapping lines)",
       "changed_files": ["docs/SPEC.md", "docs/sync/last-sync.json", "docs/sync/proposed-spec-changes.md"],
       "previously_audited": false,
       "audit_status": "audited (docs only; no findings)",
@@ -58,7 +78,7 @@
   "not_in_scope": ["open, unmerged PRs #49 and #51 (per earlier records): next cycle if merged"],
   "direct_commits_outside_prs": [],
   "worktrees": {
-    "note": "Two squash commits on main: b07aad4 (#104, parent c1a2a62) and 51e3ffb (#103, parent b07aad4). Neither touches production code; both were reviewed as diffs against their parents and validated at 51e3ffb (which contains both). No separate worktree was needed: #103 is docs only and 51e3ffb's src/ tree equals b07aad4's."
+    "note": "Three squash commits, linear: a8bed22 (#105) -> 76f9bf0 (#106) -> 0cb8c97 (#107). Only #106 touches production code; #107's src/ tree equals #106's. Each was reviewed as a diff against its parent and validated at 0cb8c97. No separate worktree was needed."
   },
   "completed_stages": [
     "scope_inventory",
@@ -71,23 +91,33 @@
     "report"
   ],
   "spec_requirements_reviewed": [
-    "Reliability / D-11 (#104): the rewritten monthly-report test still proves a pool timeout stops the run: it records Google reads at the (mocked) failing transaction and asserts none after it, one transaction try, at most one of its own two locations read, no email, no owner_email_failed rows, and both reports sent on the retry. Holds in any location-ID order.",
-    "#104 mutation check: with the isPoolUnavailable rethrow in src/reports/monthly.ts:405 disabled, the test fails; restored, it passes",
-    "#103 accuracy: header and status intro name c1a2a62; FR-13 row claim 'checked on main c1a2a62 with a test' matches src/app/account/routes.test.ts (A-78-1 test at line 449); Sign-out scope item still open (correct, no owner decision recorded); proposed-spec-changes.md lists all three edits for the Doc",
-    "#103 vs #104: the sync names c1a2a62, not b07aad4; #104 changes a test only, so no Implementation status row is out of date"
+    "Reliability (a retry never sends the same message twice) / FR-13 / Flow 3 step 3 (#106): the email body is deterministic (no time-dependent text), so an unchanged retry reuses its key and Resend replays it; the key hashes to, fromName, subject, text, HTML and sorted headers, i.e. what the Resend adapter (src/email/resend.ts) sends apart from the from address; key length ~112 chars (< 256)",
+    "#106 ordering: rows re-read under the lock are sorted by rating then ID before the email is built, so fetched_at refreshes by pollReviews do not change the body or key",
+    "#106 data rules: the key is a hash; no review text, reviewer names or addresses logged; audit rows unchanged",
+    "#106 mutation checks: removing the sort fails 'keeps the same email when a review poll only changes the order'; reducing the key to review IDs fails the 3 lost-send rename/rating tests and the key-content unit test",
+    "#107 accuracy: header/intro name 51e3ffb; the new Decisions needed item matches code (owner-digest/<loc>/<day> at src/notifications/ownerEmails.ts:152, monthly-report/<loc>/<period> at src/reports/monthly.ts:313); proposed-spec-changes.md lists both #106 and #107 edits for the Doc",
+    "#105: record matches the previous audit's work"
   ],
   "findings": [],
   "observations": [
     {
-      "id": "O-104-1",
-      "pr": 104,
-      "classification": "record hygiene",
+      "id": "O-106-1",
+      "pr": 106,
+      "classification": "pre-existing, SPEC decision",
+      "severity": "tracked",
+      "status": "open (owner decision, SPEC Decisions needed: 'Digest retry after a lost send')",
+      "summary": "Daily digest (and possibly monthly report) key does not cover the body, which changes during the day; after a lost send, later runs that day get 409 from Resend. Not fixed: the remedy is an owner choice among options (a)-(c) recorded in the SPEC."
+    },
+    {
+      "id": "O-106-2",
+      "pr": 106,
+      "classification": "introduced (deploy transition)",
       "severity": "nit",
-      "status": "fixed in this record",
-      "summary": "audit-2026-11-28-02 listed 'S-1..S-5' under still_open_from_earlier_audits although S-5 was decided in #99 (its own closed_in_period says so). This record lists S-1..S-4."
+      "status": "accepted shortcut, no action",
+      "summary": "A low-rating send lost under the old (IDs-only) key and retried after #106 deployed gets a new key, so the owner may get that alert twice. One-time, needs a lost send in the deploy window; same harm the #106 comment accepts."
     }
   ],
-  "closed_in_period": ["A-102-1 (by #104)"],
+  "closed_in_period": [],
   "still_open_from_earlier_audits": [
     "O-92-1",
     "O-94-1",
@@ -118,7 +148,7 @@
     "O-102-2"
   ],
   "spec_drift": [
-    "None found. The SPEC sync routine may mention A-102-1 (test only) and move the header past c1a2a62; optional."
+    "None found. The next SPEC sync may move the header past 51e3ffb to include #106 (its FR-13 row already describes #106)."
   ],
   "fix_prs": [],
   "validation": {
@@ -126,18 +156,19 @@
     "main_at_end_sha": {
       "prettier": "clean",
       "eslint": "clean",
-      "vitest_fresh_db": "814/814 passed",
-      "vitest_dirty_db": "814/814 passed",
-      "monthly_test_file_dirty_db": "14/14 passed three times",
-      "mutation": "rethrow disabled -> D-11 monthly test fails (1 failed)",
+      "vitest_fresh_db": "821/821 passed",
+      "vitest_dirty_db": "821/821 passed",
+      "ownerEmails_test_file_dirty_db": "25/25 passed three times",
+      "mutations": "sort removed -> 1 failed; key = IDs only -> 4 failed",
       "next_build": "passed (type-checks)",
       "drizzle_kit_generate": "no schema changes"
     }
   },
-  "merge_order": ["this record-only PR (independent; based on main 51e3ffb)"],
+  "merge_order": ["this record-only PR (independent; based on main 0cb8c97)"],
   "unresolved": [
     "Claude Doc edits still pending (no Claude Docs connector here); listed in docs/sync/proposed-spec-changes.md",
+    "O-106-1 awaiting owner decision",
     "Items in still_open_from_earlier_audits"
   ],
-  "next_audit_starts_after": "51e3ffbcee901563b69b613a9deaeacc3b06b3d4"
+  "next_audit_starts_after": "0cb8c973d3c042614bef24393d6ca3a140cb18c7"
 }
