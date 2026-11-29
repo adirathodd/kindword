@@ -156,6 +156,28 @@ const url = \`\${SHEETS_API}/\${sheetId}/values/\${encodeURIComponent(RANGE)}\` 
     // The Sheets reader only reads: a PUT there would write to the owner's sheet.
     const sheets = checkSourceFile({ path: SHEETS, text: call('"PUT"') }).filter((v) => v.rule.includes("method"));
     expect(rules(sheets)).toEqual(["google_method_not_allowed PUT"]);
+    // Audit F-119-1: a quoted key or the shorthand `{ method }` is still a method sent.
+    expect(
+      rules(checkSourceFile({ path: BP, text: bpModule(`await this.call(url, auth, { "method": "DELETE" });`) })),
+    ).toEqual(["google_method_not_allowed DELETE"]);
+    expect(
+      rules(checkSourceFile({ path: BP, text: bpModule(`await this.call(url, auth, { 'method': "GET" });`) })),
+    ).toEqual([]);
+    const shorthand = ['const method = "DELETE";', "await this.call(url, auth, { method });"].join("\n");
+    expect(rules(checkSourceFile({ path: BP, text: bpModule(shorthand) }))).toEqual([
+      "google_method_not_allowed dynamic",
+    ]);
+    const multiline = ["await this.call(url, auth, {", "  body,", "  method", "});"].join("\n");
+    expect(rules(checkSourceFile({ path: BP, text: bpModule(multiline) }))).toEqual([
+      "google_method_not_allowed dynamic",
+    ]);
+    expect(
+      rules(checkSourceFile({ path: BP, text: bpModule("await this.call(url, auth, { body, method, });") })),
+    ).toEqual(["google_method_not_allowed dynamic"]);
+    // Reading a method (init.method) or declaring its type (method?: string) is not sending one.
+    expect(
+      checkSourceFile({ path: BP, text: bpModule("type I = { method?: string };\nconst m = init.method;") }),
+    ).toEqual([]);
     // A method named in a whole-line comment is not a call.
     expect(checkSourceFile({ path: BP, text: bpModule('// e.g. { method: "DELETE" } is never sent') })).toEqual([]);
   });

@@ -22,10 +22,14 @@
 //   customer, and its reminder still goes out 3 days later (decided 2026-11-29). Each request is alerted once.
 // - purge_overdue: a retention deadline has passed (audit O-59-1, #95): a business offboarded 30 days ago or more
 //   still exists, or a location still holds customers whose last visit is more than 12 months and 2 days old (the
-//   daily purge plus a day's slack), or a location still holds Google review content 29.5 days after it was last
-//   fetched (Google's limit is 30 days; the review purge deletes at 29, so this leaves half a day to act). Read from
-//   the data, not from the purge's log, so it fires however the purge
-//   failed, including a job that stopped running. Alerted again every 7 days while it stays overdue.
+//   daily purge plus a day's slack), or a location still holds Google review content 29.5 days or more after it was
+//   last fetched that the purge should already have deleted (Google's limit is 30 days). The purge runs once a day
+//   and deletes content 29 days after its last fetch, so content that stops being refreshed is normally deleted 29 to
+//   30 days after that fetch: age alone would alert about healthy content half the time (audit F-121-1). Content is
+//   overdue once a purge run that finished at least 15 minutes after its 29-day mark left it in place, or when the
+//   purge job has not run within its 26-hour limit (or never ran). Read from the data, not from the purge's log, so
+//   it fires however the purge failed, including a job that stopped running. Alerted again every 7 days while it
+//   stays overdue.
 // Offboarded businesses are left out, except for purge_overdue: nothing sends or polls for them.
 //
 // What the email carries: business and location names and IDs, counts, channels and error codes. Never phone
@@ -43,6 +47,7 @@ import {
   auditLog,
   businesses,
   customers,
+  jobRuns,
   locations,
   oauthTokens,
   optOutConfirmations,
@@ -54,7 +59,8 @@ import type { EmailMessage, EmailProvider } from "../email/provider";
 import { escapeHtml as e } from "../inbox/auth";
 import { OFFBOARDED_RETENTION_DAYS } from "../retention/businesses";
 import { customerRetentionCutoff } from "../retention/customers";
-import { RETENTION_DAYS as REVIEW_RETENTION_DAYS } from "../reviews/purge";
+import { JOB_MAX_AGE_MS } from "../jobs/status";
+import { DEFAULT_MARGIN_MS as REVIEW_PURGE_MARGIN_MS, RETENTION_DAYS as REVIEW_RETENTION_DAYS } from "../reviews/purge";
 import { FAILURE_ACTIONS } from "./sendFailures";
 
 export const REVIEW_CHECK_STALE_MS = 3 * 60 * 60 * 1000; // "the review check has not run in 3 hours"
@@ -63,6 +69,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const CUSTOMER_PURGE_SLACK_MS = 2 * DAY_MS;
 export const PURGE_REALERT_MS = 7 * DAY_MS;
 export const REVIEW_OVERDUE_MS = (REVIEW_RETENTION_DAYS - 0.5) * DAY_MS;
+// The purge deletes content this long after its last fetch (29 days).
+const REVIEW_PURGE_AFTER_MS = REVIEW_RETENTION_DAYS * DAY_MS - REVIEW_PURGE_MARGIN_MS;
+// job_runs records when a run finished; the run's cutoff was taken when it started. Runs end within Vercel's
+// 300-second function limit, so a run that finished 15 minutes after content reached 29 days had it in its cutoff.
+const PURGE_RUN_SLACK_MS = 15 * 60 * 1000;
 const ACTOR = "system:operator_alert";
 export const ALERT_ACTIONS = {
   send_failed: "operator_alert_send_failed",
@@ -477,6 +488,13 @@ async function overduePurges(q: Q, now: Date): Promise<PurgeOverdue[]> {
     .groupBy(locations.id, locations.name, businesses.name)
     .orderBy(asc(locations.id));
   // Offboarded businesses included: their review content is under Google's limit until the business is deleted.
+  const [purge] = await q.select({ at: jobRuns.lastRunAt }).from(jobRuns).where(eq(jobRuns.name, "purge"));
+  const stopped = !purge || now.getTime() - purge.at.getTime() > JOB_MAX_AGE_MS.purge;
+  // Stopped: anything at 29.5 days. Running: only what the last run should have deleted.
+  const missedBy = Math.min(
+    now.getTime() - REVIEW_OVERDUE_MS,
+    stopped ? Infinity : purge.at.getTime() - PURGE_RUN_SLACK_MS - REVIEW_PURGE_AFTER_MS,
+  );
   const unpurged = await q
     .select({
       itemId: locations.id,
@@ -487,12 +505,7 @@ async function overduePurges(q: Q, now: Date): Promise<PurgeOverdue[]> {
     .from(reviews)
     .innerJoin(locations, eq(locations.id, reviews.locationId))
     .innerJoin(businesses, eq(businesses.id, locations.businessId))
-    .where(
-      and(
-        lte(reviews.fetchedAt, new Date(now.getTime() - REVIEW_OVERDUE_MS)),
-        alertedRecently("location", locations.id, "reviews"),
-      ),
-    )
+    .where(and(lte(reviews.fetchedAt, new Date(missedBy)), alertedRecently("location", locations.id, "reviews")))
     .groupBy(locations.id, locations.name, businesses.name)
     .orderBy(asc(locations.id));
   return [
@@ -636,7 +649,7 @@ export function alertLines(a: Alerts, now: Date) {
           ? `${o.businessName ?? "Unknown business"} (business ${o.itemId}): offboarded ${o.since?.toISOString() ?? "at an unknown time"}, past the ${OFFBOARDED_RETENTION_DAYS}-day deletion deadline and not yet deleted. Check the purge job log (retention: business failed).`
           : o.kind === "customers"
             ? `${where(o)}: ${plural(o.count, "customer")} past the 12-month deletion window still stored. Check the purge job log (retention: location failed).`
-            : `${where(o)}: ${plural(o.count, "Google review")} (with their reply drafts) still stored 29.5 days after they were last fetched. Google's limit is 30 days: check the purge job (purgeExpiredReviews) now.`,
+            : `${where(o)}: ${plural(o.count, "Google review")} (with their reply drafts) still stored 29.5 days or more after they were last fetched, which the purge should already have deleted. Google's limit is 30 days: check the purge job (purgeExpiredReviews) now.`,
       ),
     });
   return sections;
