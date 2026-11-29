@@ -1,156 +1,93 @@
 {
-  "audit_id": "audit-2026-11-28-02",
-  "started_at": "2026-11-28T23:45Z",
+  "audit_id": "audit-2026-11-29-01",
+  "started_at": "2026-11-29T01:40Z",
   "completed_at": "2026-11-29",
-  "status": "complete_with_documented_issues",
+  "status": "complete_no_findings",
   "target_branch": "main",
   "repository_note": "GitHub reports the repository as adirathodd/kindword; adirathodd/review-automation redirects.",
   "previous_audit": {
-    "audit_id": "audit-2026-11-28-01",
+    "audit_id": "audit-2026-11-28-02",
     "status": "complete_with_documented_issues",
-    "end_sha": "5c6b909f3ba5191a7c90153376332f75eb5314de",
-    "record": "this file before this audit (merged with #100)"
+    "end_sha": "c1a2a6298a5dc8bba8121b4bc5a0e431741ef58b",
+    "record": "this file before this audit (merged with #104)"
   },
   "baseline": {
-    "sha": "5c6b909f3ba5191a7c90153376332f75eb5314de",
+    "sha": "c1a2a6298a5dc8bba8121b4bc5a0e431741ef58b",
     "inferred": false,
-    "reasoning": "next_audit_starts_after of audit-2026-11-28-01"
+    "reasoning": "next_audit_starts_after of audit-2026-11-28-02"
   },
-  "end_sha": "c1a2a6298a5dc8bba8121b4bc5a0e431741ef58b",
-  "end_sha_note": "origin/main was c1a2a62 when this audit started (fetched 2026-11-28T23:45Z); rechecked before the fix PR was opened.",
+  "end_sha": "51e3ffbcee901563b69b613a9deaeacc3b06b3d4",
+  "end_sha_note": "origin/main was 51e3ffb when this audit started (fetched 2026-11-29T01:40Z).",
   "spec": {
     "file": "docs/SPEC.md",
     "note": "The Claude Doc was not read or written (no Claude Docs connector here). This audit does not edit the SPEC.",
     "changes_in_period": [
-      "#99 (with #101 stacked): SPEC sync at 5c6b909, S-5 decided (imports allowed during onboarding, nothing sent until live), A-78-1 recorded and an open Sign-out scope decision",
-      "#102: FR-6 and FR-8 status rows (pool timeout, leaked client)"
+      "#103: SPEC sync at c1a2a62 (header, Implementation status intro, FR-13 row, Sign-out scope item wording)"
     ]
   },
   "in_scope": [
     {
-      "pr": 100,
-      "title": "Audit fix for #78: inbox Sign out also ends the account session it was opened from (A-78-1) + audit record",
-      "url": "https://github.com/adirathodd/kindword/pull/100",
+      "pr": 104,
+      "title": "Audit fix for #102: monthly-report pool-timeout test no longer depends on row order (A-102-1) + audit record",
+      "url": "https://github.com/adirathodd/kindword/pull/104",
       "author": "adirathodd",
-      "merge_commit": "8f14b43a55f0e23256edb5bdd791a068a93baa11",
+      "merge_commit": "b07aad4d2c6aa8126a194c028634b311b37bfe9f",
       "merge_type": "squash",
-      "merged_at": "2026-11-28T21:58Z",
-      "depends_on": "#78",
-      "changed_files": [
-        "docs/audits/last-audit.json",
-        "src/app/account/routes.test.ts",
-        "src/app/inbox/sign-out/route.ts",
-        "src/inbox/auth.ts"
-      ],
-      "previously_audited": "fix PR of audit-2026-11-28-01; merged code re-read here",
+      "merged_at": "2026-11-29T00:08:38Z",
+      "depends_on": "#102",
+      "changed_files": ["docs/audits/last-audit.json", "src/reports/monthly.test.ts"],
+      "previously_audited": "fix PR of audit-2026-11-28-02; merged code re-read and re-verified here",
       "audit_status": "audited (no findings)",
       "findings": []
     },
     {
-      "pr": 99,
-      "title": "SPEC sync at main 5c6b909 (sync-2026-11-28-06) + S-5 decision (includes #101)",
-      "url": "https://github.com/adirathodd/kindword/pull/99",
+      "pr": 103,
+      "title": "SPEC sync at main c1a2a62 (sync-2026-11-28-08)",
+      "url": "https://github.com/adirathodd/kindword/pull/103",
       "author": "adirathodd",
-      "merge_commit": "78f38b1c6195b20761cf672fcc5e7fc27ee2887b",
+      "merge_commit": "51e3ffbcee901563b69b613a9deaeacc3b06b3d4",
       "merge_type": "squash",
-      "merged_at": "2026-11-28T22:07Z",
-      "depends_on": "none",
+      "merged_at": "2026-11-29T00:08:43Z",
+      "depends_on": "none (based on c1a2a62; merged 5 s after #104, no shared files)",
       "changed_files": ["docs/SPEC.md", "docs/sync/last-sync.json", "docs/sync/proposed-spec-changes.md"],
       "previously_audited": false,
-      "audit_status": "audited (docs only; no findings). S-5 option B matches main: sends gate on status live (requests.ts), imports allowed for onboarding/paused.",
+      "audit_status": "audited (docs only; no findings)",
       "findings": []
-    },
-    {
-      "pr": 102,
-      "title": "Free leaked pool clients and stop job loops on a pool timeout (SPEC Reliability, D-11)",
-      "url": "https://github.com/adirathodd/kindword/pull/102",
-      "author": "adirathodd",
-      "merge_commit": "c1a2a6298a5dc8bba8121b4bc5a0e431741ef58b",
-      "merge_type": "squash",
-      "merged_at": "2026-11-28T22:08Z",
-      "depends_on": "#96 (pool timeout), #94 (outcome write retries)",
-      "changed_files": [
-        "docs/SPEC.md",
-        "docs/sync/proposed-spec-changes.md",
-        "src/db/client.ts",
-        "src/db/client.test.ts",
-        "src/intake/importCsv.ts",
-        "src/intake/importCsv.test.ts",
-        "src/jobs/jobs.ts",
-        "src/jobs/sheetIntake.test.ts",
-        "src/notifications/ownerEmails.ts",
-        "src/notifications/ownerEmails.test.ts",
-        "src/optout/confirmations.ts",
-        "src/optout/optout.test.ts",
-        "src/reports/monthly.ts",
-        "src/reports/monthly.test.ts",
-        "src/requests/requests.ts",
-        "src/requests/requests.test.ts",
-        "src/retention/incomplete.ts",
-        "src/reviews/draft.ts",
-        "src/reviews/draft.test.ts"
-      ],
-      "previously_audited": false,
-      "audit_status": "audited (A-102-1 verified, test only, fixed in #104)",
-      "findings": ["A-102-1"]
     }
   ],
-  "not_in_scope": ["open, unmerged PRs #49 and #51: next cycle if merged"],
+  "not_in_scope": ["open, unmerged PRs #49 and #51 (per earlier records): next cycle if merged"],
   "direct_commits_outside_prs": [],
   "worktrees": {
-    "note": "Three squash commits on main: 8f14b43 (#100), 78f38b1 (#99), c1a2a62 (#102). #102 was checked out in its own worktree at c1a2a62 (base 78f38b1) and reproduced there and on main (identical: c1a2a62 is main). #100 and #99 were reviewed as diffs against their parents; no later PR touches the sign-out routes."
+    "note": "Two squash commits on main: b07aad4 (#104, parent c1a2a62) and 51e3ffb (#103, parent b07aad4). Neither touches production code; both were reviewed as diffs against their parents and validated at 51e3ffb (which contains both). No separate worktree was needed: #103 is docs only and 51e3ffb's src/ tree equals b07aad4's."
   },
   "completed_stages": [
     "scope_inventory",
     "audit",
     "verification",
-    "remediation",
+    "remediation (none needed)",
     "validation",
-    "fix_prs",
+    "fix_prs (none needed)",
     "mergeability",
     "report"
   ],
   "spec_requirements_reviewed": [
-    "Reliability / D-11 (#102): createDb's transaction() releases its client on every path; a failed BEGIN, COMMIT or ROLLBACK closes the client (release(err)), a callback error returns it healthy. Checked against drizzle-orm 0.45 NodePgSession.transaction (PoolClient path does not re-connect; savepoints unchanged) and pg-pool's two timeout messages (index.js lines 224, 276). migrate() still uses drizzle's own session transaction (migrations only).",
-    "FR-6 / idempotency (#102): a pool timeout is rethrown only after the row's claim committed (status sent) or before any claim; the retried run never re-sends a claimed row; rows are claimed one at a time, so no claimed-but-unsent batch is left behind",
-    "FR-8 (#102): a pool timeout after a confirmation text leaves the row 'sending', so the next run looks it up with Twilio first (no second text)",
-    "FR-2a / sheet intake (#102): a pool timeout mid-sheet leaves last_row_id unchanged; the re-read is idempotent (row-ID dedup and visits onConflictDoNothing on external_visit_id)",
-    "Hard constraint, logs (#102): rowError logs row ID and 'pool_timeout' only; importCsv rethrows the pg-pool error unchanged, which holds no row values",
-    "FR-13 / FR-24 sign-out (#100): /inbox/sign-out 307s to /account/sign-out only for account-opened sessions; same-origin check holds on the re-posted request",
-    "S-5 decision text (#99) against main's FR-20 send gate"
+    "Reliability / D-11 (#104): the rewritten monthly-report test still proves a pool timeout stops the run: it records Google reads at the (mocked) failing transaction and asserts none after it, one transaction try, at most one of its own two locations read, no email, no owner_email_failed rows, and both reports sent on the retry. Holds in any location-ID order.",
+    "#104 mutation check: with the isPoolUnavailable rethrow in src/reports/monthly.ts:405 disabled, the test fails; restored, it passes",
+    "#103 accuracy: header and status intro name c1a2a62; FR-13 row claim 'checked on main c1a2a62 with a test' matches src/app/account/routes.test.ts (A-78-1 test at line 449); Sign-out scope item still open (correct, no owner decision recorded); proposed-spec-changes.md lists all three edits for the Doc",
+    "#103 vs #104: the sync names c1a2a62, not b07aad4; #104 changes a test only, so no Implementation status row is out of date"
   ],
-  "findings": [
-    {
-      "id": "A-102-1",
-      "pr": 102,
-      "classification": "introduced by #102 (test only; no production code affected)",
-      "severity": "low",
-      "status": "fixed in #104",
-      "spec": "Reliability / D-11 regression coverage added by #102 (the test that proves a monthly-report run stops at the first pool timeout). Also blocks the CLAUDE.md rule that a PR merges only when the 'check' CI job is green.",
-      "summary": "src/reports/monthly.test.ts 'fails the run at the first location instead of trying every location' asserted exactly one Google read. sendMonthlyReports walks every recipient in the database ordered by location ID (random UUIDs), so any other live location without a Google connection that sorts first (left by another test file, or an earlier run against the same database) hits the transaction before either test tenant is read: zero reads, and the test fails. CI passed on main only because its database is fresh and the order happened to favour the test.",
-      "reproduction": "Full suite on a freshly migrated local database at c1a2a62: 1 failed / 813 passed (expected [] to have a length of 1 but got +0). Deterministic: one inserted live location with ID 00000000-0000-4000-8000-0000000000a1 and no activity -> the test fails every time.",
-      "fix": "The test now records how many Google reads happened when the (mocked) pool timeout was thrown and asserts none happen after it, the transaction is tried once, and at most one of its own two locations is read. Mutation check: with the isPoolUnavailable rethrow removed from monthly.ts the new test fails; with it, it passes with the blocking row present."
-    }
-  ],
+  "findings": [],
   "observations": [
     {
-      "id": "O-102-1",
-      "pr": 102,
-      "classification": "documented scope of #102",
+      "id": "O-104-1",
+      "pr": 104,
+      "classification": "record hygiene",
       "severity": "nit",
-      "status": "open (no change)",
-      "summary": "Loops not given the pool-timeout rethrow keep their old per-item behaviour (for example review polling per location and operator alerts). Not a SPEC violation: each item still fails after 10 s and the next scheduled run retries; a later change could add isPoolUnavailable there too."
-    },
-    {
-      "id": "O-102-2",
-      "pr": 102,
-      "classification": "test hygiene, pre-existing pattern",
-      "severity": "nit",
-      "status": "open (no change)",
-      "summary": "Other #102 pool-timeout tests (ownerEmails digest and low-rating) also run over every recipient in the database; their assertions (one transaction try, nothing sent) hold in any order, so they are not flaky. Two full-suite runs on a dirty database and one on a fresh one passed after the fix."
+      "status": "fixed in this record",
+      "summary": "audit-2026-11-28-02 listed 'S-1..S-5' under still_open_from_earlier_audits although S-5 was decided in #99 (its own closed_in_period says so). This record lists S-1..S-4."
     }
   ],
-  "closed_in_period": ["A-78-1 (by #100)", "S-5 (decided in #99)"],
+  "closed_in_period": ["A-102-1 (by #104)"],
   "still_open_from_earlier_audits": [
     "O-92-1",
     "O-94-1",
@@ -167,7 +104,7 @@
     "O-72-2",
     "A-45-1/D-13",
     "A-5..A-8",
-    "S-1..S-5",
+    "S-1..S-4",
     "S-8",
     "S-9",
     "O-37-1",
@@ -176,41 +113,31 @@
     "O-41-3",
     "O-53-1",
     "O-53-2",
-    "F-7-5 part 2 data check"
+    "F-7-5 part 2 data check",
+    "O-102-1",
+    "O-102-2"
   ],
   "spec_drift": [
-    "SPEC Implementation status header names 5c6b909; #102's rows are already in. For the SPEC sync routine: mention A-102-1 if wanted (test only)."
+    "None found. The SPEC sync routine may mention A-102-1 (test only) and move the header past c1a2a62; optional."
   ],
-  "fix_prs": [
-    {
-      "pr": 104,
-      "url": "https://github.com/adirathodd/kindword/pull/104",
-      "branch": "claude/cool-meitner-t01tgd",
-      "base": "main (c1a2a62)",
-      "remediates": [102],
-      "findings": ["A-102-1"]
-    }
-  ],
+  "fix_prs": [],
   "validation": {
-    "environment": "local Postgres 16 (CI uses 17); Node 24 via npx node@24",
+    "environment": "local Postgres 16 (CI uses 17); Node 24 via npx node@24; DATABASE_URL and UNSUBSCRIBE_SECRET as in CI",
     "main_at_end_sha": {
-      "vitest": "813/814 on a fresh database (A-102-1 failed); A-102-1 failed deterministically with one blocking row"
-    },
-    "fix_branch": {
       "prettier": "clean",
       "eslint": "clean",
       "vitest_fresh_db": "814/814 passed",
-      "vitest_dirty_db": "814/814 passed, twice",
-      "monthly_test_file": "14/14 passed three times with the blocking row present",
-      "mutation": "rethrow removed -> new test fails",
+      "vitest_dirty_db": "814/814 passed",
+      "monthly_test_file_dirty_db": "14/14 passed three times",
+      "mutation": "rethrow disabled -> D-11 monthly test fails (1 failed)",
       "next_build": "passed (type-checks)",
       "drizzle_kit_generate": "no schema changes"
     }
   },
-  "merge_order": ["the fix PR (independent; based on main c1a2a62; test-only; no other open fix PR)"],
+  "merge_order": ["this record-only PR (independent; based on main 51e3ffb)"],
   "unresolved": [
     "Claude Doc edits still pending (no Claude Docs connector here); listed in docs/sync/proposed-spec-changes.md",
-    "O-102-1, O-102-2 and the items in still_open_from_earlier_audits"
+    "Items in still_open_from_earlier_audits"
   ],
-  "next_audit_starts_after": "c1a2a6298a5dc8bba8121b4bc5a0e431741ef58b"
+  "next_audit_starts_after": "51e3ffbcee901563b69b613a9deaeacc3b06b3d4"
 }
