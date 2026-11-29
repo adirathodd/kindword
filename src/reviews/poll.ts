@@ -4,6 +4,8 @@
 // - A review we already hold is refreshed: rating, text, reviewer name and has_reply are overwritten with Google's
 //   current values and fetched_at moves to now, which keeps it out of the 30-day purge (src/reviews/purge.ts).
 // - A new review without a reply is inserted, ready for drafting (src/reviews/draft.ts).
+// - A known review that now has a reply on Google closes every open draft for it (answered_on_google, D-6): the owner
+//   acted on Google, so the draft leaves the inbox and digest and can never be posted over the owner's reply.
 // - A new review the business already answered on Google is not stored: nothing would use it, and we collect the
 //   minimum (SPEC Security). If Google later shows the reply removed, the next run stores it like any new review.
 // Every run reads every review, so a missed run is caught up by the next one (FR-11 "catching up on missed runs").
@@ -14,7 +16,7 @@
 // names or tokens. Rating averages and review counts are never computed or stored.
 import { and, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
-import { auditLog, businesses, locations, oauthTokens, reviews } from "../db/schema";
+import { auditLog, businesses, locations, oauthTokens, replyDrafts, reviews } from "../db/schema";
 import { GoogleReviewsError, type GoogleReview, type ReviewSource } from "../google/businessProfile";
 import { decryptRefreshToken } from "../google/tokenCrypto";
 
@@ -29,6 +31,9 @@ export type PollResult = {
   newReviews: number;
   failed: { locationId: string; code: string }[];
 };
+
+// Every status a draft can still be acted on or posted from.
+const OPEN_DRAFT = ["draft", "awaiting_owner", "held", "approved", "failed"] as const;
 
 const clip = (s: string | null, max: number) => (s === null ? null : s.slice(0, max));
 
@@ -139,6 +144,38 @@ async function store(locationId: string, found: GoogleReview[], now: Date, db: D
           .update(reviews)
           .set(row(r))
           .where(and(eq(reviews.locationId, locationId), eq(reviews.googleReviewId, r.reviewId)));
+
+      const answered = batch.filter((r) => known.has(r.reviewId) && r.hasReply).map((r) => r.reviewId);
+      if (answered.length) {
+        const closed = await tx
+          .update(replyDrafts)
+          .set({ status: "answered_on_google" })
+          .where(
+            and(
+              inArray(replyDrafts.status, OPEN_DRAFT),
+              inArray(
+                replyDrafts.reviewId,
+                tx
+                  .select({ id: reviews.id })
+                  .from(reviews)
+                  .where(and(eq(reviews.locationId, locationId), inArray(reviews.googleReviewId, answered))),
+              ),
+            ),
+          )
+          .returning({ id: replyDrafts.id });
+        if (closed.length)
+          await tx.insert(auditLog).values(
+            closed.map((d) => ({
+              locationId,
+              entity: "reply_draft",
+              entityId: d.id,
+              action: "closed",
+              actor: ACTOR,
+              detail: "reason=answered_on_google",
+              at: now,
+            })),
+          );
+      }
 
       const fresh = batch.filter((r) => !known.has(r.reviewId) && !r.hasReply);
       if (!fresh.length) return 0;
