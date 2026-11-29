@@ -452,13 +452,20 @@ describe("sendMonthlyReports when the database pool times out (D-11)", () => {
   it("fails the run at the first location instead of trying every location", async () => {
     const a = await tenant({ connected: true });
     const b = await tenant({ connected: true });
-    const spy = vi
-      .spyOn(db, "transaction")
-      .mockRejectedValue(new Error("timeout exceeded when trying to connect") as never);
+    // The run walks every recipient in the database in location-ID order (random UUIDs), so other rows can come
+    // before these two (audit A-102-1). What must hold either way: nothing is read from Google or tried after the
+    // first pool timeout.
+    let readsAtTimeout = -1;
+    const spy = vi.spyOn(db, "transaction").mockImplementation((async () => {
+      readsAtTimeout = source.calls.length;
+      throw new Error("timeout exceeded when trying to connect");
+    }) as typeof db.transaction);
     onTestFinished(() => spy.mockRestore());
     await expect(run()).rejects.toThrow("timeout exceeded when trying to connect");
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(source.calls).toHaveLength(1); // one Google read, not one per location
+    expect(source.calls).toHaveLength(readsAtTimeout); // no Google read after the timeout
+    const ours = new Set([a.googleLocationId, b.googleLocationId]);
+    expect(source.calls.filter((c) => ours.has(c.googleLocationId)).length).toBeLessThanOrEqual(1); // not one per location
     expect(email.sent).toEqual([]);
     const failures = (loc: string) =>
       db
