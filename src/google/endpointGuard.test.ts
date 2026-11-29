@@ -17,7 +17,9 @@ const relTo = (root: string, full: string) => relative(root, full).split(sep).jo
 function sourceFiles(root: string, dir = root, out: string[] = []) {
   for (const name of readdirSync(dir)) {
     const full = join(dir, name);
-    if (statSync(full).isDirectory()) {
+    const st = statSync(full, { throwIfNoEntry: false });
+    if (!st) continue; // a dangling symlink (a local tool's lock file) points at nothing to scan
+    if (st.isDirectory()) {
       if (!skipDir(relTo(root, full))) sourceFiles(root, full, out);
     } else if (SOURCE.test(name) && !TEST_FILE.test(name) && name !== "package-lock.json") out.push(full);
   }
@@ -133,7 +135,39 @@ const url = \`\${SHEETS_API}/\${sheetId}/values/\${encodeURIComponent(RANGE)}\` 
     expect(vs[0].line).toBe(6);
   });
 
-  it("rejects an unlisted suffix on an allowed path (paths only: the HTTP method is checked by the client's own test)", () => {
+  it("pins HTTP methods per module: DELETE, PATCH and computed methods fail (O-86-1)", () => {
+    const call = (m: string) => `await this.call(url, auth, { method: ${m} });`;
+    const ok = [
+      call('"PUT"'),
+      call('"POST"'),
+      call('"GET"'),
+      'const r = await fetch(url, { method: init.method ?? "GET" });',
+    ];
+    expect(checkSourceFile({ path: BP, text: bpModule(ok.join("\n")) })).toEqual([]);
+    expect(rules(checkSourceFile({ path: BP, text: bpModule(call('"DELETE"')) }))).toEqual([
+      "google_method_not_allowed DELETE",
+    ]);
+    expect(rules(checkSourceFile({ path: BP, text: bpModule(call("'patch'")) }))).toEqual([
+      "google_method_not_allowed patch",
+    ]);
+    expect(rules(checkSourceFile({ path: BP, text: bpModule(call("verb")) }))).toEqual([
+      "google_method_not_allowed dynamic",
+    ]);
+    // The Sheets reader only reads: a PUT there would write to the owner's sheet.
+    const sheets = checkSourceFile({ path: SHEETS, text: call('"PUT"') }).filter((v) => v.rule.includes("method"));
+    expect(rules(sheets)).toEqual(["google_method_not_allowed PUT"]);
+    // A method named in a whole-line comment is not a call.
+    expect(checkSourceFile({ path: BP, text: bpModule('// e.g. { method: "DELETE" } is never sent') })).toEqual([]);
+  });
+
+  it("the real client modules send only their pinned methods", () => {
+    for (const path of [BP, SHEETS]) {
+      const vs = checkSourceFile({ path, text: readFileSync(repoPath(path), "utf8") });
+      expect(vs.filter((v) => v.rule === "google_method_not_allowed")).toEqual([]);
+    }
+  });
+
+  it("rejects an unlisted suffix on an allowed path", () => {
     const vs = checkSourceFile({
       path: BP,
       text: bpModule("const d = `${REVIEWS_API}/${l}/reviews/${r}/reply:delete`;"),
