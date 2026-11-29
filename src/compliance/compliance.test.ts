@@ -116,6 +116,8 @@ describe("privacy pages state the SPEC retention periods", () => {
     expect(body).toContain("deleted 12 months after your last visit");
     expect(body).toContain("everything we hold for it is deleted within 30 days");
     expect(body).toContain("A record of an opt-out is kept, even after a deletion");
+    expect(body).toContain("kept for 4 years after our last text"); // D-13
+    expect(body).toContain("deleted within 30 days, except those consent records");
     expect(body).toContain(`href="/sms/${live}"`); // the opt-in sign-up it keeps
     for (const r of stale) expect(body).not.toMatch(r);
   });
@@ -126,12 +128,14 @@ describe("privacy pages state the SPEC retention periods", () => {
     expect(body).toContain("deleted 12 months after the customer's last visit");
     expect(body).toContain("including its customers and owner accounts, is deleted within 30 days");
     expect(body).toContain("Opt-out records are kept, even after a deletion");
+    expect(body).toContain("kept for 4 years after the last text"); // D-13
+    expect(body).toContain("Waitlist requests: deleted 12 months after your latest request"); // D-8
     for (const r of stale) expect(body).not.toMatch(r);
   });
 
   it("both pages carry the new versions", async () => {
-    expect(SMS_TERMS_VERSION).toBe("2026-11-26-draft");
-    expect(TERMS_VERSION).toBe("2026-11-26-draft");
+    expect(SMS_TERMS_VERSION).toBe("2026-11-29-draft");
+    expect(TERMS_VERSION).toBe("2026-11-29-draft");
     expect(await (await get(privacyGet, live)).text()).toContain(`Version ${SMS_TERMS_VERSION}`);
     expect(await kwPrivacy().text()).toContain(`Version ${TERMS_VERSION}`);
   });

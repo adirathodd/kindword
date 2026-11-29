@@ -10,6 +10,7 @@ import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
 import {
   auditLog,
   businesses,
+  consentEvidence,
   customers,
   pendingReceipts,
   locations,
@@ -403,6 +404,7 @@ export async function sendDueRequests(
         await tx.update(reviewRequests).set({ scheduledFor: next }).where(eq(reviewRequests.id, rr.id));
         return "deferred";
       }
+      if (rr.channel === "sms") await recordConsentEvidence(tx, b.name, visit.source, c, now);
       await tx
         .update(reviewRequests)
         .set({ status: "sent", sentAt: now, sendAttempts: rr.sendAttempts + 1 })
@@ -437,6 +439,39 @@ export async function sendDueRequests(
     else result[outcome]++;
   }
   return result;
+}
+
+// D-13: the consent behind a text is copied out of the customer row at claim time (the text may go out from here on),
+// so it can be shown for 4 years after the last text even once the customer or the business is deleted.
+async function recordConsentEvidence(
+  tx: Tx,
+  businessName: string,
+  source: (typeof visits.$inferSelect)["source"],
+  c: typeof customers.$inferSelect,
+  now: Date,
+) {
+  // The customers_consent check guarantees these are set whenever a phone is stored.
+  if (!c.normalizedPhone || !c.consentMethod || !c.consentWordingVersion || !c.consentAt || !c.consentEvidenceRef)
+    throw new Error("texted customer without a consent record");
+  await tx
+    .insert(consentEvidence)
+    .values({
+      businessId: c.businessId,
+      locationId: c.locationId,
+      businessName,
+      normalizedPhone: c.normalizedPhone,
+      consentMethod: c.consentMethod,
+      consentWordingVersion: c.consentWordingVersion,
+      consentAt: c.consentAt,
+      evidenceRef: c.consentEvidenceRef,
+      source,
+      firstTextAt: now,
+      lastTextAt: now,
+    })
+    .onConflictDoUpdate({
+      target: [consentEvidence.locationId, consentEvidence.normalizedPhone, consentEvidence.consentAt],
+      set: { lastTextAt: sql`greatest(${consentEvidence.lastTextAt}, excluded.last_text_at)` },
+    });
 }
 
 // O-46-1: what a send did (sent, failed, retry scheduled) is written after the provider call, in its own
