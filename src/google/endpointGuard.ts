@@ -126,8 +126,11 @@ function checkConstantUses(file: SourceFile, rule: ModuleRule, out: Violation[])
 function checkMethods(file: SourceFile, rule: ModuleRule, out: Violation[]) {
   if (!rule.methods) return;
   const code = withoutLineComments(file.text);
-  for (const m of code.matchAll(/\bmethod\s*:\s*([^,}\n]+)/g)) {
-    const value = m[1].trim();
+  // A `method` key, quoted or not, with its value; or a bare `method` before `,`, `}` or a line end, which is the
+  // shorthand `{ method }` (audit F-119-1: both slipped past `method:`). `init.method` is a read, not a key. A bare
+  // `method` elsewhere in these two modules (a parameter, a destructured name) is reported as dynamic too.
+  for (const m of code.matchAll(/(?<![.\w$])(["'`]?)method\1\s*(?::\s*([^,}\n]+)|(?=[,}\n]))/g)) {
+    const value = (m[2] ?? "").trim();
     if (value === 'init.method ?? "GET"') continue;
     const literal = /^["'`]([A-Za-z]+)["'`]$/.exec(value)?.[1];
     if (literal && rule.methods.includes(literal)) continue;
