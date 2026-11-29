@@ -2,9 +2,10 @@
 // session's location, which comes from the session and never from the request. Nothing here posts to Google: an
 // approved draft waits for the poster (FR-15), and nothing is ever approved without an owner action.
 // Audit rows carry IDs, edited yes/no and minutes to approve, never review or reply text.
-import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import { accountBusinesses, auditLog, businesses, locations, ownerSessions, replyDrafts, reviews } from "../db/schema";
+import { isMissingTable } from "../accounts/accounts";
 import type { OwnerSession } from "./auth";
 
 const HOUR = 60 * 60 * 1000;
@@ -31,26 +32,39 @@ export type InboxItem = {
 export type Inbox = { pending: InboxItem[]; approved: InboxItem[]; posted: InboxItem[] };
 
 // Which business and location the inbox is for, by the name the owner sees (FR-25): the login's nickname when the
-// inbox was opened from an account and the owner set one, else the official business name (D-16). fromAccount: the
-// session was opened from /account, so the page can link back to the business picker.
+// session is tied to a login (opened from /account, or an emailed link for the login's own business) and the owner
+// set one, else the official business name (D-16). fromAccount: tied to a login, so the page links back to the
+// business picker.
 export type InboxContext = { label: string; locationName: string; fromAccount: boolean };
 
 export async function inboxContext(session: OwnerSession, db: Db = defaultDb): Promise<InboxContext | null> {
-  const [row] = await db
-    .select({
-      name: businesses.name,
-      nickname: accountBusinesses.nickname,
-      locationName: locations.name,
-      accountId: ownerSessions.accountId,
-    })
-    .from(ownerSessions)
-    .innerJoin(locations, eq(locations.id, ownerSessions.locationId))
-    .innerJoin(businesses, eq(businesses.id, locations.businessId))
-    .leftJoin(
-      accountBusinesses,
-      and(eq(accountBusinesses.accountId, ownerSessions.accountId), eq(accountBusinesses.businessId, businesses.id)),
-    )
-    .where(and(eq(ownerSessions.id, session.sessionId), eq(ownerSessions.locationId, session.locationId)));
+  const q = (withNickname: boolean) => {
+    const base = db
+      .select({
+        name: businesses.name,
+        nickname: withNickname ? accountBusinesses.nickname : sql<string | null>`null`,
+        locationName: locations.name,
+        accountId: ownerSessions.accountId,
+      })
+      .from(ownerSessions)
+      .innerJoin(locations, eq(locations.id, ownerSessions.locationId))
+      .innerJoin(businesses, eq(businesses.id, locations.businessId));
+    const joined = withNickname
+      ? base.leftJoin(
+          accountBusinesses,
+          and(
+            eq(accountBusinesses.accountId, ownerSessions.accountId),
+            eq(accountBusinesses.businessId, businesses.id),
+          ),
+        )
+      : base;
+    return joined.where(and(eq(ownerSessions.id, session.sessionId), eq(ownerSessions.locationId, session.locationId)));
+  };
+  // Before migration 0021 creates account_businesses: the official name, as before FR-25.
+  const [row] = await q(true).catch((e) => {
+    if (isMissingTable(e)) return q(false);
+    throw e;
+  });
   if (!row) return null;
   return { label: row.nickname ?? row.name, locationName: row.locationName, fromAccount: !!row.accountId };
 }

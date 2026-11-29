@@ -242,7 +242,13 @@ async function finishSignUp(
         tx.rollback(); // lost a race with a parallel sign-up for the same email
         return null;
       }
-      await tx.insert(accountBusinesses).values({ accountId: a.id, businessId: b.id }); // FR-25: its own business
+      // FR-25: its own business. In a savepoint, so sign-up still works before migration 0021 creates the table (the
+      // own business counts as linked without the row).
+      await tx
+        .transaction((sp) => sp.insert(accountBusinesses).values({ accountId: a.id, businessId: b.id }))
+        .catch((e) => {
+          if (!isMissingTable(e)) throw e;
+        });
       await audit(a.id, "signed_up", `owner_account:${a.id}`, tx);
       return { accountId: a.id, businessId: b.id };
     })
@@ -433,6 +439,26 @@ const linkedWhere = (accountId: string, db: Db) =>
     ),
   );
 
+// Postgres "undefined_table": this code went live before migration 0021 created account_businesses (migrations run
+// after the deploy). Until it runs, a login reaches only its own business, with no nickname, as before FR-25.
+export function isMissingTable(e: unknown) {
+  for (let x: unknown = e, i = 0; x instanceof Error && i < 4; x = x.cause, i++)
+    if ((x as { code?: unknown }).code === "42P01") return true;
+  return false;
+}
+
+const ownBusinessOnly = (accountId: string, db: Db) =>
+  db
+    .select({
+      id: businesses.id,
+      name: businesses.name,
+      status: businesses.status,
+      nickname: sql<string | null>`null`,
+    })
+    .from(businesses)
+    .innerJoin(ownerAccounts, eq(ownerAccounts.businessId, businesses.id))
+    .where(eq(ownerAccounts.id, accountId));
+
 async function linkedBusinesses(accountId: string, db: Db) {
   return db
     .select({
@@ -446,7 +472,11 @@ async function linkedBusinesses(accountId: string, db: Db) {
       accountBusinesses,
       and(eq(accountBusinesses.businessId, businesses.id), eq(accountBusinesses.accountId, accountId)),
     )
-    .where(linkedWhere(accountId, db));
+    .where(linkedWhere(accountId, db))
+    .catch((e) => {
+      if (isMissingTable(e)) return ownBusinessOnly(accountId, db);
+      throw e;
+    });
 }
 
 export async function linkedBusinessIds(accountId: string, db: Db = defaultDb) {
@@ -454,15 +484,7 @@ export async function linkedBusinessIds(accountId: string, db: Db = defaultDb) {
 }
 
 export async function isLinked(accountId: string, businessId: string, db: Db = defaultDb) {
-  const [row] = await db
-    .select({ id: businesses.id })
-    .from(businesses)
-    .leftJoin(
-      accountBusinesses,
-      and(eq(accountBusinesses.businessId, businesses.id), eq(accountBusinesses.accountId, accountId)),
-    )
-    .where(and(eq(businesses.id, businessId), linkedWhere(accountId, db)));
-  return !!row;
+  return (await linkedBusinessIds(accountId, db)).has(businessId);
 }
 
 // The name the owner sees for a business: their nickname for it, else the official name (D-16). Only for the owner's

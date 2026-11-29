@@ -201,7 +201,7 @@ const STATUS: Record<string, string> = {
     "We are setting up your account: your consent records, texting registration and Google connection. We will email you when review requests can start. Nothing is sent to your customers until then.",
   live: "Your account is live.",
   paused: "Your account is paused. No review requests are being sent.",
-  offboarded: "Your account is closed.",
+  offboarded: "This business is closed. Nothing is sent for it.",
 };
 
 const signOutForm = '<form method="post" action="/account/sign-out"><button type="submit">Sign out</button></form>';

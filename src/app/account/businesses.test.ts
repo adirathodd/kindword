@@ -1,16 +1,24 @@
 // Multi-business owner accounts (SPEC FR-25, D-14 to D-18) through the real route handlers, against the Postgres in
 // DATABASE_URL. Fake data only: @fr25.example.test emails, a fake email provider and a fake breach checker.
-import { and, eq, inArray, like } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { linkBusinessToAccount, setNickname } from "../../accounts/accounts";
+import {
+  accountOverview,
+  getAccountSession,
+  linkBusinessToAccount,
+  openInbox as openAccountInbox,
+  setNickname,
+} from "../../accounts/accounts";
 import { routeDeps } from "../../accounts/http";
 import { db } from "../../db/client";
 import * as s from "../../db/schema";
 import type { EmailMessage } from "../../email/provider";
 import { sendSignInLink } from "../../inbox/auth";
+import { inboxContext } from "../../inbox/inbox";
 import { requestSignInLinks } from "../../inbox/linkRequest";
 import * as inbox from "../inbox/route";
+import * as inboxSignOut from "../inbox/sign-out/route";
 import * as useLink from "../inbox/sign-in/[token]/route";
 import * as nickname from "./businesses/[businessId]/nickname/route";
 import * as openInbox from "./inbox/[locationId]/route";
@@ -378,35 +386,97 @@ describe("sessions across businesses (D-17)", () => {
     expect((await home.GET(get(o.cookie))).status).toBe(303); // the old account session too
   });
 
-  it("an emailed sign-in link for a linked business is tied to the login, so a reset ends it too", async () => {
+  it("an emailed sign-in link for a linked business signs out only that inbox (Security, A-78-1)", async () => {
     const o = await owner("emailed");
     const second = await business("Acme Heating", o.email); // the operator named the same owner email
     await linkBusinessToAccount(o.accountId, second);
     const loc = await location(second, "Downtown");
+    const deps = { email: { send: async (m: EmailMessage) => void sent.push(m) }, baseUrl: BASE };
+    await requestSignInLinks(o.email, `10.25.1.${ip}`, deps, db);
+    const [sess] = await db.select().from(s.ownerSessions).where(eq(s.ownerSessions.locationId, loc));
+    expect(sess.accountId).toBeNull(); // not opened from the account
+
+    const mail = sent.find((m) => m.text.includes("/inbox/sign-in/") && m.subject.includes("Acme"))!;
+    const cookie = cookieOf(await useLink.POST(post({}), ctx("token", linkIn(mail, "/inbox/sign-in"))));
+    expect(await (await inbox.GET(get(cookie))).text()).toContain("Acme Heating · Downtown");
+    const out = await inboxSignOut.POST(post({}, { cookie }));
+    expect(out.headers.get("location")).not.toBe("/account/sign-out");
+    expect((await home.GET(get(o.cookie))).status).toBe(200); // the account session on this device stays
+  });
+
+  it("a disabled login gets no emailed link for any business linked to it", async () => {
+    const o = await owner("disabled");
+    await location(o.businessId, "Main");
+    const second = await business("Acme Heating", o.email);
+    await linkBusinessToAccount(o.accountId, second);
+    const loc = await location(second, "Downtown");
     const unlinked = await business("Unlinked Co", o.email);
     const unlinkedLoc = await location(unlinked, "Far");
-
-    await requestSignInLinks(
-      o.email,
-      `10.25.1.${ip}`,
-      { email: { send: async (m) => void sent.push(m) }, baseUrl: BASE },
-      db,
-    );
+    await db.update(s.ownerAccounts).set({ disabledAt: new Date() }).where(eq(s.ownerAccounts.id, o.accountId));
+    sent = [];
+    const deps = { email: { send: async (m: EmailMessage) => void sent.push(m) }, baseUrl: BASE };
+    await requestSignInLinks(o.email, `10.25.2.${ip}`, deps, db);
+    expect(sent.map((m) => m.subject)).toEqual([expect.stringContaining("Unlinked Co")]);
     const sessions = await db
       .select()
       .from(s.ownerSessions)
       .where(inArray(s.ownerSessions.locationId, [loc, unlinkedLoc]));
-    expect(sessions.find((x) => x.locationId === loc)!.accountId).toBe(o.accountId);
-    expect(sessions.find((x) => x.locationId === unlinkedLoc)!.accountId).toBeNull();
+    expect(sessions.map((x) => x.locationId)).toEqual([unlinkedLoc]);
+  });
+});
 
-    const mail = sent.find((m) => m.text.includes("/inbox/sign-in/") && m.subject.includes("Acme"))!;
-    const used = await useLink.POST(post({}), ctx("token", linkIn(mail, "/inbox/sign-in")));
-    const cookie = cookieOf(used);
-    expect(await (await inbox.GET(get(cookie))).text()).toContain("Acme Heating · Downtown");
+describe("before migration 0021 runs (code live first)", () => {
+  // Hides the table for the test (test files run one at a time, fileParallelism: false) and always puts it back.
+  async function withoutTable(fn: (tx: typeof db) => Promise<void>) {
+    await db.execute(sql`alter table account_businesses rename to account_businesses_hidden`);
+    try {
+      await fn(db);
+    } finally {
+      await db.execute(sql`alter table account_businesses_hidden rename to account_businesses`);
+    }
+  }
 
-    await resetReq.POST(post({ email: o.email }));
-    const token = linkIn(sent.at(-1)!, "/account/reset");
-    await reset.POST(post({ password: "another long password" }), ctx("token", token));
-    expect((await inbox.GET(get(cookie))).status).toBe(401);
+  it("sign-up, the login's own business and the inbox heading still work", async () => {
+    let o: Awaited<ReturnType<typeof owner>> | undefined;
+    await withoutTable(async () => {
+      o = await owner("premigration"); // sign-up skips the link row in a savepoint
+    });
+    if (!o) throw new Error("sign-up failed");
+    const own = o;
+    expect(await linkRows(own.accountId)).toEqual([]);
+    const loc = await location(own.businessId, "Main");
+    const session = (await getAccountSession(own.cookie.split("=")[1]))!;
+    await withoutTable(async (tx) => {
+      const bs = await accountOverview(session, tx);
+      expect(bs.map((b) => [b.id, b.label])).toEqual([[own.businessId, "Pat Plumbing"]]);
+      const opened = (await openAccountInbox(session, loc, {}, tx))!;
+      const [row] = await tx.select().from(s.ownerSessions).where(eq(s.ownerSessions.accountId, own.accountId));
+      expect(opened).toBeTruthy();
+      expect(await inboxContext({ sessionId: row.id, locationId: loc }, tx)).toEqual({
+        label: "Pat Plumbing",
+        locationName: "Main",
+        fromAccount: true,
+      });
+    });
+  });
+});
+
+describe("escaping", () => {
+  it("renders a nickname with markup as text on every owner page", async () => {
+    const o = await owner("xss");
+    const loc = await location(o.businessId, "Main");
+    await location(o.businessId, "Second");
+    expect(
+      (await nickname.POST(post({ nickname: `<b>"x'&` }, { cookie: o.cookie }), ctx("businessId", o.businessId)))
+        .status,
+    ).toBe(303);
+    const esc = "&lt;b&gt;&quot;x&#39;&amp;";
+    const page = await (await home.GET(get(o.cookie))).text();
+    expect(page).not.toContain("<b>");
+    expect(page).toContain(`<title>${esc}</title>`);
+    expect(page).toContain(`value="${esc}"`);
+    const inboxPage = await (await inbox.GET(get(await openInboxFor(o.cookie, loc)))).text();
+    expect(inboxPage).toContain(`${esc} · Main`);
+    expect(inboxPage).not.toContain("<b>");
   });
 });
