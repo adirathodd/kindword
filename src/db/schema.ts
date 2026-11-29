@@ -481,6 +481,33 @@ export const waitlistEntries = pgTable("waitlist_entries", {
 // Hosted SMS opt-in page submissions (FR-23). Each row is a consent record by construction: a phone is stored only
 // with the wording version shown, the time the customer checked the box, and the location whose business it names.
 // Append-only evidence; deleted with the location. Not yet linked to customers (import still needs FR-3's fields).
+// Proof of consent for every phone number we texted (SPEC Retention, D-13, decided 2026-11-29; a lawyer should
+// check): kept 4 years after the last text, apart from the customer row so the 12-month customer purge and the
+// offboarding purge do not delete it. No foreign keys on purpose: it outlives its business. No name or email.
+// One row per location, phone and consent time; each text moves last_text_at forward.
+export const consentEvidence = pgTable(
+  "consent_evidence",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull(),
+    locationId: uuid("location_id").notNull(),
+    businessName: text("business_name").notNull(), // who the texts were sent for, once the business row is gone
+    normalizedPhone: text("normalized_phone").notNull(), // E.164
+    consentMethod: consentMethod("consent_method").notNull(),
+    consentWordingVersion: text("consent_wording_version").notNull(),
+    consentAt: ts("consent_at").notNull(),
+    evidenceRef: text("evidence_ref").notNull(),
+    source: visitSource("source").notNull(), // the intake the texted visit came from
+    firstTextAt: ts("first_text_at").notNull(),
+    lastTextAt: ts("last_text_at").notNull(),
+  },
+  (t) => [
+    unique("consent_evidence_location_phone_consent").on(t.locationId, t.normalizedPhone, t.consentAt),
+    check("consent_evidence_phone_e164", sql`${t.normalizedPhone} ~ '^\\+1[2-9][0-9]{2}[2-9][0-9]{6}$'`),
+    index().on(t.lastTextAt),
+  ],
+);
+
 export const smsOptIns = pgTable(
   "sms_opt_ins",
   {

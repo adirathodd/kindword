@@ -144,7 +144,10 @@ const one = async (visitId: string) => {
 beforeAll(() => migrate(db, { migrationsFolder: "./drizzle" }));
 afterEach(async () => {
   // Jobs scan every location, so each test removes its tenant to keep later counts exact.
-  if (businessIds.length) await db.delete(s.businesses).where(inArray(s.businesses.id, businessIds.splice(0)));
+  if (!businessIds.length) return;
+  // Consent evidence has no foreign key (it outlives its business, D-13), so it is removed separately.
+  await db.delete(s.consentEvidence).where(inArray(s.consentEvidence.businessId, businessIds));
+  await db.delete(s.businesses).where(inArray(s.businesses.id, businessIds.splice(0)));
 });
 afterAll(() => db.$client.end());
 
@@ -1061,6 +1064,39 @@ describe("the one reminder (FR-5, Flow 2 step 3)", () => {
     expect(await scheduleReminders({ now: plus(DUE, 60_000), ...o })).toEqual({ scheduled: 1 });
     expect(await send(plus(DUE, 60_000), o)).toMatchObject({ sent: 1 });
     expect(sms.sent).toHaveLength(2);
+  });
+
+  it("keeps the consent behind each text apart from the customer row, outliving its deletion (D-13)", async () => {
+    const { t } = await sentRequest();
+    const o = { reminderDelayMs: 60_000 };
+    await scheduleReminders({ now: plus(DUE, 60_000), ...o });
+    await send(plus(DUE, 60_000), o);
+    const ev = () => db.select().from(s.consentEvidence).where(eq(s.consentEvidence.locationId, t.locationId));
+    const rows = await ev();
+    expect(rows).toHaveLength(1); // one row per location, phone and consent time
+    expect(rows[0]).toMatchObject({
+      businessId: t.businessId,
+      businessName: "Acme Plumbing",
+      normalizedPhone: PHONE,
+      consentMethod: "signed_estimate",
+      consentWordingVersion: "v1",
+      consentAt: new Date("2026-11-01T15:00:00Z"),
+      evidenceRef: "estimate-0001.pdf",
+      source: "csv",
+      firstTextAt: DUE,
+      lastTextAt: plus(DUE, 60_000), // the reminder moved it forward
+    });
+    expect(Object.keys(rows[0])).not.toContain("email");
+    await db.delete(s.businesses).where(eq(s.businesses.id, t.businessId)); // offboarding purge, customer purge
+    expect(await ev()).toHaveLength(1);
+  });
+
+  it("records no consent evidence for an email request", async () => {
+    const { t } = await sentRequest({ phone: null });
+    expect(email.sent).toHaveLength(1);
+    expect(
+      await db.select().from(s.consentEvidence).where(eq(s.consentEvidence.locationId, t.locationId)),
+    ).toHaveLength(0);
   });
 
   it("sends no reminder to a customer who clicked", async () => {
