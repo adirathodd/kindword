@@ -32,6 +32,7 @@ import { purgePendingReceipts, runReviewRequestJobs, sendConfigFromEnv } from ".
 import { sendPendingConfirmations } from "../optout/confirmations";
 import { purgeOffboardedBusinesses } from "../retention/businesses";
 import { purgeExpiredCustomers } from "../retention/customers";
+import { purgeExpiredWaitlist } from "../retention/waitlist";
 import { draftPendingReviews } from "../reviews/draft";
 import { pollReviews } from "../reviews/poll";
 import { purgeExpiredReviews } from "../reviews/purge";
@@ -154,6 +155,7 @@ export const JOBS: Record<string, () => Promise<JobResult>> = {
       },
       customers: async () => ({ customers: (await purgeExpiredCustomers()).customers }),
       businesses: async () => ({ businesses: (await purgeOffboardedBusinesses()).businesses }),
+      waitlist: async () => ({ ...(await purgeExpiredWaitlist()) }), // D-8: 12 months after the latest request
       // Delivery receipts that never matched a review request (audit O-66-1): IDs and status only, kept one day.
       receipts: async () => ({ receipts: await purgePendingReceipts() }),
     }),

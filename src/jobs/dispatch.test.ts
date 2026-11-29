@@ -40,6 +40,7 @@ vi.mock("../retention/customers", () => ({
 vi.mock("../retention/businesses", () => ({
   purgeOffboardedBusinesses: track("purgeOffboardedBusinesses", { businesses: 0, cutoff: new Date() }),
 }));
+vi.mock("../retention/waitlist", () => ({ purgeExpiredWaitlist: track("purgeExpiredWaitlist", { waitlist: 0 }) }));
 vi.mock("../notifications/operatorAlerts", () => ({
   sendOperatorAlerts: track("sendOperatorAlerts", { sent: 0, sendFailed: 0, tokenExpired: 0, reviewCheckStale: 0 }),
 }));
@@ -107,7 +108,16 @@ describe("dispatch", () => {
     ["review-requests", ["runReviewRequestJobs"]],
     ["reviews", ["pollReviews", "draftPendingReviews", "sendLowRatingAlerts"]],
     ["owner-digest", ["sendDailyDigests"]],
-    ["purge", ["purgeExpiredReviews", "purgeExpiredCustomers", "purgeOffboardedBusinesses", "purgePendingReceipts"]],
+    [
+      "purge",
+      [
+        "purgeExpiredReviews",
+        "purgeExpiredCustomers",
+        "purgeOffboardedBusinesses",
+        "purgeExpiredWaitlist",
+        "purgePendingReceipts",
+      ],
+    ],
     ["monthly-report", ["sendMonthlyReports"]],
     ["operator-alerts", ["sendOperatorAlerts"]],
   ])("%s calls its job code", async (job, expected) => {
@@ -191,7 +201,7 @@ describe("failures and retries", () => {
     const line = String(vi.mocked(console.error).mock.calls[0][0]);
     // The customer retention step still runs after the review purge failed.
     expect(line).toBe(
-      'job purge: failed {"purge":{"error":"Error"},"customers":{"customers":0},"businesses":{"businesses":0},"receipts":{"receipts":0}}',
+      'job purge: failed {"purge":{"error":"Error"},"customers":{"customers":0},"businesses":{"businesses":0},"waitlist":{"waitlist":0},"receipts":{"receipts":0}}',
     );
   });
 
