@@ -139,6 +139,48 @@ describe("pollReviews", () => {
     expect(await stored(t.locationId)).toHaveLength(1); // refreshed, so kept
   });
 
+  it("closes open drafts for a review the owner answered on Google, and leaves the rest alone (D-6)", async () => {
+    const t = await connected();
+    const ids = ["E1", "E2", "E3", "E4"].map((x) => `${x}-${t.locationId}`);
+    const reviews = ids.map((id) => g(id));
+    const source = new FakeSource(new Map([[t.googleLocationId, reviews]]));
+    await pollReviews({ source, tokenSecret: SECRET, now: NOW });
+    const byGoogleId = new Map((await stored(t.locationId)).map((r) => [r.googleReviewId, r.id]));
+    const statuses = ["awaiting_owner", "approved", "rejected", "held"] as const;
+    const drafts = await db
+      .insert(s.replyDrafts)
+      .values(
+        ids.map((id, i) => ({
+          reviewId: byGoogleId.get(id)!,
+          locationId: t.locationId,
+          draftText: "Thanks for the review.",
+          status: statuses[i],
+          model: "fake",
+          promptVersion: 1,
+        })),
+      )
+      .returning({ id: s.replyDrafts.id });
+    // The owner replies on Google to the first three; the fourth stays unanswered.
+    for (let i = 0; i < 3; i++) reviews[i] = g(ids[i], { hasReply: true });
+    await pollReviews({ source, tokenSecret: SECRET, now: NOW });
+    await pollReviews({ source, tokenSecret: SECRET, now: NOW }); // a rerun changes nothing more
+
+    const after = await db
+      .select({ id: s.replyDrafts.id, status: s.replyDrafts.status })
+      .from(s.replyDrafts)
+      .where(eq(s.replyDrafts.locationId, t.locationId));
+    const status = new Map(after.map((d) => [d.id, d.status]));
+    expect(drafts.map((d) => status.get(d.id))).toEqual([
+      "answered_on_google",
+      "answered_on_google", // approved but not posted: never posted over the owner's reply
+      "rejected",
+      "held",
+    ]);
+    const closed = await audit(t.locationId, "closed");
+    expect(closed.map((a) => a.entityId).sort()).toEqual([drafts[0].id, drafts[1].id].sort());
+    expect(closed.every((a) => a.detail === "reason=answered_on_google")).toBe(true);
+  });
+
   it("does not store a new review the business already answered on Google", async () => {
     const t = await connected();
     const source = new FakeSource(new Map([[t.googleLocationId, [g("C1", { hasReply: true }), g("C2")]]]));

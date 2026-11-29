@@ -35,6 +35,8 @@ export const draftStatus = pgEnum("draft_status", [
   "rejected",
   "posted",
   "failed",
+  // The owner replied on Google directly; the draft is closed and never posted (D-6).
+  "answered_on_google",
 ]);
 
 export const businesses = pgTable(
