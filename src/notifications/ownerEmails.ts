@@ -275,13 +275,16 @@ export function lowRatingEmail(r: Recipient, ratings: number[], reviewIds: strin
   } satisfies EmailMessage;
 }
 
-// The provider idempotency key for one low-rating email: the same for the same location and set of reviews (in any
-// order), different for any other set, and always within Resend's 256-character limit. A hash, not the joined IDs
+// The provider idempotency key for one low-rating email: the same for the same location, set of reviews (in any
+// order) and email content, different for any other set or content, and always within Resend's 256-character
+// limit. A hash, not the joined IDs
 // cut to length: a cut key is shared by two sets that start with the same IDs, so a retry with more reviews would
 // reuse the earlier key with a different body, which Resend refuses (409) until it forgets the key (audit O-40-2).
 // The hash also covers what Resend compares for a repeated key (recipient, sender name, subject, text, HTML,
 // headers): the same reviews with a changed email (a rename, or a rating that changed but stays at 2 stars or lower,
-// after a send whose outcome was lost) get a new key instead of a 409 for 24 hours. Hashed, never logged.
+// after a send whose outcome was lost) get a new key instead of a 409 for 24 hours. Hashed, never logged. Not
+// covered: the sending address, which the email adapter adds from EMAIL_FROM_ADDRESS; changing that setting within
+// 24 hours of a lost send still gets that one retry refused until Resend forgets the key.
 export function lowRatingIdempotencyKey(
   locationId: string,
   reviewIds: readonly string[],
