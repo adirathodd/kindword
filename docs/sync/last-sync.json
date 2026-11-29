@@ -1,25 +1,25 @@
 {
-  "sync_id": "sync-2026-11-28-08",
-  "synced_at": "2026-11-28 ~23:40-00:30 UTC (scheduled)",
+  "sync_id": "sync-2026-11-29-01",
+  "synced_at": "2026-11-29 ~02:40-03:20 UTC (scheduled)",
   "repository": "adirathodd/review-automation (GitHub reports adirathodd/kindword)",
   "target_branch": "main",
-  "audited_sha": "c1a2a6298a5dc8bba8121b4bc5a0e431741ef58b",
+  "audited_sha": "51e3ffbcee901563b69b613a9deaeacc3b06b3d4",
   "main_moved_during_run": false,
   "previous_sync": {
-    "sync_id": "sync-2026-11-28-07",
-    "audited_sha": "5c6b909f3ba5191a7c90153376332f75eb5314de",
+    "sync_id": "sync-2026-11-28-08",
+    "audited_sha": "c1a2a6298a5dc8bba8121b4bc5a0e431741ef58b",
     "status": "complete_with_documented_discrepancies",
-    "pr": "#99 (merged; sync-07's content landed with it)"
+    "pr": "#103 (merged 2026-11-29)"
   },
-  "commits_reviewed": "5c6b909..c1a2a62: #100 (A-78-1 fix + audit record audit-2026-11-28-01), #99 (sync-06/07 + S-5, docs only), #102 (pool client leak and pool timeouts in job loops). Open PRs #49 (FR-15) and #51 (FR-1) not used as evidence",
+  "commits_reviewed": "c1a2a62..51e3ffb: #104 (A-102-1, src/reports/monthly.test.ts only, plus audit record audit-2026-11-28-02), #103 (sync-2026-11-28-08, docs only). No application code changed. Open PRs #49 (FR-15), #51 (FR-1), #105 (audit record) and #106 (low-rating key) not used as evidence",
   "sources_of_truth": {
     "spec": "docs/SPEC.md and the Claude Doc https://claude.ai/artifact/2MP1j84JD2TXC7B8SwriPs, always kept in sync (owner decision D-1, 2026-11-24)",
     "status_and_priorities": "Notion: Kindword (v1.0), https://app.notion.com/p/420000200ba98170a686ee8e3cb40d3d",
     "sync_log": "Notion: SPEC sync log, https://app.notion.com/p/421000200ba9812c94dccabe099500f0",
     "doc_status": "No Claude Docs connector in this session; edits the Doc still needs: docs/sync/proposed-spec-changes.md"
   },
-  "evidence": "Code read on main c1a2a62: src/app/inbox/sign-out/route.ts answers 307 to /account/sign-out when signOut() (src/inbox/auth.ts) reports fromAccount; createDb in src/db/client.ts always releases the transaction client (closed when BEGIN/COMMIT/ROLLBACK failed); isPoolUnavailable rethrown in the per-row catches of requests, draft, ownerEmails (digest, low-rating), monthly, confirmations, sheet-intake loop, and passed through by importCsv. Node 24.22.3 + Postgres 16, migrations 0000-0017 on a fresh database: 814/814 tests pass",
-  "requirements_reviewed": "FR-6, FR-8, FR-13 rows and the Sign-out scope item against #100 and #102; FR-2a, FR-12, FR-17 loops touched by #102 (no status change, the change is the D-11 retry behaviour); all other rows unchanged since sync-2026-11-28-06 (no code change to them)",
+  "evidence": "Diff c1a2a62..51e3ffb read in full (test and docs only). src/notifications/ownerEmails.ts read for the digest key (owner-digest/<location>/<day>, line 152; body has hour counts). Node 24 + Postgres 16, migrations 0000-0017 on a fresh database, then a second run on the same database: 814/814 tests pass both times (A-102-1 test holds on a used database). Prettier clean",
+  "requirements_reviewed": "FR-17 (test change in #104; status unchanged); FR-13 digest key against the new Notion decision item; all other rows unchanged since sync-2026-11-28-08 (no code change)",
   "requirements": {
     "implemented": [
       "FR-3",
@@ -39,19 +39,16 @@
     "not_implemented": ["FR-1", "FR-15", "FR-18", "FR-25"],
     "later": ["FR-4", "FR-21"],
     "noncompliant": [],
-    "status_changes_since_last_sync": {
-      "FR-13": "Partial, unchanged; bug A-78-1 fixed on main by #100 (the sign-out rule itself is still an open decision)"
-    },
+    "status_changes_since_last_sync": {},
     "bugs_on_main": []
   },
   "spec_changes": [
-    "Header line and Implementation status intro moved to c1a2a62",
-    "FR-13 row: A-78-1 marked fixed by #100 and checked on c1a2a62",
-    "Sign-out scope item: #100 merged 2026-11-28"
+    "Header line and Implementation status intro moved to 51e3ffb",
+    "New open item under Decisions needed: Digest retry after a lost send (FR-13, Flow 3 step 5, Reliability)"
   ],
   "doc_edits_pending": "docs/sync/proposed-spec-changes.md (all earlier edits plus this sync's); no Claude Docs connector in this session",
-  "notion_changes": "see the SPEC sync log entry sync-2026-11-28-08",
-  "open_documentation_prs": ["this PR (sync-2026-11-28-08)"],
+  "notion_changes": "see the SPEC sync log entry sync-2026-11-29-01",
+  "open_documentation_prs": ["this PR (sync-2026-11-29-01)"],
   "open_decisions": [
     "D-3 password change (FR-24)",
     "D-4 breached-password check outage (FR-24)",
@@ -73,7 +70,8 @@
     "Google guard scope (O-86-1, O-86-2)",
     "Operator alert for unrecorded send outcomes and failed purges (O-46-1, O-59-1; #102 adds pool-timeout rows to the same gap)",
     "Import while paused (#97)",
-    "Sign-out scope (A-78-1; main now follows #100's proposal, the rule is not in the SPEC)"
+    "Sign-out scope (A-78-1; main now follows #100's proposal, the rule is not in the SPEC)",
+    "Digest retry after a lost send (FR-13; also the monthly report key)"
   ],
   "open_observations": [
     "O-1 no E.164 check on locations.sms_number",
@@ -84,17 +82,19 @@
     "O-72-2 clock skew over 1 s in the confirmation lookup",
     "O-80-1 a clock running ahead can make /api/status/jobs report a job late for up to an hour (false alarm only)",
     "O-80-2 simultaneous delivered and undelivered receipts for one SID could both apply",
-    "Low-rating retry with a changed body for the same reviews gets a 409 (Notion to-do, follow-up of #98)",
+    "Low-rating retry with a changed body for the same reviews gets a 409 (Notion to-do; fix in open PR #106)",
     "O-78-1 each /account visit by a single-location owner creates a new 30-day inbox session row",
-    "Reply posting loop (src/reviews/post.ts, open #49) needs the same pool-timeout rethrow once #49 merges (Notion to-do)"
+    "Reply posting loop (src/reviews/post.ts, open #49) needs the same pool-timeout rethrow once #49 merges (Notion to-do)",
+    "O-102-1 loops without the pool-timeout rethrow (review polling, operator alerts) keep per-item behaviour",
+    "O-102-2 other pool-timeout tests walk every recipient; order-independent, not flaky"
   ],
   "owner_actions": [
     "Point an uptime monitor outside Vercel at GET /api/status/jobs (#62)",
     "Resend webhook for email.delivered (RESEND_WEBHOOK_SECRET, #66)",
     "Copy the pending edits in docs/sync/proposed-spec-changes.md into the Claude Doc"
   ],
-  "cross_check": "No audit record covers 5c6b909..c1a2a62 yet (docs/audits/last-audit.json is audit-2026-11-28-01, c8b15b9..5c6b909)",
+  "cross_check": "audit-2026-11-28-02 (on main) covers 5c6b909..c1a2a62; open PR #105 (audit-2026-11-29-01, c1a2a62..51e3ffb, no findings) agrees with this run",
   "status": "complete_with_documented_discrepancies",
-  "next_sync_starts_after": "c1a2a6298a5dc8bba8121b4bc5a0e431741ef58b",
+  "next_sync_starts_after": "51e3ffbcee901563b69b613a9deaeacc3b06b3d4",
   "decisions_recorded": []
 }
