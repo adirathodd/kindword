@@ -6,7 +6,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, gt, isNull, or } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
-import { auditLog, businesses, locations, ownerSessions } from "../db/schema";
+import { auditLog, businesses, locations, ownerAccounts, ownerSessions } from "../db/schema";
 import type { EmailProvider } from "../email/provider";
 
 const MINUTE = 60 * 1000;
@@ -132,8 +132,35 @@ export async function redeemSignInToken(
         isNull(ownerSessions.revokedAt),
       ),
     )
-    .returning({ id: ownerSessions.id, locationId: ownerSessions.locationId });
+    .returning({
+      id: ownerSessions.id,
+      locationId: ownerSessions.locationId,
+      accountId: ownerSessions.accountId,
+      ownerEmail: ownerSessions.ownerEmail,
+    });
   if (!row) return null;
+  // The link reached the account's own address, so it proves the inbox: count it as email verification (A-6).
+  if (row.accountId) {
+    const [verified] = await db
+      .update(ownerAccounts)
+      .set({ emailVerifiedAt: now })
+      .where(
+        and(
+          eq(ownerAccounts.id, row.accountId),
+          eq(ownerAccounts.normalizedEmail, row.ownerEmail),
+          isNull(ownerAccounts.emailVerifiedAt),
+        ),
+      )
+      .returning({ id: ownerAccounts.id });
+    if (verified)
+      await db.insert(auditLog).values({
+        entity: "owner_account",
+        entityId: verified.id,
+        action: "email_verified",
+        actor: `owner_session:${row.id}`,
+        detail: "via=sign_in_link",
+      });
+  }
   await db.insert(auditLog).values({
     locationId: row.locationId,
     entity: "owner_session",
