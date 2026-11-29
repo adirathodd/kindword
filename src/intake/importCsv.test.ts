@@ -374,9 +374,19 @@ describe("parseTime", () => {
     expect(parseTime("2026-12-01 09:00", ny)).toEqual(new Date("2026-12-01T14:00:00Z"));
     expect(parseTime("2026-11-01 01:30", ny)?.toISOString()).toMatch(/^2026-11-01T0[56]:30/); // ambiguous fall-back hour
   });
+  it("reads US M/D/YYYY dates as Google Sheets shows them, month first (FR-2a)", () => {
+    expect(parseTime("11/24/2026", ny)).toEqual(parseTime("2026-11-24", ny));
+    expect(parseTime("7/1/2026 9:00", ny)).toEqual(new Date("2026-07-01T13:00:00Z"));
+    expect(parseTime("11/24/2026 14:30:05", ny)).toEqual(parseTime("2026-11-24 14:30:05", ny));
+    expect(parseTime("3/4/2026", ny)).toEqual(parseTime("2026-03-04", ny)); // March 4, never April 3
+    expect(parseTime("13/1/2026", ny)).toBeNull(); // day-first dates are not guessed
+    expect(parseTime("2/30/2026", ny)).toBeNull();
+    expect(parseTime("11/24/26", ny)).toBeNull(); // two-digit years are ambiguous
+    expect(parseTime("11/24/2026 2:30 PM", ny)).toBeNull(); // 12-hour times are not read
+    expect(parseTime("11/24/2026 24:00", ny)).toBeNull();
+  });
   it("honors explicit offsets and rejects junk", () => {
     expect(parseTime("2026-11-20T14:30:00-05:00", ny)).toEqual(new Date("2026-11-20T19:30:00Z"));
-    expect(parseTime("11/20/2026", ny)).toBeNull();
     expect(parseTime("2026-11-20 24:00", ny)).toBeNull();
     expect(parseTime("2026-11-20T14:30:00.5Z", ny)).toEqual(new Date("2026-11-20T14:30:00.500Z"));
     // new Date() would roll these over instead of rejecting them
