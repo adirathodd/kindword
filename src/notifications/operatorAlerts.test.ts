@@ -151,8 +151,13 @@ describe("overdue retention deletions (O-59-1)", () => {
     const email = new FakeEmail();
     expect(await run(email)).toMatchObject({ sent: 1, purgeOverdue: 1 });
     expect(email.sent[0].text).toContain(`business ${l.businessId}): offboarded`);
-    expect(await run(email, at(24))).toMatchObject({ sent: 0 });
-    expect(await run(email, new Date(NOW.getTime() + PURGE_REALERT_MS + HOUR))).toMatchObject({ purgeOverdue: 1 });
+    const mentions = (m?: EmailMessage) => !!m?.text.includes(`business ${l.businessId})`);
+    const nextDay = new FakeEmail();
+    await run(nextDay, at(24));
+    expect(mentions(nextDay.sent[0])).toBe(false);
+    const nextWeek = new FakeEmail();
+    await run(nextWeek, new Date(NOW.getTime() + PURGE_REALERT_MS + HOUR));
+    expect(mentions(nextWeek.sent[0])).toBe(true);
   });
 
   it("alerts about customers past the 12-month window, counted per location, with no personal data", async () => {
@@ -165,6 +170,33 @@ describe("overdue retention deletions (O-59-1)", () => {
     expect(await run(email)).toMatchObject({ sent: 1, purgeOverdue: 1 });
     expect(email.sent[0].text).toContain(`location ${locationId}): 2 customers past the 12-month deletion window`);
     expect(email.sent[0].text).not.toContain("@example.test");
+  });
+});
+
+describe("overdue review-content purge (Google's 30-day limit)", () => {
+  it("alerts 29.5 days after a fetch, per location, apart from a customer alert there, with no review text", async () => {
+    const { locationId } = await location();
+    const review = (daysAgo: number) =>
+      db.insert(s.reviews).values({
+        locationId,
+        googleReviewId: `alert-${randomUUID()}`,
+        rating: 5,
+        text: "Secret review words",
+        reviewerName: "Sam Reviewer",
+        fetchedAt: new Date(NOW.getTime() - daysAgo * 24 * HOUR),
+      });
+    await review(29.75);
+    await review(29.6);
+    await review(29); // not yet: the purge deletes it at 29 days, alert from 29.5
+    await claimedRequest(locationId, new Date("2025-11-01T12:00:00Z"), true); // also an overdue customer
+    const email = new FakeEmail();
+    expect(await run(email)).toMatchObject({ sent: 1, purgeOverdue: 2 });
+    const text = email.sent[0].text;
+    expect(text).toContain(`location ${locationId}): 2 Google reviews (with their reply drafts) still stored`);
+    expect(text).toContain(`location ${locationId}): 1 customer past the 12-month deletion window`);
+    expect(text).not.toContain("Secret review words");
+    expect(text).not.toContain("Sam Reviewer");
+    expect(await run(email, at(1))).toMatchObject({ sent: 0 });
   });
 });
 
@@ -244,7 +276,8 @@ describe("failed sends", () => {
     expect(await run(email, at(0.25))).toMatchObject({ sent: 1, sendFailed: 1 });
     expect(email.sent).toHaveLength(1);
     const again = new FakeEmail();
-    expect(await run(again, at(0.5))).toMatchObject({ sent: 0 });
+    // Other test files share the database, so only this failure's absence is checked.
+    expect(await run(again, at(0.5))).toMatchObject({ sendFailed: 0 });
   });
 
   it("sends one email when two runs overlap", async () => {
