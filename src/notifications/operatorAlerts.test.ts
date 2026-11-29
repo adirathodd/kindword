@@ -7,7 +7,7 @@ import { db } from "../db/client";
 import * as s from "../db/schema";
 import type { EmailMessage, EmailProvider } from "../email/provider";
 import { TwilioSendError } from "../sms/twilio";
-import { ALERT_ACTIONS, REVIEW_CHECK_STALE_MS, sendOperatorAlerts } from "./operatorAlerts";
+import { ALERT_ACTIONS, PURGE_REALERT_MS, REVIEW_CHECK_STALE_MS, sendOperatorAlerts } from "./operatorAlerts";
 import { recordOwnerEmailFailure, type OwnerEmailKind } from "./sendFailures";
 
 const HOUR = 60 * 60 * 1000;
@@ -100,6 +100,74 @@ afterAll(async () => {
   await db.$client.end();
 });
 
+// A claimed request (status sent) for a new customer at the location; `recorded` adds the outcome's "sent" audit row.
+async function claimedRequest(locationId: string, sentAt: Date, recorded = false) {
+  const [l] = await db.select().from(s.locations).where(eq(s.locations.id, locationId));
+  const [c] = await db
+    .insert(s.customers)
+    .values({
+      locationId,
+      businessId: l.businessId,
+      email: `u${n}@example.test`,
+      normalizedEmail: `u${n++}@example.test`,
+    })
+    .returning();
+  const [v] = await db
+    .insert(s.visits)
+    .values({ customerId: c.id, locationId, visitAt: sentAt, source: "csv", externalVisitId: randomUUID() })
+    .returning();
+  const [rr] = await db
+    .insert(s.reviewRequests)
+    .values({ visitId: v.id, scheduledFor: sentAt, sentAt, channel: "email", status: "sent", attempt: 1 })
+    .returning();
+  if (recorded) await audit(locationId, "review_request", rr.id, "sent", "attempt=1;channel=email", sentAt);
+  return { requestId: rr.id, customerId: c.id };
+}
+
+describe("unrecorded send outcomes (O-46-1)", () => {
+  it("alerts once about a claimed send whose outcome was never written, after 15 minutes", async () => {
+    const { locationId } = await location();
+    const lost = await claimedRequest(locationId, at(-1));
+    await claimedRequest(locationId, at(-1), true); // outcome recorded: fine
+    await claimedRequest(locationId, new Date(NOW.getTime() - 5 * 60 * 1000)); // too recent: a run may be mid-send
+    const email = new FakeEmail();
+    expect(await run(email)).toMatchObject({ sent: 1, sendUnrecorded: 1 });
+    expect(email.sent[0].text).toContain(`request ${lost.requestId}`);
+    expect(email.sent[0].text).toContain("may or may not have reached the customer");
+    expect(email.sent[0].text).not.toContain("@example.test");
+    expect(await run(email)).toMatchObject({ sent: 0 });
+  });
+});
+
+describe("overdue retention deletions (O-59-1)", () => {
+  it("alerts about a business still stored 30 days after offboarding, again after 7 days", async () => {
+    const { locationId } = await location({ status: "offboarded" });
+    const [l] = await db.select().from(s.locations).where(eq(s.locations.id, locationId));
+    // The trigger sets offboarded_at on the status change; move it back past the deadline.
+    await db
+      .update(s.businesses)
+      .set({ offboardedAt: new Date(NOW.getTime() - 31 * 24 * HOUR) })
+      .where(eq(s.businesses.id, l.businessId));
+    const email = new FakeEmail();
+    expect(await run(email)).toMatchObject({ sent: 1, purgeOverdue: 1 });
+    expect(email.sent[0].text).toContain(`business ${l.businessId}): offboarded`);
+    expect(await run(email, at(24))).toMatchObject({ sent: 0 });
+    expect(await run(email, new Date(NOW.getTime() + PURGE_REALERT_MS + HOUR))).toMatchObject({ purgeOverdue: 1 });
+  });
+
+  it("alerts about customers past the 12-month window, counted per location, with no personal data", async () => {
+    const { locationId } = await location();
+    const old = new Date("2025-11-01T12:00:00Z"); // more than 12 months and 2 days before NOW
+    await claimedRequest(locationId, old, true);
+    await claimedRequest(locationId, old, true);
+    await claimedRequest(locationId, at(-24), true); // recent: kept
+    const email = new FakeEmail();
+    expect(await run(email)).toMatchObject({ sent: 1, purgeOverdue: 1 });
+    expect(email.sent[0].text).toContain(`location ${locationId}): 2 customers past the 12-month deletion window`);
+    expect(email.sent[0].text).not.toContain("@example.test");
+  });
+});
+
 describe("nothing to report", () => {
   it("sends nothing and records nothing", async () => {
     const email = new FakeEmail();
@@ -110,6 +178,8 @@ describe("nothing to report", () => {
       reviewCheckStale: 0,
       ownerEmailFailed: 0,
       confirmationFailed: 0,
+      sendUnrecorded: 0,
+      purgeOverdue: 0,
     });
     expect(email.sent).toEqual([]);
   });
@@ -389,6 +459,8 @@ describe("review check not run in 3 hours", () => {
       reviewCheckStale: 1,
       ownerEmailFailed: 1,
       confirmationFailed: 1,
+      sendUnrecorded: 0,
+      purgeOverdue: 0,
     });
     expect(email.sent[0].text).toContain("5 new problems for Kindword");
     expect(email.sent[0].text).toContain("customer had opted out at the provider");
