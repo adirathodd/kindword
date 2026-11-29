@@ -7,10 +7,10 @@
 // When the owner has an account (FR-24), the sessions the links start are tied to it, so a password reset ends them.
 // Nothing here logs or audits the email address; audit rows carry IDs only.
 import { createHash } from "node:crypto";
-import { and, asc, count, eq, gt, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import { authAttempts, businesses, locations, ownerAccounts } from "../db/schema";
-import { afterResponse, type Later } from "../accounts/accounts";
+import { afterResponse, linkedBusinessIds, type Later } from "../accounts/accounts";
 import type { EmailProvider } from "../email/provider";
 import { createSignInLink, escapeHtml } from "./auth";
 
@@ -66,8 +66,6 @@ async function sendLinks(email: string, deps: LinkRequestDeps, now: Date, db: Db
     .select({
       businessId: businesses.id,
       businessName: businesses.name,
-      accountId: ownerAccounts.id,
-      accountEmail: ownerAccounts.normalizedEmail,
       accountDisabledAt: ownerAccounts.disabledAt,
     })
     .from(businesses)
@@ -75,6 +73,13 @@ async function sendLinks(email: string, deps: LinkRequestDeps, now: Date, db: Db
     .where(and(sql`lower(trim(${businesses.ownerEmail})) = ${email}`, ne(businesses.status, "offboarded")));
   const eligible = owned.filter((b) => !b.accountDisabledAt);
   if (!eligible.length) return;
+  // The login with this email, if any: a link for one of its businesses (its own or one linked to it, FR-25) starts a
+  // session tied to it, so a password reset ends that session too (D-17).
+  const [account] = await db
+    .select({ id: ownerAccounts.id })
+    .from(ownerAccounts)
+    .where(and(eq(ownerAccounts.normalizedEmail, email), isNull(ownerAccounts.disabledAt)));
+  const linked = account ? await linkedBusinessIds(account.id, db) : new Set<string>();
 
   const locs = await db
     .select({ id: locations.id, name: locations.name, businessId: locations.businessId })
@@ -90,7 +95,7 @@ async function sendLinks(email: string, deps: LinkRequestDeps, now: Date, db: Db
   for (const b of eligible) {
     const mine = locs.filter((l) => l.businessId === b.businessId);
     if (!mine.length) continue; // no inbox yet (still in setup); the account page covers that
-    const accountId = b.accountId && b.accountEmail === email ? b.accountId : undefined;
+    const accountId = account && linked.has(b.businessId) ? account.id : undefined;
     const links = [];
     for (const l of mine)
       links.push({ name: l.name, ...(await createSignInLink(l.id, { baseUrl: deps.baseUrl, now, accountId }, db)) });

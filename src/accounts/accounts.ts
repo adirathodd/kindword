@@ -3,9 +3,23 @@
 // Sign-up, sign-in and reset answer the same way whether or not the email has an account, and are rate-limited.
 // Tokens and session secrets are random, stored only as SHA-256 hashes. Audit rows carry IDs only.
 import { createHash, randomBytes } from "node:crypto";
-import { and, count, eq, gt, isNull, lt, sql, TransactionRollbackError } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  sql,
+  TransactionRollbackError,
+} from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import {
+  accountBusinesses,
   accountSessions,
   accountTokens,
   auditLog,
@@ -41,6 +55,8 @@ export type Deps = {
   now?: Date;
   later?: Later;
 };
+// businessId is the business the login signed up with; it is not the only one the session reaches (FR-25): use
+// linkedBusinessIds / isLinked for access.
 export type AccountSession = { sessionId: string; accountId: string; businessId: string };
 
 // ---- rate limits ----------------------------------------------------------------------------------------------
@@ -226,6 +242,7 @@ async function finishSignUp(
         tx.rollback(); // lost a race with a parallel sign-up for the same email
         return null;
       }
+      await tx.insert(accountBusinesses).values({ accountId: a.id, businessId: b.id }); // FR-25: its own business
       await audit(a.id, "signed_up", `owner_account:${a.id}`, tx);
       return { accountId: a.id, businessId: b.id };
     })
@@ -401,23 +418,176 @@ export async function resetPassword(
   return { ok: true, secret: s.secret, expiresAt: s.expiresAt };
 }
 
-// ---- account page and inbox hand-off ----------------------------------------------------------------------------
+// ---- businesses on an account (FR-25) ---------------------------------------------------------------------------
 
-export async function accountOverview(session: AccountSession, db: Db = defaultDb) {
-  const [b] = await db
-    .select({ name: businesses.name, status: businesses.status })
+export const NICKNAME_MAX = 40; // D-16
+
+// The businesses a login reaches: each account_businesses row, plus the login's own business (owner_accounts.
+// business_id), which counts even without a row so code and data from before migration 0021 keep working.
+const linkedWhere = (accountId: string, db: Db) =>
+  or(
+    isNotNull(accountBusinesses.accountId),
+    inArray(
+      businesses.id,
+      db.select({ id: ownerAccounts.businessId }).from(ownerAccounts).where(eq(ownerAccounts.id, accountId)),
+    ),
+  );
+
+async function linkedBusinesses(accountId: string, db: Db) {
+  return db
+    .select({
+      id: businesses.id,
+      name: businesses.name,
+      status: businesses.status,
+      nickname: accountBusinesses.nickname,
+    })
     .from(businesses)
-    .where(eq(businesses.id, session.businessId));
-  const locs = await db
-    .select({ id: locations.id, name: locations.name })
-    .from(locations)
-    .where(eq(locations.businessId, session.businessId))
-    .orderBy(locations.name);
-  return { businessName: b.name, status: b.status, locations: locs };
+    .leftJoin(
+      accountBusinesses,
+      and(eq(accountBusinesses.businessId, businesses.id), eq(accountBusinesses.accountId, accountId)),
+    )
+    .where(linkedWhere(accountId, db));
 }
 
-// Opens the approval inbox for one of the account's own locations: a normal 30-day inbox session (FR-13), tied to
-// the account so a password reset ends it. The location must belong to the session's business.
+export async function linkedBusinessIds(accountId: string, db: Db = defaultDb) {
+  return new Set((await linkedBusinesses(accountId, db)).map((b) => b.id));
+}
+
+export async function isLinked(accountId: string, businessId: string, db: Db = defaultDb) {
+  const [row] = await db
+    .select({ id: businesses.id })
+    .from(businesses)
+    .leftJoin(
+      accountBusinesses,
+      and(eq(accountBusinesses.businessId, businesses.id), eq(accountBusinesses.accountId, accountId)),
+    )
+    .where(and(eq(businesses.id, businessId), linkedWhere(accountId, db)));
+  return !!row;
+}
+
+// The name the owner sees for a business: their nickname for it, else the official name (D-16). Only for the owner's
+// own pages; anything customer-facing or Google-facing uses businesses.name.
+export const ownerLabel = (b: { name: string; nickname: string | null }) => b.nickname ?? b.name;
+
+export type AccountBusiness = {
+  id: string;
+  name: string;
+  nickname: string | null;
+  label: string;
+  status: string;
+  locations: { id: string; name: string }[];
+};
+
+// Every business on the account with its locations, by the name the owner sees.
+export async function accountOverview(session: AccountSession, db: Db = defaultDb): Promise<AccountBusiness[]> {
+  const bs = await linkedBusinesses(session.accountId, db);
+  const locs = bs.length
+    ? await db
+        .select({ id: locations.id, name: locations.name, businessId: locations.businessId })
+        .from(locations)
+        .where(
+          inArray(
+            locations.businessId,
+            bs.map((b) => b.id),
+          ),
+        )
+        .orderBy(asc(locations.name), asc(locations.id))
+    : [];
+  return bs
+    .map((b) => ({
+      ...b,
+      label: ownerLabel(b),
+      locations: locs.filter((l) => l.businessId === b.id).map(({ id, name }) => ({ id, name })),
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label, "en") || a.id.localeCompare(b.id));
+}
+
+export type NicknameResult = { ok: true; nickname: string | null } | { ok: false; error: string } | null;
+
+// Sets (or, when blank, clears) the login's nickname for one of its businesses (FR-25, D-16): plain text, trimmed, at
+// most 40 characters. null = the business is not on this account. The audit row has IDs only, never the nickname.
+export async function setNickname(
+  session: AccountSession,
+  businessId: string,
+  raw: string,
+  db: Db = defaultDb,
+): Promise<NicknameResult> {
+  if (!(await isLinked(session.accountId, businessId, db))) return null;
+  const value = raw.trim();
+  // Control characters and invisible format characters (bidi overrides, zero-width) could make a nickname look
+  // like another business's name.
+  if (/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value))
+    return { ok: false, error: "Use letters, numbers and punctuation only." };
+  if ([...value].length > NICKNAME_MAX) return { ok: false, error: `Use ${NICKNAME_MAX} characters or fewer.` };
+  const nickname = value || null;
+  await db
+    .insert(accountBusinesses)
+    .values({ accountId: session.accountId, businessId, nickname })
+    .onConflictDoUpdate({ target: [accountBusinesses.accountId, accountBusinesses.businessId], set: { nickname } });
+  await db.insert(auditLog).values({
+    entity: "owner_account",
+    entityId: session.accountId,
+    action: nickname ? "nickname_set" : "nickname_cleared",
+    actor: `owner_account:${session.accountId}`,
+    detail: `business=${businessId}`,
+  });
+  return { ok: true, nickname };
+}
+
+export type LinkResult =
+  { ok: true; alreadyLinked: boolean } | { ok: false; reason: "no_account" | "no_business" | "not_onboarding" };
+
+// Operator only (D-14): links a further business to an existing login, during that business's onboarding. There is
+// no owner-facing way to add a business; the operator surface (FR-1) will call this. Linking an already linked
+// business is a no-op, at any status. Each business keeps its own agreement and authorization (D-18).
+export async function linkBusinessToAccount(
+  accountId: string,
+  businessId: string,
+  opts: { actor?: string } = {},
+  db: Db = defaultDb,
+): Promise<LinkResult> {
+  const [a] = await db
+    .select({ id: ownerAccounts.id })
+    .from(ownerAccounts)
+    .where(and(eq(ownerAccounts.id, accountId), isNull(ownerAccounts.disabledAt)));
+  if (!a) return { ok: false, reason: "no_account" };
+  const [b] = await db.select({ id: businesses.id }).from(businesses).where(eq(businesses.id, businessId));
+  if (!b) return { ok: false, reason: "no_business" };
+  if (await isLinked(accountId, businessId, db)) return { ok: true, alreadyLinked: true };
+  // Atomic with the status check, so a business switched to live meanwhile is not linked.
+  const added = await db
+    .insert(accountBusinesses)
+    .select(
+      db
+        .select({
+          accountId: sql<string>`${accountId}::uuid`.as("account_id"),
+          businessId: businesses.id,
+          nickname: sql<string | null>`null`.as("nickname"),
+          createdAt: sql<Date>`now()`.as("created_at"),
+        })
+        .from(businesses)
+        .where(and(eq(businesses.id, businessId), eq(businesses.status, "onboarding"))),
+    )
+    .onConflictDoNothing()
+    .returning({ businessId: accountBusinesses.businessId });
+  if (!added.length) {
+    if (await isLinked(accountId, businessId, db)) return { ok: true, alreadyLinked: true }; // a parallel link won
+    return { ok: false, reason: "not_onboarding" };
+  }
+  await db.insert(auditLog).values({
+    entity: "owner_account",
+    entityId: accountId,
+    action: "business_linked",
+    actor: opts.actor ?? "operator",
+    detail: `business=${businessId}`,
+  });
+  return { ok: true, alreadyLinked: false };
+}
+
+// ---- account page and inbox hand-off ----------------------------------------------------------------------------
+
+// Opens the approval inbox for one of the account's locations: a normal 30-day inbox session (FR-13), tied to the
+// account so a password reset ends it (D-17). The location's business must be linked to the account (FR-25).
 export async function openInbox(
   session: AccountSession,
   locationId: string,
@@ -426,18 +596,22 @@ export async function openInbox(
 ) {
   const now = opts.now ?? new Date();
   const [loc] = await db
-    .select({ id: locations.id, email: ownerAccounts.normalizedEmail })
+    .select({ businessId: locations.businessId })
     .from(locations)
-    .innerJoin(ownerAccounts, eq(ownerAccounts.businessId, locations.businessId))
-    .where(and(eq(locations.id, locationId), eq(ownerAccounts.id, session.accountId)));
-  if (!loc) return null;
+    .where(eq(locations.id, locationId));
+  if (!loc || !(await isLinked(session.accountId, loc.businessId, db))) return null;
+  const [acct] = await db
+    .select({ email: ownerAccounts.normalizedEmail })
+    .from(ownerAccounts)
+    .where(eq(ownerAccounts.id, session.accountId));
+  if (!acct) return null;
   const secret = newSecret();
   const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
   const [row] = await db
     .insert(ownerSessions)
     .values({
       locationId,
-      ownerEmail: loc.email,
+      ownerEmail: acct.email,
       // No emailed link for this session: the login token is a random value that is never sent and already expired.
       loginTokenHash: sha256(newSecret()),
       tokenExpiresAt: now,

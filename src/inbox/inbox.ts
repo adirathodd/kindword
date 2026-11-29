@@ -4,7 +4,7 @@
 // Audit rows carry IDs, edited yes/no and minutes to approve, never review or reply text.
 import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
-import { auditLog, replyDrafts, reviews } from "../db/schema";
+import { accountBusinesses, auditLog, businesses, locations, ownerSessions, replyDrafts, reviews } from "../db/schema";
 import type { OwnerSession } from "./auth";
 
 const HOUR = 60 * 60 * 1000;
@@ -29,6 +29,31 @@ export type InboxItem = {
 };
 
 export type Inbox = { pending: InboxItem[]; approved: InboxItem[]; posted: InboxItem[] };
+
+// Which business and location the inbox is for, by the name the owner sees (FR-25): the login's nickname when the
+// inbox was opened from an account and the owner set one, else the official business name (D-16). fromAccount: the
+// session was opened from /account, so the page can link back to the business picker.
+export type InboxContext = { label: string; locationName: string; fromAccount: boolean };
+
+export async function inboxContext(session: OwnerSession, db: Db = defaultDb): Promise<InboxContext | null> {
+  const [row] = await db
+    .select({
+      name: businesses.name,
+      nickname: accountBusinesses.nickname,
+      locationName: locations.name,
+      accountId: ownerSessions.accountId,
+    })
+    .from(ownerSessions)
+    .innerJoin(locations, eq(locations.id, ownerSessions.locationId))
+    .innerJoin(businesses, eq(businesses.id, locations.businessId))
+    .leftJoin(
+      accountBusinesses,
+      and(eq(accountBusinesses.accountId, ownerSessions.accountId), eq(accountBusinesses.businessId, businesses.id)),
+    )
+    .where(and(eq(ownerSessions.id, session.sessionId), eq(ownerSessions.locationId, session.locationId)));
+  if (!row) return null;
+  return { label: row.nickname ?? row.name, locationName: row.locationName, fromAccount: !!row.accountId };
+}
 
 export async function listInbox(session: OwnerSession, opts: { now?: Date } = {}, db: Db = defaultDb): Promise<Inbox> {
   const now = opts.now ?? new Date();
