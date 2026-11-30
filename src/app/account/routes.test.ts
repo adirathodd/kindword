@@ -453,6 +453,7 @@ describe("/account entry point", () => {
     const mine = await verifiedAccount("out@acct.example.test");
     const [loc] = await addLocations(mine.businessId, "Only");
     const inboxCookie = cookieOf(await home.GET(nav(mine.cookie)));
+    expect((await sessionsFor(loc.id))[0].openedFromAccount).toBe(true);
     const out = await inboxSignOut.POST(post({}, { cookie: inboxCookie, "sec-fetch-site": "same-origin" }));
     // 307 keeps the POST, so the browser posts the same-origin form on to /account/sign-out, which gets the account
     // cookie (Path=/account) that /inbox/sign-out never sees.
@@ -474,8 +475,10 @@ describe("/account entry point", () => {
     const mine = await verifiedAccount("linkout@acct.example.test");
     const [loc] = await addLocations(mine.businessId, "Only");
     const inboxCookie = cookieOf(await home.GET(nav(mine.cookie)));
-    // Same session, as if it came from an emailed link: no account behind it.
-    await db.update(s.ownerSessions).set({ accountId: null }).where(eq(s.ownerSessions.locationId, loc.id));
+    // Same session, as if it came from an emailed link to the account's own address: still tied to the account (so a
+    // password reset ends it) but not opened from /account, so its Sign out ends only the inbox (A-78-1).
+    await db.update(s.ownerSessions).set({ openedFromAccount: false }).where(eq(s.ownerSessions.locationId, loc.id));
+    expect((await sessionsFor(loc.id))[0].accountId).toBe(mine.accountId);
     const out = await inboxSignOut.POST(post({}, { cookie: inboxCookie, "sec-fetch-site": "same-origin" }));
     expect(out.status).toBe(200);
     expect(await out.text()).toContain("You are signed out.");

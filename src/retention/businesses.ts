@@ -3,8 +3,12 @@
 // a daily run that comes a day late still deletes in time (same margin as the review purge, src/reviews/purge.ts).
 //
 // Deleting the business row deletes everything under it by cascade: locations, customers, visits, review requests,
-// reviews, reply drafts, owner sessions, the owner account and its tokens and sessions, Google tokens, sheet sources,
-// consent attestations, hosted opt-in records and location-level opt-outs.
+// reviews, reply drafts, owner sessions, Google tokens, sheet sources, consent attestations, hosted opt-in records,
+// location-level opt-outs and every account_businesses link to it.
+//
+// A login (owner_accounts) that signed up with the business is first moved to another business it is linked to, so
+// it keeps access to that business (FR-25, owner decision 2026-11-30): see moveLogins. A login with no other business
+// it can move to is deleted with the business, with its tokens and sessions, as before.
 //
 // What is kept, on purpose:
 // - Platform-wide opt-outs (suppression_list rows with no location): an opt-out must keep blocking that phone or email
@@ -20,9 +24,9 @@
 //
 // Not done here: revoking Google access. SPEC says tokens are revoked on offboarding (FR-20), which happens at
 // offboarding time, not 30 days later. Deleting the business deletes our encrypted copy of the token.
-import { and, asc, eq, inArray, lte } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
-import { auditLog, businesses } from "../db/schema";
+import { accountBusinesses, auditLog, businesses, ownerAccounts } from "../db/schema";
 import {
   countsTowardStop,
   logPurgeFailure,
@@ -87,6 +91,7 @@ async function purgeOne(db: Db, id: string, cutoff: Date): Promise<boolean> {
       .where(and(eq(businesses.id, id), eq(businesses.status, "offboarded"), lte(businesses.offboardedAt, cutoff)))
       .for("update");
     if (!b) return false;
+    await moveLogins(tx, b.id, cutoff);
     await tx.delete(businesses).where(inArray(businesses.id, [b.id]));
     await tx.insert(auditLog).values({
       entity: "business",
@@ -97,4 +102,64 @@ async function purgeOne(db: Db, id: string, cutoff: Date): Promise<boolean> {
     });
     return true;
   });
+}
+
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+// FR-25 (owner decision 2026-11-30): before a business is deleted, each login that signed up with it
+// (owner_accounts.business_id) is moved to another business it is linked to, so it keeps access to that business,
+// its account sessions and its links. Runs in the purge's per-business transaction, so a failure rolls the move back
+// with the delete, and a retry simply does it again (a moved login no longer points at this business).
+//
+// The business it moves to is one of its account_businesses links, which therefore already has a row, and must:
+// - not be this business, or another business this purge is due to delete (offboarded on or before the cutoff);
+// - not already be another login's sign-up business: owner_accounts.business_id is unique (migration 0008), and
+//   dropping that is a schema change for the owner to decide. Such a login is deleted with the business, as before.
+// Among those, a business that is not offboarded comes first, then the oldest link, then the lowest business ID.
+//
+// Audit rows carry IDs only.
+async function moveLogins(tx: Tx, businessId: string, cutoff: Date) {
+  const logins = await tx
+    .select({ id: ownerAccounts.id })
+    .from(ownerAccounts)
+    .where(eq(ownerAccounts.businessId, businessId))
+    .for("update");
+  for (const { id: accountId } of logins) {
+    const [to] = await tx
+      .select({ businessId: accountBusinesses.businessId })
+      .from(accountBusinesses)
+      .innerJoin(businesses, eq(businesses.id, accountBusinesses.businessId))
+      .where(
+        and(
+          eq(accountBusinesses.accountId, accountId),
+          ne(accountBusinesses.businessId, businessId),
+          or(ne(businesses.status, "offboarded"), isNull(businesses.offboardedAt), gt(businesses.offboardedAt, cutoff)),
+          sql`not exists (select 1 from ${ownerAccounts} o where o.business_id = ${accountBusinesses.businessId})`,
+        ),
+      )
+      .orderBy(
+        sql`${businesses.status} = 'offboarded'`,
+        asc(accountBusinesses.createdAt),
+        asc(accountBusinesses.businessId),
+      )
+      .limit(1);
+    if (to) {
+      await tx.update(ownerAccounts).set({ businessId: to.businessId }).where(eq(ownerAccounts.id, accountId));
+      await tx.insert(auditLog).values({
+        entity: "owner_account",
+        entityId: accountId,
+        action: "sign_up_business_moved",
+        actor: ACTOR,
+        detail: `from=${businessId} to=${to.businessId}`,
+      });
+    } else {
+      await tx.insert(auditLog).values({
+        entity: "owner_account",
+        entityId: accountId,
+        action: "purged",
+        actor: ACTOR,
+        detail: `reason=sign_up_business_purged business=${businessId}`,
+      });
+    }
+  }
 }
