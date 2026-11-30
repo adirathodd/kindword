@@ -1,7 +1,9 @@
 // Runs against the Postgres in DATABASE_URL. Fake data only: example.test emails, 555-01xx numbers.
-import { eq, inArray, like, sql } from "drizzle-orm";
+import { createHash, randomBytes } from "node:crypto";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { getAccountSession, linkedBusinessIds } from "../accounts/accounts";
 import { db } from "../db/client";
 import * as s from "../db/schema";
 import { purgeOffboardedBusinesses } from "./businesses";
@@ -144,6 +146,166 @@ describe("offboarded_at trigger", () => {
     expect((await get(off.id)).offboardedAt).toBeInstanceOf(Date);
     const live = await business("live", daysAgo(5)); // a stray value is cleared
     expect((await get(live.id)).offboardedAt).toBeNull();
+  });
+});
+
+// FR-25 helpers: a login inserted directly (no password hashing), its links, sessions and a location with an inbox.
+async function login(businessId: string) {
+  const email = `login-${RUN}-${++n}@example.test`;
+  const [a] = await db
+    .insert(s.ownerAccounts)
+    .values({
+      businessId,
+      name: "Owner",
+      email,
+      normalizedEmail: email,
+      passwordHash: "not-a-real-hash",
+      termsVersion: "test",
+      termsAcceptedAt: daysAgo(90),
+    })
+    .returning();
+  await link(a.id, businessId, daysAgo(90)); // signUp writes this row too
+  return a.id;
+}
+const link = (accountId: string, businessId: string, createdAt: Date) =>
+  db.insert(s.accountBusinesses).values({ accountId, businessId, createdAt });
+async function accountSession(accountId: string) {
+  const secret = randomBytes(32).toString("base64url");
+  await db.insert(s.accountSessions).values({
+    accountId,
+    sessionTokenHash: createHash("sha256").update(secret).digest("hex"),
+    expiresAt: new Date(NOW.getTime() + DAY),
+  });
+  return secret;
+}
+async function inbox(businessId: string, accountId: string) {
+  const [l] = await db
+    .insert(s.locations)
+    .values({ businessId, name: "Main", timezone: "America/New_York", reviewLink: "https://g.page/r/test" })
+    .returning();
+  await db.insert(s.ownerSessions).values({
+    locationId: l.id,
+    ownerEmail: "owner@example.test",
+    loginTokenHash: `inbox-${RUN}-${++n}`,
+    tokenExpiresAt: NOW,
+    accountId,
+  });
+  return l.id;
+}
+const account = async (id: string) => (await db.select().from(s.ownerAccounts).where(eq(s.ownerAccounts.id, id)))[0];
+const accountAudits = (id: string) =>
+  db
+    .select({ action: s.auditLog.action, actor: s.auditLog.actor, detail: s.auditLog.detail })
+    .from(s.auditLog)
+    .where(and(eq(s.auditLog.entity, "owner_account"), eq(s.auditLog.entityId, id)));
+
+describe("purgeOffboardedBusinesses: a login on the deleted business (FR-25, owner 2026-11-30)", () => {
+  it("moves the login to its oldest other linked business, keeping its links and sessions there", async () => {
+    const gone = await business("offboarded", daysAgo(40));
+    const older = await business("live");
+    const newer = await business("live");
+    const a = await login(gone.id);
+    await link(a, newer.id, daysAgo(5));
+    await link(a, older.id, daysAgo(20));
+    const secret = await accountSession(a);
+    const goneLoc = await inbox(gone.id, a);
+    const keptLoc = await inbox(older.id, a);
+
+    await purgeOffboardedBusinesses({ now: NOW });
+
+    expect(await get(gone.id)).toBeUndefined();
+    expect((await account(a)).businessId).toBe(older.id);
+    expect(await linkedBusinessIds(a)).toEqual(new Set([older.id, newer.id]));
+    expect(await getAccountSession(secret)).toMatchObject({ accountId: a, businessId: older.id });
+    expect(await db.select().from(s.ownerSessions).where(eq(s.ownerSessions.locationId, goneLoc))).toHaveLength(0);
+    expect(await db.select().from(s.ownerSessions).where(eq(s.ownerSessions.locationId, keptLoc))).toHaveLength(1);
+    expect(await accountAudits(a)).toEqual([
+      { action: "sign_up_business_moved", actor: "system:retention", detail: `from=${gone.id} to=${older.id}` },
+    ]);
+
+    // A retry or the next run finds nothing more to do.
+    await purgeOffboardedBusinesses({ now: NOW });
+    expect((await account(a)).businessId).toBe(older.id);
+    expect(await accountAudits(a)).toHaveLength(1);
+  });
+
+  it("prefers a business that is not offboarded, and never picks one this purge deletes or another login's", async () => {
+    const gone = await business("offboarded", daysAgo(40));
+    const alsoDue = await business("offboarded", daysAgo(35));
+    const leaving = await business("offboarded", daysAgo(3)); // offboarded, not yet due
+    const taken = await business("live");
+    const live = await business("onboarding");
+    await login(taken.id); // another login signed up with it
+    const a = await login(gone.id);
+    await link(a, alsoDue.id, daysAgo(80));
+    await link(a, taken.id, daysAgo(70));
+    await link(a, leaving.id, daysAgo(60));
+    await link(a, live.id, daysAgo(1));
+
+    await purgeOffboardedBusinesses({ now: NOW });
+    expect((await account(a)).businessId).toBe(live.id);
+    expect(await linkedBusinessIds(a)).toEqual(new Set([taken.id, leaving.id, live.id]));
+  });
+
+  it("moves to an offboarded business not yet due when that is the only one left", async () => {
+    const gone = await business("offboarded", daysAgo(40));
+    const leaving = await business("offboarded", daysAgo(3));
+    const a = await login(gone.id);
+    await link(a, leaving.id, daysAgo(10));
+
+    await purgeOffboardedBusinesses({ now: NOW });
+    expect((await account(a)).businessId).toBe(leaving.id);
+    expect(await get(leaving.id)).toBeDefined();
+  });
+
+  it("deletes a login with no other business it can move to, with its sessions, and audits it by ID", async () => {
+    const gone = await business("offboarded", daysAgo(40));
+    const alsoDue = await business("offboarded", daysAgo(50));
+    const taken = await business("live");
+    await login(taken.id);
+    const a = await login(gone.id);
+    await link(a, alsoDue.id, daysAgo(30));
+    await link(a, taken.id, daysAgo(30));
+    await accountSession(a);
+
+    await purgeOffboardedBusinesses({ now: NOW });
+    expect(await account(a)).toBeUndefined();
+    expect(await db.select().from(s.accountSessions).where(eq(s.accountSessions.accountId, a))).toHaveLength(0);
+    expect(await db.select().from(s.accountBusinesses).where(eq(s.accountBusinesses.accountId, a))).toHaveLength(0);
+    expect(await get(taken.id)).toBeDefined();
+    expect(await accountAudits(a)).toEqual([
+      {
+        action: "purged",
+        actor: "system:retention",
+        detail: `reason=sign_up_business_purged business=${gone.id}`,
+      },
+    ]);
+  });
+
+  it("rolls the move back with a failed delete, and moves the login on the retry", async () => {
+    const gone = await business("offboarded", daysAgo(40));
+    const other = await business("live");
+    const a = await login(gone.id);
+    await link(a, other.id, daysAgo(10));
+    const fn = `test_block_move_${RUN}`;
+    await db.execute(
+      sql.raw(`create function ${fn}() returns trigger language plpgsql as $$ begin
+        if old.id = '${gone.id}' then raise exception 'blocked'; end if;
+        return old; end $$;
+        create trigger ${fn} before delete on businesses for each row execute function ${fn}();`),
+    );
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(purgeOffboardedBusinesses({ now: NOW })).rejects.toBeInstanceOf(RetentionPurgeIncompleteError);
+      expect((await account(a)).businessId).toBe(gone.id);
+      expect(await accountAudits(a)).toHaveLength(0);
+    } finally {
+      errors.mockRestore();
+      await db.execute(sql.raw(`drop trigger if exists ${fn} on businesses; drop function if exists ${fn}();`));
+    }
+    await purgeOffboardedBusinesses({ now: NOW });
+    expect((await account(a)).businessId).toBe(other.id);
+    expect(await accountAudits(a)).toHaveLength(1);
   });
 });
 
