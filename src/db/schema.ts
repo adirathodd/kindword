@@ -302,6 +302,10 @@ export const ownerSessions = pgTable(
     revokedAt: ts("revoked_at"),
     // Set when the session was opened from a signed-in owner account (FR-24), so a password reset can end it.
     accountId: uuid("account_id").references(() => ownerAccounts.id, { onDelete: "cascade" }),
+    // True only for a session opened from the owner's account page (/account, openInbox): signing out of that inbox
+    // also ends the account session on this device. An emailed sign-in link keeps false even when accountId is set
+    // (the link went to the account's own address), so its Sign out ends only that inbox (Security, audit A-78-1).
+    openedFromAccount: boolean("opened_from_account").notNull().default(false),
   },
   (t) => [
     unique().on(t.id, t.locationId),
@@ -415,7 +419,8 @@ export const sheetSources = pgTable("sheet_sources", {
 });
 
 // Self-serve owner accounts (SPEC FR-24). business_id is the business the login signed up with; further businesses come
-// from account_businesses (FR-25). Passwords are stored only as Argon2id
+// from account_businesses (FR-25). When the offboarding purge deletes that business, a login linked to another business
+// is moved to it first (src/retention/businesses.ts). Passwords are stored only as Argon2id
 // hashes; emails, tokens and hashes are never logged.
 export const accountTokenPurpose = pgEnum("account_token_purpose", ["verify_email", "reset_password"]);
 
@@ -444,8 +449,8 @@ export const ownerAccounts = pgTable("owner_accounts", {
 // authorization_ref (D-18): the operator's reference to the business's signed authorization for this login (for
 // example the signed document's ID), required when the operator links a further business; up to 200 characters of
 // trimmed plain text. Null only for the login's own sign-up business (owner_accounts.business_id), which needs no
-// separate authorization. A trigger (migration 0022) refuses a new row, or a change of the reference or the link,
-// that leaves a further business without one; rows from before 0022 are not re-checked.
+// separate authorization. A trigger (migration 0023) refuses a new row, or a change of the reference or the link,
+// that leaves a further business without one; rows from before 0023 are not re-checked.
 export const accountBusinesses = pgTable(
   "account_businesses",
   {

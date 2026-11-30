@@ -1,5 +1,5 @@
 {
-  "id": "1f65fcc6-2b34-44a9-bdc4-4bf021627adc",
+  "id": "c2c93674-fcb4-4558-b0f0-b5932d7b06e4",
   "prevId": "b0b7ee5e-35bf-46c6-808d-ee099fa8c133",
   "version": "7",
   "dialect": "postgresql",
@@ -22,12 +22,6 @@
         },
         "nickname": {
           "name": "nickname",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "authorization_ref": {
-          "name": "authorization_ref",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -100,10 +94,6 @@
         "nickname_plain_text": {
           "name": "nickname_plain_text",
           "value": "\"account_businesses\".\"nickname\" is null or (char_length(\"account_businesses\".\"nickname\") between 1 and 40 and \"account_businesses\".\"nickname\" = btrim(\"account_businesses\".\"nickname\") and \"account_businesses\".\"nickname\" !~ '[[:cntrl:]]')"
-        },
-        "authorization_ref_plain_text": {
-          "name": "authorization_ref_plain_text",
-          "value": "\"account_businesses\".\"authorization_ref\" is null or (char_length(\"account_businesses\".\"authorization_ref\") between 1 and 200 and \"account_businesses\".\"authorization_ref\" = btrim(\"account_businesses\".\"authorization_ref\") and \"account_businesses\".\"authorization_ref\" !~ '[[:cntrl:]]')"
         }
       },
       "isRLSEnabled": false
@@ -1386,6 +1376,13 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "opened_from_account": {
+          "name": "opened_from_account",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {},

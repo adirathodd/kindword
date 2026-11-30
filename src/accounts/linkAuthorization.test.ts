@@ -1,5 +1,5 @@
 // D-18: linking a further business to a login needs an authorization reference, stored with the link, in the
-// function and in the database (migration 0022). Against the Postgres in DATABASE_URL. Fake data only: logins are
+// function and in the database (migration 0023). Against the Postgres in DATABASE_URL. Fake data only: logins are
 // inserted directly with a placeholder password hash, and every reference is made up.
 import { and, eq, like, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -134,7 +134,7 @@ describe("linkBusinessToAccount needs an authorization reference (D-18)", () => 
   });
 });
 
-describe("the database enforces the reference (migration 0022)", () => {
+describe("the database enforces the reference (migration 0023)", () => {
   it("refuses a link row for a further business without a reference", async () => {
     const o = await login();
     const second = await business();
@@ -181,10 +181,10 @@ describe("the database enforces the reference (migration 0022)", () => {
     expect(await row(o.accountId, second)).toMatchObject({ nickname: "North", authorizationRef: "DOC-7" });
   });
 
-  it("a link row from before 0022 without a reference is not re-checked when only its nickname changes", async () => {
+  it("a link row from before 0023 without a reference is not re-checked when only its nickname changes", async () => {
     const o = await login();
     const second = await business();
-    // Simulate a pre-0022 row: write it with the trigger off for this transaction only.
+    // Simulate a pre-0023 row: write it with the trigger off for this transaction only.
     await db.transaction(async (tx) => {
       await tx.execute(sql`set local session_replication_role = replica`);
       await tx.insert(s.accountBusinesses).values({ accountId: o.accountId, businessId: second });
