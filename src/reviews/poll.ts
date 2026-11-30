@@ -6,6 +6,10 @@
 // - A new review without a reply is inserted, ready for drafting (src/reviews/draft.ts).
 // - A known review that now has a reply on Google closes every open draft for it (answered_on_google, D-6): the owner
 //   acted on Google, so the draft leaves the inbox and digest and can never be posted over the owner's reply.
+// - A known review whose Google reply was removed is stored with has_reply = false and audited once
+//   (reply_removed_on_google, IDs only). That re-opens drafting: the next drafting run writes a new draft for the
+//   owner to approve, because a draft closed as answered_on_google no longer counts (src/reviews/draft.ts; Flow 3
+//   step 5, decided 2026-11-30).
 // - A new review the business already answered on Google is not stored: nothing would use it, and we collect the
 //   minimum (SPEC Security). If Google later shows the reply removed, the next run stores it like any new review.
 // Every run reads every review, so a missed run is caught up by the next one (FR-11 "catching up on missed runs").
@@ -138,6 +142,34 @@ async function store(locationId: string, found: GoogleReview[], now: Date, db: D
         hasReply: r.hasReply,
         fetchedAt: now,
       });
+
+      // A reply removed on Google: flip has_reply first, only where it is still true, so two overlapping runs audit
+      // it once (the second waits on the row lock, then matches nothing).
+      const removed = batch.filter((r) => known.has(r.reviewId) && !r.hasReply).map((r) => r.reviewId);
+      if (removed.length) {
+        const reopened = await tx
+          .update(reviews)
+          .set({ hasReply: false })
+          .where(
+            and(
+              eq(reviews.locationId, locationId),
+              inArray(reviews.googleReviewId, removed),
+              eq(reviews.hasReply, true),
+            ),
+          )
+          .returning({ id: reviews.id });
+        if (reopened.length)
+          await tx.insert(auditLog).values(
+            reopened.map((v) => ({
+              locationId,
+              entity: "review",
+              entityId: v.id,
+              action: "reply_removed_on_google",
+              actor: ACTOR,
+              at: now,
+            })),
+          );
+      }
 
       for (const r of batch.filter((r) => known.has(r.reviewId)))
         await tx

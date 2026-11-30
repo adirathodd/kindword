@@ -11,6 +11,8 @@ import {
   type ReviewSourceLocation,
 } from "../google/businessProfile";
 import { encryptRefreshToken } from "../google/tokenCrypto";
+import type { DraftModel } from "../ai/provider";
+import { draftPendingReviews } from "./draft";
 import { purgeExpiredReviews } from "./purge";
 import { pollReviews } from "./poll";
 
@@ -179,6 +181,56 @@ describe("pollReviews", () => {
     const closed = await audit(t.locationId, "closed");
     expect(closed.map((a) => a.entityId).sort()).toEqual([drafts[0].id, drafts[1].id].sort());
     expect(closed.every((a) => a.detail === "reason=answered_on_google")).toBe(true);
+  });
+
+  it("re-opens drafting when the owner's Google reply is removed, audited once with IDs only (D-6, 2026-11-30)", async () => {
+    const t = await connected();
+    const id = `R1-${t.locationId}`;
+    const reviews = [g(id)];
+    const source = new FakeSource(new Map([[t.googleLocationId, reviews]]));
+    let replies = 0;
+    const model: DraftModel = {
+      model: "fake-model",
+      writeReply: async () => (replies++, "Thank you for the kind words. We are glad it went well."),
+      classifyReview: async () => [],
+    };
+    const draft = () => draftPendingReviews(model, { locationId: t.locationId, now: NOW });
+    const drafts = async () =>
+      (await db.select().from(s.replyDrafts).where(eq(s.replyDrafts.locationId, t.locationId)))
+        .map((d) => d.status)
+        .sort();
+
+    await pollReviews({ source, tokenSecret: SECRET, now: NOW });
+    await draft();
+    expect(await drafts()).toEqual(["awaiting_owner"]);
+
+    // The owner answers on Google: our draft closes and nothing new is drafted.
+    reviews[0] = g(id, { hasReply: true });
+    await pollReviews({ source, tokenSecret: SECRET, now: NOW });
+    await draft();
+    expect(await drafts()).toEqual(["answered_on_google"]);
+    expect(await audit(t.locationId, "reply_removed_on_google")).toEqual([]);
+
+    // The owner deletes that Google reply: the next poll re-opens drafting, and a new draft goes to the inbox.
+    reviews[0] = g(id);
+    await Promise.all([
+      pollReviews({ source, tokenSecret: SECRET, now: NOW }),
+      pollReviews({ source, tokenSecret: SECRET, now: NOW }),
+    ]);
+    const [row] = await stored(t.locationId);
+    expect(row.hasReply).toBe(false);
+    const removed = await audit(t.locationId, "reply_removed_on_google");
+    expect(removed).toMatchObject([{ entity: "review", entityId: row.id, actor: "system:review_poll", detail: null }]);
+    await draft();
+    await draft();
+    expect(await drafts()).toEqual(["answered_on_google", "awaiting_owner"]);
+    expect(replies).toBe(2);
+
+    // Polling again with no change neither audits nor drafts again.
+    await pollReviews({ source, tokenSecret: SECRET, now: NOW });
+    await draft();
+    expect(await audit(t.locationId, "reply_removed_on_google")).toHaveLength(1);
+    expect(await drafts()).toEqual(["answered_on_google", "awaiting_owner"]);
   });
 
   it("does not store a new review the business already answered on Google", async () => {

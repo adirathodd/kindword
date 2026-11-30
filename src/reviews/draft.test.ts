@@ -392,6 +392,79 @@ describe("draftPendingReviews (FR-12, FR-16)", () => {
     expect(await draftsOf(o)).toHaveLength(0);
   });
 
+  it("drafts again once a reply the owner made on Google is removed (D-6, decided 2026-11-30)", async () => {
+    const loc = await makeLocation();
+    const closed = async (reviewId: string, status: (typeof s.draftStatus.enumValues)[number]) =>
+      db.insert(s.replyDrafts).values({
+        reviewId,
+        locationId: loc,
+        draftText: "Old.",
+        status,
+        model: "m",
+        promptVersion: 1,
+      });
+    // Answered on Google and still answered: no new draft.
+    const stillAnswered = await review(loc, { hasReply: true });
+    await closed(stillAnswered, "answered_on_google");
+    // The Google reply was removed (the poll stored has_reply = false): a new draft for the owner.
+    const removed = await review(loc);
+    await closed(removed, "answered_on_google");
+    // Removed twice over (closed, redrafted, answered again, removed again): one more draft.
+    const twice = await review(loc);
+    await closed(twice, "answered_on_google");
+    await closed(twice, "answered_on_google");
+    // Any other draft still blocks a new one, even next to a closed one.
+    const rejectedLater = await review(loc);
+    await closed(rejectedLater, "answered_on_google");
+    await closed(rejectedLater, "rejected");
+    const posted = await review(loc);
+    await closed(posted, "answered_on_google");
+    await closed(posted, "posted");
+
+    const model = new FakeModel();
+    const res = await draftPendingReviews(model, { locationId: loc, now: NOW });
+    expect(res).toMatchObject({ drafted: 2, held: 0, failed: 0 });
+    const statuses = async (id: string) => (await draftsOf(id)).map((d) => d.status).sort();
+    expect(await statuses(stillAnswered)).toEqual(["answered_on_google"]);
+    expect(await statuses(removed)).toEqual(["answered_on_google", "awaiting_owner"]);
+    expect(await statuses(twice)).toEqual(["answered_on_google", "answered_on_google", "awaiting_owner"]);
+    expect(await statuses(rejectedLater)).toEqual(["answered_on_google", "rejected"]);
+    expect(await statuses(posted)).toEqual(["answered_on_google", "posted"]);
+
+    // The new draft is in the inbox as usual; the closed one is not.
+    const inbox = await listInbox({ sessionId: "00000000-0000-0000-0000-000000000000", locationId: loc }, { now: NOW });
+    const fresh = (await draftsOf(removed)).find((d) => d.status === "awaiting_owner")!;
+    expect(inbox.pending.map((i) => i.draftId)).toContain(fresh.id);
+
+    // Idempotent: a rerun, or two at once, adds nothing.
+    await Promise.all([
+      draftPendingReviews(model, { locationId: loc, now: NOW }),
+      draftPendingReviews(model, { locationId: loc, now: NOW }),
+    ]);
+    expect(model.replies).toHaveLength(2);
+    expect(await draftsOf(removed)).toHaveLength(2);
+  });
+
+  it("writes one new draft when two runs race on a re-opened review", async () => {
+    const loc = await makeLocation();
+    const id = await review(loc);
+    await db.insert(s.replyDrafts).values({
+      reviewId: id,
+      locationId: loc,
+      draftText: "Old.",
+      status: "answered_on_google",
+      model: "m",
+      promptVersion: 1,
+    });
+    const model = new FakeModel();
+    const [a, b] = await Promise.all([
+      draftPendingReviews(model, { locationId: loc, now: NOW }),
+      draftPendingReviews(model, { locationId: loc, now: NOW }),
+    ]);
+    expect(a.drafted + b.drafted).toBe(1);
+    expect((await draftsOf(id)).map((d) => d.status).sort()).toEqual(["answered_on_google", "awaiting_owner"]);
+  });
+
   it("drafts for a business still onboarding (the owner's test run)", async () => {
     const loc = await makeLocation({ status: "onboarding" });
     const id = await review(loc);

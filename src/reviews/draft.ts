@@ -1,9 +1,12 @@
 // AI reply drafts and risk flags (SPEC FR-12, FR-16; AI reply generation; Flow 3 step 2). For each stored review that
-// has no reply on Google and no draft yet, write one draft in the business's tone and the review's language, flag
+// has no reply on Google and no live draft yet, write one draft in the business's tone and the review's language, flag
 // risky reviews, and post-check the draft. A flagged or failed-check draft is stored as held (no one-tap Approve);
 // every other draft goes to the owner as awaiting_owner. Nothing here posts anything.
+// A draft closed as answered_on_google (the owner replied on Google, D-6) does not count: if that Google reply is
+// later removed, the poll stores has_reply = false and the next run writes a new draft for the owner to approve
+// (Flow 3 step 5, decided 2026-11-30). Any other draft (open, rejected, posted) keeps the review from being redrafted.
 // Fail safe: when the risk check cannot run, the draft is held. The audit log gets IDs and actions only.
-import { and, asc, count, eq, notExists, notInArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, ne, notExists, notInArray, sql } from "drizzle-orm";
 import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
 import { auditLog, businesses, locations, replyDrafts, reviews } from "../db/schema";
 import {
@@ -196,7 +199,11 @@ export type DraftResult = {
   providerError: boolean;
 };
 
-// Drafts replies for reviews that need one. Idempotent: a review gets at most one draft, even when two runs overlap.
+// A draft that keeps its review from being drafted again: every status except answered_on_google (see the top).
+const liveDraft = ne(replyDrafts.status, "answered_on_google");
+
+// Drafts replies for reviews that need one. Idempotent: a review gets at most one live draft, even when two runs
+// overlap.
 // Businesses that are paused or offboarded are skipped (FR-20).
 export async function draftPendingReviews(
   model: DraftModel,
@@ -230,7 +237,7 @@ export async function draftPendingReviews(
           db
             .select({ x: sql`1` })
             .from(replyDrafts)
-            .where(eq(replyDrafts.reviewId, reviews.id)),
+            .where(and(eq(replyDrafts.reviewId, reviews.id), liveDraft)),
         ),
         // Stop retrying a review the model keeps failing on (refusals, see causedByReview); the owner can still answer it.
         sql`(select count(*) from ${auditLog} where ${auditLog.entity} = 'review' and ${auditLog.entityId} = ${reviews.id} and ${auditLog.action} = 'draft_failed') < ${MAX_DRAFT_FAILURES}`,
@@ -295,7 +302,10 @@ async function draftOne(model: DraftModel, r: Pending, now: Date, db: Db) {
   return db.transaction(async (tx) => {
     // Overlapping runs: the second waits here, then sees the first one's draft and writes nothing.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`reply_drafts:${r.reviewId}`}))`);
-    const [{ n }] = await tx.select({ n: count() }).from(replyDrafts).where(eq(replyDrafts.reviewId, r.reviewId));
+    const [{ n }] = await tx
+      .select({ n: count() })
+      .from(replyDrafts)
+      .where(and(eq(replyDrafts.reviewId, r.reviewId), liveDraft));
     if (n > 0) return "skipped" as const;
     const [current] = await tx
       .select({ id: reviews.id })
