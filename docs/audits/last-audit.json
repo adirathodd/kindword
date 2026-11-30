@@ -1,39 +1,54 @@
 {
-  "audit_id": "audit-2026-11-29-04",
+  "audit_id": "audit-2026-11-29-05",
   "started_at": "2026-11-29",
   "completed_at": "2026-11-29",
-  "status": "complete_fix_prs_open",
+  "status": "complete_no_findings",
   "target_branch": "main",
   "repository_note": "GitHub reports the repository as adirathodd/kindword; adirathodd/review-automation redirects.",
   "previous_audit": {
-    "audit_id": "audit-2026-11-29-03",
+    "audit_id": "audit-2026-11-29-04",
     "status": "complete_fix_prs_open",
-    "end_sha": "273d019698cd6494a3e64f71cecd298c1784c2e7",
-    "record": "this file before this audit (merged with #124)"
+    "end_sha": "e51c54dba02dc9e285525cec8f9e7599afeaee81",
+    "record": "this file before this audit (merged with #129)"
   },
   "baseline": {
-    "sha": "273d019698cd6494a3e64f71cecd298c1784c2e7",
+    "sha": "e51c54dba02dc9e285525cec8f9e7599afeaee81",
     "inferred": false,
-    "reasoning": "next_audit_starts_after of audit-2026-11-29-03"
+    "reasoning": "next_audit_starts_after of audit-2026-11-29-04"
   },
-  "end_sha": "e51c54dba02dc9e285525cec8f9e7599afeaee81",
-  "end_sha_note": "origin/main was e51c54d when this audit started and when it ended. 4 squash commits, linear, each from a merged PR; no direct commits.",
+  "end_sha": "43b9cb0d56ecfcbe7192a6a79366f0e2ed1b60ab",
+  "end_sha_note": "origin/main was 43b9cb0 when this audit started and ended. 4 squash commits, linear, each from a merged PR; no direct commits. #130 (SPEC sync rerun) merged into #127's branch, so its change reached main inside bc2760f.",
   "spec": {
     "file": "docs/SPEC.md",
     "note": "The Claude Doc was not read or written (no Claude Docs connector here). This audit does not edit the SPEC.",
     "changes_in_period": [
-      "#125 SPEC sync at 273d019: Implementation status for #112-#121, four new Decisions needed items, F-121-1 marked decided (adopt #122's rule)"
+      "#127 SPEC sync at e51c54d (with #130 folded in): status rows for #122/#123, Google least privilege row marked 'one coverage gap (noncompliant)' for F-123-1",
+      "#126 FR-25 SPEC notes: FR-13/FR-24/FR-25 status, owner_accounts and account_businesses data rows, D-14..D-18 marked decided, three new Decisions needed items (Nickname in owner emails; Offboarding a login's sign-up business; /account with one location across several businesses)"
     ]
   },
   "in_scope": [
     {
-      "pr": 124,
-      "title": "Audit record: audit-2026-11-29-03 (main 0cb8c97..273d019, 2 findings, fix PRs #122 #123)",
-      "url": "https://github.com/adirathodd/kindword/pull/124",
+      "pr": 127,
+      "title": "SPEC sync at main e51c54d (sync-2026-11-29-06)",
+      "url": "https://github.com/adirathodd/kindword/pull/127",
       "author": "adirathodd",
-      "merge_commit": "18aca85cc2cb1e9d1c296cdbfc852f9a1e55e583",
+      "merge_commit": "bc2760f",
       "merge_type": "squash",
-      "merged_at": "2026-11-29T15:55:05Z",
+      "merged_at": "2026-11-29T23:38:54Z",
+      "depends_on": "#130 merged into its branch first",
+      "changed_files": ["docs/SPEC.md", "docs/sync/last-sync.json", "docs/sync/proposed-spec-changes.md"],
+      "previously_audited": false,
+      "audit_status": "audited (docs only)",
+      "findings": []
+    },
+    {
+      "pr": 129,
+      "title": "Audit record: audit-2026-11-29-04 (main 273d019..e51c54d, 1 finding, fix PR #128)",
+      "url": "https://github.com/adirathodd/kindword/pull/129",
+      "author": "adirathodd",
+      "merge_commit": "9d8e5c4",
+      "merge_type": "squash",
+      "merged_at": "2026-11-29T23:38:58Z",
       "depends_on": "none",
       "changed_files": ["docs/audits/last-audit.json"],
       "previously_audited": false,
@@ -41,115 +56,98 @@
       "findings": []
     },
     {
-      "pr": 125,
-      "title": "SPEC sync at main 273d019 (sync-2026-11-29-03)",
-      "url": "https://github.com/adirathodd/kindword/pull/125",
+      "pr": 128,
+      "title": "Audit fix for #123: Google guard catches methods set by assignment or computed key (F-123-1)",
+      "url": "https://github.com/adirathodd/kindword/pull/128",
       "author": "adirathodd",
-      "merge_commit": "2a7ca9d2da8b2e250613a98638508cb96a4e7636",
+      "merge_commit": "88f3559",
       "merge_type": "squash",
-      "merged_at": "2026-11-29T15:55:10Z",
-      "depends_on": "none",
-      "changed_files": ["docs/SPEC.md", "docs/sync/last-sync.json", "docs/sync/proposed-spec-changes.md"],
-      "previously_audited": false,
-      "audit_status": "audited (docs only; used as the SPEC for #122/#123)",
+      "merged_at": "2026-11-29T23:39:03Z",
+      "depends_on": "#123",
+      "changed_files": ["src/google/endpointGuard.ts", "src/google/endpointGuard.test.ts"],
+      "previously_audited": "opened by audit-2026-11-29-04; diff re-checked as merged",
+      "audit_status": "audited (F-123-1 closed; O-123-1 limit unchanged)",
       "findings": []
     },
     {
-      "pr": 123,
-      "title": "Audit fix for #119: Google guard catches quoted and shorthand method keys (F-119-1)",
-      "url": "https://github.com/adirathodd/kindword/pull/123",
+      "pr": 126,
+      "title": "FR-25: multi-business owner accounts (business picker, nicknames, linked inboxes)",
+      "url": "https://github.com/adirathodd/kindword/pull/126",
       "author": "adirathodd",
-      "merge_commit": "a1c820b039550d0df7705d9e37373e13edb0e93d",
+      "merge_commit": "43b9cb0",
       "merge_type": "squash",
-      "merged_at": "2026-11-29T15:55:14Z",
-      "depends_on": "#119",
-      "changed_files": ["src/google/endpointGuard.ts", "src/google/endpointGuard.test.ts"],
-      "previously_audited": false,
-      "audit_status": "audited",
-      "findings": ["F-123-1"]
-    },
-    {
-      "pr": 122,
-      "title": "Audit fix for #121: review-content alert only when the daily purge should have deleted it (F-121-1)",
-      "url": "https://github.com/adirathodd/kindword/pull/122",
-      "author": "adirathodd",
-      "merge_commit": "e51c54dba02dc9e285525cec8f9e7599afeaee81",
-      "merge_type": "squash",
-      "merged_at": "2026-11-29T15:55:18Z",
-      "depends_on": "#121, #125 (owner decision)",
+      "merged_at": "2026-11-29T23:42:29Z",
+      "depends_on": "none (FR-24 accounts, #78 /account, #100 sign-out)",
       "changed_files": [
-        "src/notifications/operatorAlerts.ts",
-        "src/notifications/operatorAlerts.test.ts",
-        "src/reviews/purge.ts"
+        "drizzle/0021_sweet_lizard.sql",
+        "drizzle/meta/0021_snapshot.json",
+        "drizzle/meta/_journal.json",
+        "src/accounts/accounts.ts",
+        "src/accounts/http.ts",
+        "src/app/account/businesses.test.ts",
+        "src/app/account/businesses/[businessId]/nickname/route.ts",
+        "src/app/account/inbox/[locationId]/route.ts",
+        "src/app/account/route.ts",
+        "src/app/inbox/route.ts",
+        "src/db/schema.ts",
+        "src/inbox/http.ts",
+        "src/inbox/inbox.ts",
+        "src/inbox/linkRequest.ts",
+        "docs/SPEC.md"
       ],
       "previously_audited": false,
-      "audit_status": "audited (no findings; O-122-1)",
+      "audit_status": "audited (no verified findings; O-126-1, O-126-2)",
       "findings": []
     }
   ],
-  "not_in_scope": [
-    "open, unmerged PRs #49, #51 and #126 (FR-25): next cycle if merged",
-    "fix PR #128 opened by this audit"
-  ],
+  "not_in_scope": ["open, unmerged PRs (e.g. #49, #51): next cycle if merged"],
   "direct_commits_outside_prs": [],
   "worktrees": {
-    "note": "Linear squash history; each PR reviewed as a diff against its parent with callers traced on main e51c54d. One fix worktree (fix/audit-2026-11-29-04-pr123-method-assign from e51c54d). Only #123 needed remediation."
+    "note": "Linear squash history; each PR reviewed as a diff against its parent with callers traced on main 43b9cb0. No fix worktrees created: no verified bugs."
   },
-  "completed_stages": [
-    "scope_inventory",
-    "audit",
-    "verification",
-    "remediation",
-    "validation",
-    "fix_prs",
-    "mergeability",
-    "report"
-  ],
+  "completed_stages": ["scope_inventory", "audit", "verification", "validation", "report"],
   "spec_requirements_reviewed": [
-    "#122 Decisions (F-121-1, decided: adopt #122's rule) and Operator alert Built line: missedBy = min(now - 29.5 d, last purge finish - 15 min - 29 d); stopped = no purge run or last run older than JOB_MAX_AGE_MS.purge (26 h); the min is correct (within 11 h 45 min of a run every 29.5-day item was in that run's cutoff); job_runs is written after every run, ok or failed, so a failed review step leaves content that is alerted; FR-22 purge cutoff unchanged (DEFAULT_MARGIN_MS = 1 day); no review text or names in the alert",
-    "#123 Provider notes (methods pinned): F-123-1; quoted and shorthand keys verified caught; no false positives on the two real client modules (repo-wide guard test green)",
-    "#125: SPEC sync text checked against main 273d019; no requirement changes beyond the owner's F-121-1 decision",
-    "Hard constraints re-checked for the period: no new send paths, logs or stored personal data; no schema changes or migrations"
+    "FR-25 / Security tenant line: a session reaches only linked businesses. /account?business=, /account/inbox/<id>, /account/businesses/<id>/nickname all gate on linkedBusinesses (own business or account_businesses row); unlinked or unknown IDs get the same 404; inbox actions stay scoped by the session's location; no route uses AccountSession.businessId for access",
+    "D-14: linkBusinessToAccount is operator-only (no route calls it), refuses disabled logins and businesses not in onboarding atomically (INSERT ... SELECT with status filter), idempotent, audits IDs only",
+    "D-15: owner emails still go to businesses.owner_email (ownerEmails.recipients unchanged)",
+    "D-16: nickname per link, trimmed, at most 40 code points, blank clears, control/format characters refused in code; DB check (btrim, char_length 1..40, [[:cntrl:]]) can never reject a value the code accepts (probe: Postgres [[:cntrl:]] = U+0001..001F, 007F, 0080..009F, all Cc); audit rows carry IDs only; nickname shown only on /account and the inbox page; no customer-facing or Google-facing code reads account_businesses (grep)",
+    "D-17: resetPassword revokes every owner_session with the login's account_id (any linked business) and every account session",
+    "D-18: approvals stay location-scoped; nothing in #126 crosses businesses",
+    "FR-13 / D-2: /account sends a one-business, one-location login straight to its inbox (only on own navigation); the several-businesses case is the open Decisions item, not a violation",
+    "Security A-78-1: emailed links for a linked (non-own) business are not tied to the login, so their sign-out ends only that inbox; disabled login gets no emailed link for any business linked to it",
+    "Migrations: 0021 is additive (new table + backfill ON CONFLICT DO NOTHING); code tolerates the table being absent (42P01 fallback) since migrations run after deploy; drizzle-kit generate reports no drift",
+    "Hard constraints re-checked: no new send paths, no phone/message/review text in logs, no new stored personal data beyond the owner's own nickname",
+    "#128: F-123-1 assignment and computed-key forms caught; repo-wide guard test green",
+    "#127/#130: SPEC sync text checked against main e51c54d; no requirement changes"
   ],
-  "findings": [
-    {
-      "id": "F-123-1",
-      "pr": 123,
-      "classification": "gap left by #123 in the guard introduced by #119 (#123 fixed F-119-1 incompletely)",
-      "severity": "low",
-      "status": "fixed in #128 (open)",
-      "spec": "Provider notes, Google OAuth: a test fails the build if another Google host, path or HTTP method is used (methods pinned, decided 2026-11-29)",
-      "summary": "checkMethods read only object keys; a method set by assignment (init.method = \"DELETE\", o[\"method\"] = ..., ??=) or by a computed key ({ [\"method\"]: \"DELETE\" }) passed the build guard, and call() sends init.method.",
-      "evidence": "checkSourceFile on a businessProfile.ts fixture returned [] for each snippet on main e51c54d; new assertions fail without the fix (1 failed / 28 passed) and pass with it"
-    }
-  ],
+  "findings": [],
   "observations": [
     {
-      "id": "O-122-1",
-      "pr": 122,
-      "classification": "SPEC gap (owner decision)",
-      "severity": "tracked",
-      "status": "open",
-      "summary": "Under the decided rule, a stopped purge is recognised only when the last run is older than 26 h (JOB_MAX_AGE_MS.purge). With a daily run deleting at 29 days, if one 06:30 UTC run is missed, content last fetched just after the previous run's cutoff passes Google's 30 days around 06:30 the next day, and the alert fires about 08:31 (26 h after the last run), so it reports the breach rather than preceding it. Before #122 the age-only rule alerted ~12 h earlier but falsely for healthy content. Inherent to one daily run with a 1-day margin (purge.ts's comment that a run 'up to a day late still removes content in time' is not true for content fetched just after the previous cutoff). Options for the owner: run the review purge more often (e.g. hourly; the purge is idempotent), or treat the purge as stopped once the scheduled 06:30 run is ~30 min overdue. Not changed here: the owner adopted the current rule."
-    },
-    {
-      "id": "O-123-1",
-      "pr": 123,
-      "classification": "tooling limit",
+      "id": "O-126-1",
+      "pr": 126,
+      "classification": "UX nit (not a SPEC violation)",
       "severity": "nit",
-      "status": "documented",
-      "summary": "A regex guard cannot see a method key built at runtime ({ [k]: v } with k = \"method\", Reflect.set, spreads from other modules). The per-client runtime tests that check the requests actually made remain the backstop."
+      "status": "open",
+      "summary": "For a login with one business and one location, the inbox page's 'Your businesses' link goes to /account, which (same-origin navigation) opens a fresh inbox session and redirects straight back, so the link is a loop and such an owner can only reach the nickname form via /account?business=<id>. D-2 requires the redirect; FR-25's nickname is to tell several businesses apart, so nothing required is missing. Option: hide the link when the login has a single location, or have it go to /account?business=<id>."
     },
     {
-      "id": "O-125-1",
-      "pr": 125,
+      "id": "O-126-2",
+      "pr": 126,
+      "classification": "comment drift",
+      "severity": "nit",
+      "status": "open",
+      "summary": "src/notifications/ownerEmails.ts says recipients use 'the same eligibility as the emailed sign-in link', but since #126 the sign-in link also skips a business linked to a disabled login whose email requested it, while digest/low-rating/monthly emails still go to that business's owner_email. Consistent with D-15 (emails follow owner_email) and grants no access (emails link to /inbox, which needs a session); only the comment is now inexact. Owner may want to decide whether a disabled login's linked businesses should also stop owner emails."
+    },
+    {
+      "id": "O-127-1",
+      "pr": 127,
       "classification": "SPEC drift (status text)",
       "severity": "nit",
       "status": "open",
-      "summary": "SPEC Implementation status row 'Google least privilege' says 'one coverage gap (noncompliant)' and the Retention row may still mention F-121-1 as open; #122 and #123 have merged. Next SPEC sync should update both (and the Claude Doc); after #128 the row can say the remaining limit is O-123-1."
+      "summary": "SPEC Implementation status row 'Google least privilege' still says 'one coverage gap (noncompliant)' (#127/#130) but #128 (F-123-1 fix) merged at 88f3559. Next SPEC sync should set it back to Implemented, naming O-123-1 as the remaining tooling limit, and list #128; the Claude Doc needs the same edit. Supersedes O-125-1."
     }
   ],
-  "closed_in_period": ["F-119-1 (by #123; F-123-1 completes it)", "F-121-1 (by #122, owner decision in #125)"],
+  "closed_in_period": ["F-123-1 (by #128)"],
   "still_open_from_earlier_audits": [
     "O-92-1",
     "O-94-1",
@@ -180,37 +178,27 @@
     "O-116-1",
     "O-113-1",
     "O-113-2",
-    "O-117-1"
+    "O-117-1",
+    "O-122-1",
+    "O-125-1 (row now says noncompliant after #128 merged; see O-127-1)"
   ],
-  "spec_drift": ["O-125-1"],
-  "fix_prs": [
-    {
-      "pr": 128,
-      "url": "https://github.com/adirathodd/kindword/pull/128",
-      "branch": "fix/audit-2026-11-29-04-pr123-method-assign",
-      "base": "main e51c54d",
-      "remediates": [123, 119],
-      "findings": ["F-123-1"],
-      "files": ["src/google/endpointGuard.ts", "src/google/endpointGuard.test.ts"],
-      "mergeable": "independent"
-    }
-  ],
+  "spec_drift": ["O-127-1"],
+  "fix_prs": [],
   "validation": {
     "environment": "local Postgres 16 (CI uses 17); Node 24 via npx node@24; DATABASE_URL and UNSUBSCRIBE_SECRET as in CI",
-    "fix_128": {
-      "prettier": "clean",
-      "eslint": "clean",
-      "vitest": "842/842 passed",
-      "regression_before_fix": "1 failed / 28 passed (endpointGuard.test.ts)",
-      "next_build": "passed",
-      "schema": "no changes"
-    }
+    "main_43b9cb0": {
+      "vitest": "860/860 passed (46 files)",
+      "drizzle_kit_generate": "no schema changes",
+      "db_check_probe": "Postgres [[:cntrl:]] set is a subset of the code's refused set"
+    },
+    "not_run": "format:check, lint and next build on main were not rerun here: no code changes in this audit; CI check job ran on each merged PR"
   },
-  "merge_order": ["#128 and this record-only PR in any order (disjoint files)"],
+  "merge_order": ["this record-only PR only"],
   "unresolved": [
     "O-122-1 awaits an owner decision",
-    "O-125-1 for the next SPEC sync; Claude Doc edits still pending (no Claude Docs connector here)",
+    "O-127-1 for the next SPEC sync; Claude Doc edits still pending (no Claude Docs connector here)",
+    "FR-25 open Decisions items (nickname in owner emails; offboarding a login's sign-up business; /account with one location across several businesses)",
     "Items in still_open_from_earlier_audits"
   ],
-  "next_audit_starts_after": "e51c54dba02dc9e285525cec8f9e7599afeaee81"
+  "next_audit_starts_after": "43b9cb0d56ecfcbe7192a6a79366f0e2ed1b60ab"
 }
