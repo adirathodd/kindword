@@ -415,7 +415,8 @@ export const sheetSources = pgTable("sheet_sources", {
 });
 
 // Self-serve owner accounts (SPEC FR-24). business_id is the business the login signed up with; further businesses come
-// from account_businesses (FR-25). Passwords are stored only as Argon2id
+// from account_businesses (FR-25). When the offboarding purge deletes that business, a login linked to another business
+// is moved to it first (src/retention/businesses.ts). Passwords are stored only as Argon2id
 // hashes; emails, tokens and hashes are never logged.
 export const accountTokenPurpose = pgEnum("account_token_purpose", ["verify_email", "reset_password"]);
 
