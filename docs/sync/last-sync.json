@@ -1,25 +1,25 @@
 {
-  "sync_id": "sync-2026-11-29-08",
-  "synced_at": "2026-11-29 ~23:45-00:30 UTC (scheduled)",
+  "sync_id": "sync-2026-11-30-02",
+  "synced_at": "2026-11-30 ~05:30-06:30 UTC (scheduled)",
   "repository": "adirathodd/review-automation (GitHub reports adirathodd/kindword)",
   "target_branch": "main",
-  "audited_sha": "43b9cb0d56ecfcbe7192a6a79366f0e2ed1b60ab",
+  "audited_sha": "f7692cc6c703f6e967a47ecba2cf87731cfa6bbb",
   "main_moved_during_run": false,
   "previous_sync": {
-    "sync_id": "sync-2026-11-29-07",
-    "audited_sha": "e51c54dba02dc9e285525cec8f9e7599afeaee81",
+    "sync_id": "sync-2026-11-30-01",
+    "audited_sha": "885134fa989eba73c002386a588e5b74e7034262",
     "status": "complete_with_documented_discrepancies",
-    "pr": "#130 (merged into #127's branch; #127 squash-merged to main as bc2760f)"
+    "pr": "#138 (open, not merged; superseded by this sync, which carries its SPEC edits forward and updates them for #134, #139, #140, #141)"
   },
-  "commits_reviewed": "e51c54d..43b9cb0: bc2760f (#127, sync-06 and #130 sync-07, docs), 9d8e5c4 (#129, audit record audit-2026-11-29-04, docs), 88f3559 (#128, Google guard F-123-1 fix), 43b9cb0 (#126, FR-25 multi-business accounts, migration 0021, SPEC edits). Open PRs #49 and #51 not used as evidence",
+  "commits_reviewed": "43b9cb0..f7692cc: 4242afd (#132, sync-08, docs), 885134f (#133, owner decisions, SPEC only), 8080475 (#134, D-13 opt-out confirmation moves consent_evidence.last_text_at), 5e00454 (#139, D-6 removed Google reply re-opens drafting), e251d48 (#140, FR-25 offboarding purge moves a login), f7692cc (#141, A-78-1 owner_sessions.opened_from_account, migration 0022). Open PRs #49, #51, #135, #136, #137, #138, #142, #143 not used as evidence",
   "sources_of_truth": {
     "spec": "docs/SPEC.md and the Claude Doc https://claude.ai/artifact/2MP1j84JD2TXC7B8SwriPs, always kept in sync (D-1)",
     "status_and_priorities": "Notion: Kindword (v1.0), https://app.notion.com/p/420000200ba98170a686ee8e3cb40d3d",
     "sync_log": "Notion: SPEC sync log, https://app.notion.com/p/421000200ba9812c94dccabe099500f0",
-    "doc_status": "No Claude Docs connector in this session (the Doc is a Claude Docs document; the Artifact tool cannot write it); edits the Doc still needs: docs/sync/proposed-spec-changes.md"
+    "doc_status": "No Claude Docs connector in this session; edits the Doc still needs: docs/sync/proposed-spec-changes.md"
   },
-  "evidence": "Postgres 16, migrations 0000-0021 on a fresh database. Node 24.22.3: 860/860 tests pass (46 files), including the 18 FR-25 tests in src/app/account/businesses.test.ts. Node 22.23.5: 819/860, the 41 failures are all 'argon2 is not a function' or the Node 24.7 runtime test. F-123-1 rechecked with a throwaway test (not committed): in businessProfile.ts and googleSheets.ts, init.method = / ??= / ||= / &&=, o[\"method\"] = and { [\"method\"]: ... } now fail checkSourceFile; === comparisons and ternary reads do not; both files are clean as committed. FR-25 code read: migration 0021 (table, nickname check, backfill), linkBusinessToAccount (onboarding-only, atomic, audited, no caller), setNickname (app refuses \\p{Cc}\\p{Cf}; DB check refuses [[:cntrl:]] only), owner emails (digest, low-rating, monthly) do not use nicknames",
-  "requirements_reviewed": "All rows of Implementation status re-checked against the changed files; only FR-25, FR-13, FR-24 (edited by #126 itself, confirmed) and Google least privilege changed",
+  "evidence": "Postgres 16, migrations 0000-0022 on a fresh database. Node 22.23.5: 833/874 tests pass; the 41 failures are the known set (40 'argon2 is not a function', 1 Node 24.7 runtime test), which includes the #141 sign-out route tests. GitHub CI (Node 24) passed on f7692cc and the production migrate workflow (0022) succeeded. Code read: src/optout/optout.ts (#134), src/reviews/draft.ts and poll.ts (#139), src/retention/businesses.ts (#140), src/inbox/auth.ts, src/accounts/accounts.ts, drizzle/0022 (#141)",
+  "requirements_reviewed": "All Implementation status rows re-checked against the changed files; FR-11, FR-12, FR-13, FR-19, FR-20, FR-25 and Retention (Security) changed",
   "requirements": {
     "implemented": [
       "FR-3",
@@ -40,8 +40,10 @@
     "later": ["FR-4", "FR-21"],
     "noncompliant": [],
     "status_changes_since_last_sync": {
-      "FR-25": "Not implemented -> Partial (#126; missing: nickname in owner emails, pending decision; operator link UI with FR-1; drop owner_accounts.business_id later)",
-      "Google least privilege (Provider notes)": "Implemented, one coverage gap (noncompliant) -> Implemented (#128 fixes F-123-1)"
+      "Retention (Security)": "Implemented, one gap (noncompliant, sync-01) -> Implemented (#134)",
+      "FR-11": "Partial, noncompliant with D-6 (sync-01) -> Partial, D-6 re-drafting built (#139); still missing Google connect and manual fallback",
+      "FR-13": "Partial, noncompliant emailed-link sign-out (sync-01) -> Partial, sign-out rule met (#141)",
+      "FR-25": "Partial -> Partial: offboarding move built (#140); missing authorization reference (open #142), Flow 1 step / operator UI (FR-1), drop owner_accounts.business_id"
     },
     "bugs_on_main": [],
     "copy_mismatches": [
@@ -49,45 +51,50 @@
     ]
   },
   "spec_changes": [
-    "Header and Implementation status lead sentence: main 43b9cb0",
-    "Google least privilege row: Implemented (#86, #92, #119, #123, #128); F-123-1 gap sentence replaced by what #128 checks",
-    "FR-25 row: says exactly what the database check enforces (length, trim, control characters) versus the app (also invisible format characters)"
+    "Header and Implementation status lead sentence: main f7692cc",
+    "FR-11, FR-12, FR-13, FR-19, FR-20, FR-25, Retention (Security) rows",
+    "owner_accounts Data model row (#140)",
+    "Carried forward from #138: FR-25 'owner emails use official names' sentence and the Retention waitlist sentence"
   ],
-  "doc_edits_pending": "docs/sync/proposed-spec-changes.md (all earlier edits plus this sync's)",
-  "notion_changes": "See the SPEC sync log entry sync-2026-11-29-08",
-  "open_documentation_prs": ["this PR (sync-2026-11-29-08)"],
+  "spec_stale_until_143_merges": "Decisions needed items Reply removed on Google, Offboarding a login's sign-up business and Emailed-link sign-out still say 'Not built yet' on main; open #143 rewrites them (and the owner_sessions / account_businesses Data model rows). #143 also describes #142 (authorization_ref) as built, so merge it only after #142",
+  "doc_edits_pending": "docs/sync/proposed-spec-changes.md",
+  "notion_changes": "See the SPEC sync log entry sync-2026-11-30-02",
+  "open_documentation_prs": [
+    "this PR (sync-2026-11-30-02)",
+    "#143 (decision items for #139-#142)",
+    "#138 (superseded by this PR; close it)"
+  ],
   "open_decisions": [
-    "Waitlist retention start (O-116-1)",
-    "Reply removed on Google (O-113-2)",
-    "Last text for consent evidence (O-117-1, lawyer)",
+    "Removed Google replies that re-draft: owner answer recorded only in open #143",
     "Employer check",
     "Report data (ask Google)",
     "NY sales tax",
     "Google-connect location ID lookup (Notion)",
     "Bounce and complaint handling (Notion)",
-    "D-13 and D-18 wording for a lawyer",
-    "Five FR-25 questions from #126: nickname in owner emails; offboarding a login's sign-up business deletes the login; /account with one location across several businesses; approver authorization when linking (D-18, lawyer); emailed-link sign-out for the login's own business"
+    "Lawyer checks on D-13 (confirmation as a text) and D-18 (what the authorization must say)"
   ],
   "open_observations": [
     "O-1 no E.164 check on locations.sms_number",
     "O-2 sheet_sources attestation FK not tenant-scoped",
     "O-53-2 clicks can exceed sends",
-    "O-72-1, O-72-2, O-80-1, O-80-2, O-78-1, O-102-1, O-102-2 unchanged",
-    "O-113-1 (for the #49 review): a draft approved and posted by FR-15 whose post result is lost could be closed as answered_on_google by the next poll",
-    "Reply posting loop (#49) needs the pool-timeout rethrow once it merges",
+    "O-72-1, O-72-2, O-80-1, O-80-2, O-78-1, O-102-1, O-102-2, O-126-1 unchanged",
+    "O-113-1 (for #49): a posted draft whose post result is lost could be closed as answered_on_google",
+    "Reply posting loop (#49) needs the pool-timeout rethrow",
     "Method pinning is per module, not per path",
-    "O-126-1 (low): account_businesses.nickname_plain_text does not refuse invisible format characters (bidi overrides, zero-width); only setNickname does. SPEC row now says so; FR-25 says 'plain text' and the Hard constraints do not require it in the database, so recorded, no to-do"
+    "O-134-1 (low): #134 moves last_text_at when the confirmation becomes due, before it is sent; if ours later expires unsent, the record is kept slightly longer (documented in code, errs toward keeping evidence)",
+    "Duplicate open PRs: #135 duplicates merged #139; #136 (and audit record #137) duplicate merged #134"
   ],
   "owner_actions": [
-    "Point an uptime monitor outside Vercel at GET /api/status/jobs (#62)",
-    "Resend webhook for email.delivered (RESEND_WEBHOOK_SECRET, #66)",
-    "Copy the pending edits in docs/sync/proposed-spec-changes.md into the Claude Doc (now including #126's and this sync's)",
-    "Correct the Kindword terms 'Your account' sentence with the DRAFT review (FR-23)",
-    "Decide the five FR-25 questions from #126",
+    "Close #138 (superseded), #135 (done by #139) and #136 (done by #134); decide what to do with audit record #137",
+    "Merge #142 before #143",
+    "Copy the pending edits in docs/sync/proposed-spec-changes.md into the Claude Doc",
+    "Point an uptime monitor at GET /api/status/jobs (#62)",
+    "Resend webhook for email.delivered (#66)",
+    "Correct the Kindword terms 'Your account' sentence (FR-23)",
     "Review this PR"
   ],
-  "cross_check": "audit-2026-11-29-04 (#129, merged) F-123-1 fixed by #128, confirmed on main 43b9cb0. #126 is not yet covered by a code audit (next audit starts after e51c54d)",
+  "cross_check": "audit-2026-11-30-01 (#137, open) covers 43b9cb0..885134f; #134, #139, #140, #141 are not yet covered by a code audit",
   "status": "complete_with_documented_discrepancies",
-  "next_sync_starts_after": "43b9cb0d56ecfcbe7192a6a79366f0e2ed1b60ab",
+  "next_sync_starts_after": "f7692cc6c703f6e967a47ecba2cf87731cfa6bbb",
   "decisions_recorded": []
 }
