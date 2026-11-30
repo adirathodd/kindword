@@ -64,3 +64,42 @@ it("deletes evidence 4 years after the last text, and opt-ins 4 years after the 
   expect(await db.select().from(s.consentEvidence).where(eq(s.consentEvidence.locationId, l.id))).toHaveLength(1);
   expect(await db.select().from(s.smsOptIns).where(eq(s.smsOptIns.locationId, l.id))).toHaveLength(2);
 });
+
+// F-133-1 (owner 2026-11-30): the opt-out confirmation text counts as a text, so an opt-in whose number was never sent
+// a review request but did get the confirmation (ours or Twilio's, from the location's number, within
+// CONFIRM_WINDOW_SECONDS of the opt-out) is kept 4 years after that confirmation.
+it("keeps an opt-in 4 years after the opt-out confirmation sent to it (F-133-1)", async () => {
+  const [b] = await db.insert(s.businesses).values({ name: "Acme Electric", vertical: "electrical" }).returning();
+  businessIds.push(b.id);
+  const [l] = await db
+    .insert(s.locations)
+    .values({ businessId: b.id, name: "Main", timezone: "America/New_York", reviewLink: "https://g.page/r/t" })
+    .returning();
+  const phone = (n: number) => `+120155502${String(n).padStart(2, "0")}`;
+  const optIn = (n: number) => ({
+    locationId: l.id,
+    businessId: b.id,
+    normalizedPhone: phone(n),
+    consentWordingVersion: "v1",
+    consentAt: OLD,
+  });
+  // 1: opted out by text recently (confirmed: kept); 2: opted out by text more than 4 years and 5 minutes ago
+  // (deleted); 3: opted out recently by email (no text: deleted); 4: no opt-out (deleted); 5: opted out by text
+  // exactly 4 years ago, so its confirmation may have gone out up to 5 minutes later, inside the window (kept).
+  await db.insert(s.smsOptIns).values([optIn(1), optIn(2), optIn(3), optIn(4), optIn(5)]);
+  await db.insert(s.suppressionList).values([
+    { locationId: l.id, channel: "sms", address: phone(1), source: "customer_sms", createdAt: RECENT },
+    {
+      locationId: l.id,
+      channel: "sms",
+      address: phone(2),
+      source: "customer_sms",
+      createdAt: new Date(OLD.getTime() - 10 * 60_000),
+    },
+    { locationId: l.id, channel: "sms", address: phone(5), source: "customer_sms", createdAt: OLD },
+    { locationId: l.id, channel: "email", address: phone(3), source: "customer_email", createdAt: RECENT },
+  ]);
+  await purgeExpiredConsentEvidence({ now: NOW });
+  const ins = await db.select().from(s.smsOptIns).where(eq(s.smsOptIns.locationId, l.id));
+  expect(ins.map((r) => r.normalizedPhone).sort()).toEqual([phone(1), phone(5)]);
+});

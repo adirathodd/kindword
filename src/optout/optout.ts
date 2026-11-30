@@ -14,7 +14,7 @@ import {
 } from "../db/schema";
 import { normalizePhone } from "../intake/normalize";
 import type { SmsProvider } from "../sms/provider";
-import { confirmationText, recordSendError } from "./confirmations";
+import { confirmationText, recordConfirmationText, recordSendError } from "./confirmations";
 
 type Channel = (typeof channel.enumValues)[number];
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -119,6 +119,9 @@ export async function handleInboundSms(
       .where(eq(locations.smsNumber, normalizePhone(msg.to) ?? msg.to));
     const locationId = loc?.id ?? null;
     const first = await optOut(tx, locationId, "sms", from, "customer_sms");
+    // F-133-1: the one confirmation (ours, or Twilio's when it handled the keyword) goes out from this location's
+    // number after commit, so it counts as a text for this location's consent evidence.
+    if (first && locationId) await recordConfirmationText(locationId, from, tx);
     if (!first || msg.providerHandled) return { first, businessName: loc?.businessName, confirmationId: null };
     // The confirmation is recorded with the opt-out (audit F-9-2), already claimed as this request's attempt, so the
     // optout-confirmations job retries it if this send never finishes. Keyed by the suppression row that `first`

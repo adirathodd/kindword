@@ -9,7 +9,7 @@
 // Results are counts only, never phone numbers or message text.
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
-import { businesses, locations, optOutConfirmations, suppressionList } from "../db/schema";
+import { businesses, consentEvidence, locations, optOutConfirmations, suppressionList } from "../db/schema";
 import type { SmsProvider } from "../sms/provider";
 
 export const CONFIRM_WINDOW_SECONDS = 300;
@@ -26,6 +26,21 @@ export interface ConfirmationSms extends SmsProvider {
 
 export const confirmationText = (businessName: string | null | undefined) =>
   `You're unsubscribed from ${businessName ? `${businessName} texts` : "these texts"}. No more messages will be sent.`;
+
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+// SPEC Security, Retention (owner 2026-11-30, the cautious reading until a lawyer confirms; audit F-133-1): the
+// opt-out confirmation counts as a text for the 4-year consent-evidence rule. Called when a confirmation may go out
+// from the location's number (ours, or Twilio's own reply to its keyword), it moves last_text_at forward for that
+// location and phone, never back; other locations sent nothing. A confirmation that then never goes out only keeps
+// the record longer. sms_opt_ins rows with no consent_evidence row are kept by the purge from the opt-out itself
+// (src/retention/consent.ts).
+export async function recordConfirmationText(locationId: string, phone: string, db: Db | Tx = defaultDb) {
+  await db
+    .update(consentEvidence)
+    .set({ lastTextAt: sql`greatest(${consentEvidence.lastTextAt}, now())` })
+    .where(and(eq(consentEvidence.locationId, locationId), eq(consentEvidence.normalizedPhone, phone)));
+}
 
 const c = optOutConfirmations;
 const setStatus = (id: string, status: "sent" | "pending" | "provider", db: Db) =>
@@ -58,6 +73,7 @@ export async function sendPendingConfirmations(sms: ConfirmationSms, db: Db = de
       status: c.status,
       attempts: c.attempts,
       createdAt: c.createdAt,
+      locationId: c.locationId,
       from: c.fromNumber,
       to: suppressionList.address,
       businessName: businesses.name,
@@ -98,6 +114,7 @@ export async function sendPendingConfirmations(sms: ConfirmationSms, db: Db = de
         continue;
       }
     }
+    if (r.locationId) await recordConfirmationText(r.locationId, r.to, db); // F-133-1, before the text may go out
     try {
       await sms.send(r.from, r.to, confirmationText(r.businessName));
       await setStatus(r.id, "sent", db);
