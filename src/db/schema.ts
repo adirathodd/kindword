@@ -302,6 +302,10 @@ export const ownerSessions = pgTable(
     revokedAt: ts("revoked_at"),
     // Set when the session was opened from a signed-in owner account (FR-24), so a password reset can end it.
     accountId: uuid("account_id").references(() => ownerAccounts.id, { onDelete: "cascade" }),
+    // True only for a session opened from the owner's account page (/account, openInbox): signing out of that inbox
+    // also ends the account session on this device. An emailed sign-in link keeps false even when accountId is set
+    // (the link went to the account's own address), so its Sign out ends only that inbox (Security, audit A-78-1).
+    openedFromAccount: boolean("opened_from_account").notNull().default(false),
   },
   (t) => [
     unique().on(t.id, t.locationId),

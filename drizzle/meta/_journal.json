@@ -155,6 +155,13 @@
       "when": 1795967532903,
       "tag": "0021_sweet_lizard",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796007762520,
+      "tag": "0022_curvy_power_pack",
+      "breakpoints": true
     }
   ]
 }

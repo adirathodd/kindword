@@ -239,7 +239,7 @@ describe("/account business and location picker (FR-25)", () => {
     expect(page).toContain(`Reply for ${linked}`);
     for (const other of [own, theirs, notLinkedLoc]) expect(page).not.toContain(`Reply for ${other}`);
     const [sess] = await db.select().from(s.ownerSessions).where(eq(s.ownerSessions.locationId, linked));
-    expect(sess).toMatchObject({ accountId: o.accountId, ownerEmail: o.email });
+    expect(sess).toMatchObject({ accountId: o.accountId, ownerEmail: o.email, openedFromAccount: true });
 
     for (const l of [theirs, notLinkedLoc]) {
       const res = await openInbox.POST(post({}, { cookie: o.cookie }), ctx("locationId", l));
@@ -394,7 +394,7 @@ describe("sessions across businesses (D-17)", () => {
     const deps = { email: { send: async (m: EmailMessage) => void sent.push(m) }, baseUrl: BASE };
     await requestSignInLinks(o.email, `10.25.1.${ip}`, deps, db);
     const [sess] = await db.select().from(s.ownerSessions).where(eq(s.ownerSessions.locationId, loc));
-    expect(sess.accountId).toBeNull(); // not opened from the account
+    expect(sess).toMatchObject({ accountId: null, openedFromAccount: false }); // not opened from the account
 
     const mail = sent.find((m) => m.text.includes("/inbox/sign-in/") && m.subject.includes("Acme"))!;
     const cookie = cookieOf(await useLink.POST(post({}), ctx("token", linkIn(mail, "/inbox/sign-in"))));
