@@ -307,10 +307,13 @@ async function draftOne(model: DraftModel, r: Pending, now: Date, db: Db) {
       .from(replyDrafts)
       .where(and(eq(replyDrafts.reviewId, r.reviewId), liveDraft));
     if (n > 0) return "skipped" as const;
+    // FOR UPDATE: a poll that is marking this review answered (not yet committed) makes this wait and then skip; a
+    // poll that comes after waits for this draft to commit, so its close step sees the draft and closes it.
     const [current] = await tx
       .select({ id: reviews.id })
       .from(reviews)
-      .where(and(eq(reviews.id, r.reviewId), eq(reviews.hasReply, false)));
+      .where(and(eq(reviews.id, r.reviewId), eq(reviews.hasReply, false)))
+      .for("update");
     if (!current) return "skipped" as const; // purged, or answered on Google meanwhile
 
     const [d] = await tx

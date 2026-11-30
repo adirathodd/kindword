@@ -445,6 +445,25 @@ describe("draftPendingReviews (FR-12, FR-16)", () => {
     expect(await draftsOf(removed)).toHaveLength(2);
   });
 
+  it("holds a re-opened low-rated review's new draft for extra care, as usual (FR-16)", async () => {
+    const loc = await makeLocation();
+    const id = await review(loc, { rating: 1, text: "They never showed up." });
+    await db.insert(s.replyDrafts).values({
+      reviewId: id,
+      locationId: loc,
+      draftText: "Old.",
+      status: "answered_on_google",
+      model: "m",
+      promptVersion: 1,
+    });
+    expect(await draftPendingReviews(new FakeModel(), { locationId: loc, now: NOW })).toMatchObject({
+      drafted: 1,
+      held: 1,
+    });
+    expect((await draftsOf(id)).map((d) => d.status).sort()).toEqual(["answered_on_google", "held"]);
+    expect((await reviewRow(id)).flags).toContain("low_rating");
+  });
+
   it("writes one new draft when two runs race on a re-opened review", async () => {
     const loc = await makeLocation();
     const id = await review(loc);

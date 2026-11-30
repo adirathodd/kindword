@@ -143,39 +143,31 @@ async function store(locationId: string, found: GoogleReview[], now: Date, db: D
         fetchedAt: now,
       });
 
-      // A reply removed on Google: flip has_reply first, only where it is still true, so two overlapping runs audit
-      // it once (the second waits on the row lock, then matches nothing).
-      const removed = batch.filter((r) => known.has(r.reviewId) && !r.hasReply).map((r) => r.reviewId);
-      if (removed.length) {
-        const reopened = await tx
-          .update(reviews)
-          .set({ hasReply: false })
-          .where(
-            and(
-              eq(reviews.locationId, locationId),
-              inArray(reviews.googleReviewId, removed),
-              eq(reviews.hasReply, true),
-            ),
-          )
-          .returning({ id: reviews.id });
-        if (reopened.length)
-          await tx.insert(auditLog).values(
-            reopened.map((v) => ({
+      // One statement per known review, in batch order, so overlapping runs lock rows in the same order. A reply
+      // removed on Google is written only where has_reply is still true, so two overlapping runs audit it once (the
+      // second waits on the row lock, matches nothing, and falls through to the plain refresh).
+      for (const r of batch.filter((r) => known.has(r.reviewId))) {
+        const where = and(eq(reviews.locationId, locationId), eq(reviews.googleReviewId, r.reviewId));
+        if (!r.hasReply) {
+          const [reopened] = await tx
+            .update(reviews)
+            .set(row(r))
+            .where(and(where, eq(reviews.hasReply, true)))
+            .returning({ id: reviews.id });
+          if (reopened) {
+            await tx.insert(auditLog).values({
               locationId,
               entity: "review",
-              entityId: v.id,
+              entityId: reopened.id,
               action: "reply_removed_on_google",
               actor: ACTOR,
               at: now,
-            })),
-          );
+            });
+            continue;
+          }
+        }
+        await tx.update(reviews).set(row(r)).where(where);
       }
-
-      for (const r of batch.filter((r) => known.has(r.reviewId)))
-        await tx
-          .update(reviews)
-          .set(row(r))
-          .where(and(eq(reviews.locationId, locationId), eq(reviews.googleReviewId, r.reviewId)));
 
       const answered = batch.filter((r) => known.has(r.reviewId) && r.hasReply).map((r) => r.reviewId);
       if (answered.length) {
