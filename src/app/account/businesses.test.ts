@@ -131,6 +131,9 @@ async function openInboxFor(cookie: string, locationId: string) {
   return cookieOf(res);
 }
 
+// A fake authorization reference (D-18).
+const AUTH = { authorizationRef: "AUTH-FR25-0001" };
+
 const linkRows = (accountId: string) =>
   db.select().from(s.accountBusinesses).where(eq(s.accountBusinesses.accountId, accountId));
 
@@ -145,26 +148,26 @@ describe("linking businesses to a login (D-14)", () => {
   it("the operator links an onboarding business once, audited with IDs only; refuses live, unknown or disabled", async () => {
     const o = await owner("link");
     const second = await business("Second Co", `second${DOMAIN}`);
-    expect(await linkBusinessToAccount(o.accountId, second)).toEqual({ ok: true, alreadyLinked: false });
-    expect(await linkBusinessToAccount(o.accountId, second)).toEqual({ ok: true, alreadyLinked: true });
-    expect(await linkBusinessToAccount(o.accountId, o.businessId)).toEqual({ ok: true, alreadyLinked: true });
+    expect(await linkBusinessToAccount(o.accountId, second, AUTH)).toEqual({ ok: true, alreadyLinked: false });
+    expect(await linkBusinessToAccount(o.accountId, second, AUTH)).toEqual({ ok: true, alreadyLinked: true });
+    expect(await linkBusinessToAccount(o.accountId, o.businessId, AUTH)).toEqual({ ok: true, alreadyLinked: true });
     expect((await linkRows(o.accountId)).map((r) => r.businessId).sort()).toEqual([o.businessId, second].sort());
     const audits = await db
       .select()
       .from(s.auditLog)
       .where(and(eq(s.auditLog.entityId, o.accountId), eq(s.auditLog.action, "business_linked")));
     expect(audits).toHaveLength(1);
-    expect(audits[0]).toMatchObject({ actor: "operator", detail: `business=${second}` });
+    expect(audits[0]).toMatchObject({ actor: "operator", detail: `business=${second} authorization_ref=recorded` });
 
     const live = await business("Live Co", `live${DOMAIN}`, "live");
-    expect(await linkBusinessToAccount(o.accountId, live)).toEqual({ ok: false, reason: "not_onboarding" });
-    expect(await linkBusinessToAccount(o.accountId, crypto.randomUUID())).toEqual({
+    expect(await linkBusinessToAccount(o.accountId, live, AUTH)).toEqual({ ok: false, reason: "not_onboarding" });
+    expect(await linkBusinessToAccount(o.accountId, crypto.randomUUID(), AUTH)).toEqual({
       ok: false,
       reason: "no_business",
     });
     await db.update(s.ownerAccounts).set({ disabledAt: new Date() }).where(eq(s.ownerAccounts.id, o.accountId));
     const third = await business("Third Co", `third${DOMAIN}`);
-    expect(await linkBusinessToAccount(o.accountId, third)).toEqual({ ok: false, reason: "no_account" });
+    expect(await linkBusinessToAccount(o.accountId, third, AUTH)).toEqual({ ok: false, reason: "no_account" });
   });
 
   it("a login's own business still counts without a link row (code and data from before migration 0021)", async () => {
@@ -182,7 +185,7 @@ describe("/account business and location picker (FR-25)", () => {
   it("an account with several businesses gets the business picker, never an automatic inbox", async () => {
     const o = await owner("picker", "Pat Plumbing");
     const second = await business("Acme Heating", `acme${DOMAIN}`);
-    await linkBusinessToAccount(o.accountId, second);
+    await linkBusinessToAccount(o.accountId, second, AUTH);
     await location(o.businessId, "Main");
     await location(second, "Downtown");
 
@@ -200,7 +203,7 @@ describe("/account business and location picker (FR-25)", () => {
   it("choosing a business lists its locations; a business not on the account is a 404 like a made-up one", async () => {
     const o = await owner("choose");
     const second = await business("Acme Heating", `acme2${DOMAIN}`);
-    await linkBusinessToAccount(o.accountId, second);
+    await linkBusinessToAccount(o.accountId, second, AUTH);
     await location(second, "North");
     await location(second, "South");
     const stranger = await owner("stranger", "Stranger Co");
@@ -225,7 +228,7 @@ describe("/account business and location picker (FR-25)", () => {
   it("opens the inbox of any linked business's location, and only those (Week 2 gate)", async () => {
     const o = await owner("open");
     const second = await business("Acme Heating", `acme3${DOMAIN}`);
-    await linkBusinessToAccount(o.accountId, second);
+    await linkBusinessToAccount(o.accountId, second, AUTH);
     const own = await location(o.businessId, "Main");
     const linked = await location(second, "Downtown");
     const stranger = await owner("stranger2", "Stranger Co");
@@ -264,7 +267,7 @@ describe("nicknames (D-16)", () => {
   it("is trimmed, shown on the picker and the inbox, and leaves the official name for customers and Google", async () => {
     const o = await owner("nick", "Pat Plumbing LLC");
     const second = await business("Acme Heating", `acme4${DOMAIN}`);
-    await linkBusinessToAccount(o.accountId, second);
+    await linkBusinessToAccount(o.accountId, second, AUTH);
     const loc = await location(second, "Downtown");
 
     const res = await setNick(o.cookie, second, "  Acme (Ma's)  ");
@@ -307,8 +310,8 @@ describe("nicknames (D-16)", () => {
     const shared = await business("Shared Co", `shared${DOMAIN}`);
     const loc = await location(shared, "Main");
     const b = await owner("nickb");
-    await linkBusinessToAccount(a.accountId, shared);
-    await linkBusinessToAccount(b.accountId, shared);
+    await linkBusinessToAccount(a.accountId, shared, AUTH);
+    await linkBusinessToAccount(b.accountId, shared, AUTH);
     await setNick(a.cookie, shared, "Mine");
     expect(await (await inbox.GET(get(await openInboxFor(a.cookie, loc)))).text()).toContain("Mine · Main");
     expect(await (await inbox.GET(get(await openInboxFor(b.cookie, loc)))).text()).toContain("Shared Co · Main");
@@ -374,7 +377,7 @@ describe("sessions across businesses (D-17)", () => {
   it("a password reset ends the inbox sessions opened from the account for every linked business", async () => {
     const o = await owner("reset");
     const second = await business("Acme Heating", `acme5${DOMAIN}`);
-    await linkBusinessToAccount(o.accountId, second);
+    await linkBusinessToAccount(o.accountId, second, AUTH);
     const own = await openInboxFor(o.cookie, await location(o.businessId, "Main"));
     const linked = await openInboxFor(o.cookie, await location(second, "Downtown"));
     for (const c of [own, linked]) expect((await inbox.GET(get(c))).status).toBe(200);
@@ -389,7 +392,7 @@ describe("sessions across businesses (D-17)", () => {
   it("an emailed sign-in link for a linked business signs out only that inbox (Security, A-78-1)", async () => {
     const o = await owner("emailed");
     const second = await business("Acme Heating", o.email); // the operator named the same owner email
-    await linkBusinessToAccount(o.accountId, second);
+    await linkBusinessToAccount(o.accountId, second, AUTH);
     const loc = await location(second, "Downtown");
     const deps = { email: { send: async (m: EmailMessage) => void sent.push(m) }, baseUrl: BASE };
     await requestSignInLinks(o.email, `10.25.1.${ip}`, deps, db);
@@ -408,7 +411,7 @@ describe("sessions across businesses (D-17)", () => {
     const o = await owner("disabled");
     await location(o.businessId, "Main");
     const second = await business("Acme Heating", o.email);
-    await linkBusinessToAccount(o.accountId, second);
+    await linkBusinessToAccount(o.accountId, second, AUTH);
     const loc = await location(second, "Downtown");
     const unlinked = await business("Unlinked Co", o.email);
     const unlinkedLoc = await location(unlinked, "Far");

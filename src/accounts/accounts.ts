@@ -557,17 +557,36 @@ export async function setNickname(
 }
 
 export type LinkResult =
-  { ok: true; alreadyLinked: boolean } | { ok: false; reason: "no_account" | "no_business" | "not_onboarding" };
+  | { ok: true; alreadyLinked: boolean }
+  | { ok: false; reason: "no_account" | "no_business" | "not_onboarding" | "bad_authorization_ref" };
+
+export const AUTHORIZATION_REF_MAX = 200;
+
+// The authorization reference for a link (D-18): trimmed plain text, 1 to 200 characters, no control or invisible
+// format characters. null = not acceptable. A database check also enforces the length, the trimming and no control
+// characters (not the invisible format characters, which only the app refuses).
+export function cleanAuthorizationRef(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const value = raw.trim();
+  if (!value || [...value].length > AUTHORIZATION_REF_MAX) return null;
+  if (/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value)) return null;
+  return value;
+}
 
 // Operator only (D-14): links a further business to an existing login, during that business's onboarding. There is
-// no owner-facing way to add a business; the operator surface (FR-1) will call this. Linking an already linked
-// business is a no-op, at any status. Each business keeps its own agreement and authorization (D-18).
+// no owner-facing way to add a business; the operator surface (FR-1) will call this. Each business keeps its own
+// agreement and authorization (D-18), so the link needs authorizationRef, the operator's reference to the signed
+// authorization (for example the document's ID), stored with the link; a missing or malformed one is refused before
+// anything else. Linking an already linked business is a no-op, at any status, and keeps the stored reference. The
+// audit row has IDs only: it notes that a reference was recorded, never its text.
 export async function linkBusinessToAccount(
   accountId: string,
   businessId: string,
-  opts: { actor?: string } = {},
+  opts: { authorizationRef: string; actor?: string },
   db: Db = defaultDb,
 ): Promise<LinkResult> {
+  const authorizationRef = cleanAuthorizationRef(opts.authorizationRef);
+  if (!authorizationRef) return { ok: false, reason: "bad_authorization_ref" };
   const [a] = await db
     .select({ id: ownerAccounts.id })
     .from(ownerAccounts)
@@ -585,6 +604,7 @@ export async function linkBusinessToAccount(
           accountId: sql<string>`${accountId}::uuid`.as("account_id"),
           businessId: businesses.id,
           nickname: sql<string | null>`null`.as("nickname"),
+          authorizationRef: sql<string>`${authorizationRef}::text`.as("authorization_ref"),
           createdAt: sql<Date>`now()`.as("created_at"),
         })
         .from(businesses)
@@ -601,7 +621,7 @@ export async function linkBusinessToAccount(
     entityId: accountId,
     action: "business_linked",
     actor: opts.actor ?? "operator",
-    detail: `business=${businessId}`,
+    detail: `business=${businessId} authorization_ref=recorded`,
   });
   return { ok: true, alreadyLinked: false };
 }
