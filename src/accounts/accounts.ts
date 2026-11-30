@@ -609,7 +609,8 @@ export async function linkBusinessToAccount(
 // ---- account page and inbox hand-off ----------------------------------------------------------------------------
 
 // Opens the approval inbox for one of the account's locations: a normal 30-day inbox session (FR-13), tied to the
-// account so a password reset ends it (D-17). The location's business must be linked to the account (FR-25).
+// account so a password reset ends it (D-17) and marked as opened from the account, so its Sign out also ends the
+// account session on this device (A-78-1). The location's business must be linked to the account (FR-25).
 export async function openInbox(
   session: AccountSession,
   locationId: string,
@@ -640,6 +641,8 @@ export async function openInbox(
       sessionTokenHash: sha256(secret),
       sessionExpiresAt: expiresAt,
       accountId: session.accountId,
+      // Opened from /account: signing out of this inbox also ends the account session on this device (A-78-1).
+      openedFromAccount: true,
     })
     .returning({ id: ownerSessions.id });
   await db.insert(auditLog).values({
