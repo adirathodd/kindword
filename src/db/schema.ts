@@ -446,6 +446,11 @@ export const ownerAccounts = pgTable("owner_accounts", {
 // linked even without a row, so code deployed before migration 0021's backfill keeps working; the row then only
 // holds the nickname. nickname belongs to this link (D-16): set by the owner, shown only on the owner's own pages,
 // never customer-facing or Google-facing; up to 40 characters of trimmed plain text, null when unset.
+// authorization_ref (D-18): the operator's reference to the business's signed authorization for this login (for
+// example the signed document's ID), required when the operator links a further business; up to 200 characters of
+// trimmed plain text. Null only for the login's own sign-up business (owner_accounts.business_id), which needs no
+// separate authorization. A trigger (migration 0023) refuses a new row, or a change of the reference or the link,
+// that leaves a further business without one; rows from before 0023 are not re-checked.
 export const accountBusinesses = pgTable(
   "account_businesses",
   {
@@ -456,6 +461,7 @@ export const accountBusinesses = pgTable(
       .notNull()
       .references(() => businesses.id, { onDelete: "cascade" }),
     nickname: text("nickname"),
+    authorizationRef: text("authorization_ref"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [
@@ -464,6 +470,10 @@ export const accountBusinesses = pgTable(
     check(
       "nickname_plain_text",
       sql`${t.nickname} is null or (char_length(${t.nickname}) between 1 and 40 and ${t.nickname} = btrim(${t.nickname}) and ${t.nickname} !~ '[[:cntrl:]]')`,
+    ),
+    check(
+      "authorization_ref_plain_text",
+      sql`${t.authorizationRef} is null or (char_length(${t.authorizationRef}) between 1 and 200 and ${t.authorizationRef} = btrim(${t.authorizationRef}) and ${t.authorizationRef} !~ '[[:cntrl:]]')`,
     ),
   ],
 );

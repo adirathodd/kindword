@@ -167,8 +167,11 @@ async function login(businessId: string) {
   await link(a.id, businessId, daysAgo(90)); // signUp writes this row too
   return a.id;
 }
+// A further business needs an authorization reference (D-18, migration 0023); the sign-up row may carry one too.
 const link = (accountId: string, businessId: string, createdAt: Date) =>
-  db.insert(s.accountBusinesses).values({ accountId, businessId, createdAt });
+  db
+    .insert(s.accountBusinesses)
+    .values({ accountId, businessId, createdAt, authorizationRef: "authorization-test.pdf" });
 async function accountSession(accountId: string) {
   const secret = randomBytes(32).toString("base64url");
   await db.insert(s.accountSessions).values({
