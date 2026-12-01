@@ -13,8 +13,9 @@ const MINUTE = 60 * 1000;
 export const LINK_TTL_MS = 15 * MINUTE;
 export const SESSION_TTL_MS = 30 * 24 * 60 * MINUTE;
 
-const newSecret = () => randomBytes(32).toString("base64url");
+export const newSecret = () => randomBytes(32).toString("base64url");
 const hash = (secret: string) => createHash("sha256").update(secret, "utf8").digest("hex");
+export const sha256 = hash;
 // Tokens and session secrets are 32 random bytes in base64url (43 chars); anything else cannot be ours.
 export const looksLikeSecret = (s: string | undefined | null): s is string => !!s && /^[A-Za-z0-9_-]{43}$/.test(s);
 
