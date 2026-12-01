@@ -1,97 +1,106 @@
 {
-  "sync_id": "sync-2026-11-27-04",
-  "synced_at": "2026-11-27 ~11:45-12:30 UTC (scheduled rerun at the same SHA; sync-2026-11-27-03 was a Notion-only rerun)",
+  "sync_id": "sync-2026-11-30-03",
+  "synced_at": "2026-11-30 ~08:45-09:30 UTC (scheduled rerun at the same SHA)",
   "repository": "adirathodd/review-automation (GitHub reports adirathodd/kindword)",
   "target_branch": "main",
-  "audited_sha": "9d771e167474cfb9c99f07ea8b2b349350c718d7",
+  "audited_sha": "f7692cc6c703f6e967a47ecba2cf87731cfa6bbb",
   "main_moved_during_run": false,
   "previous_sync": {
-    "sync_id": "sync-2026-11-27-02",
-    "audited_sha": "9d771e167474cfb9c99f07ea8b2b349350c718d7",
+    "sync_id": "sync-2026-11-30-02",
+    "audited_sha": "f7692cc6c703f6e967a47ecba2cf87731cfa6bbb",
     "status": "complete_with_documented_discrepancies",
-    "pr": "#85 (open; this PR builds on it and supersedes it)"
+    "pr": "#144 (open; this rerun's PR is stacked on its branch)"
   },
-  "commits_reviewed": "No new commits on main since 9d771e1. Rechecked #82's code after audit-2026-11-27-02 rerun (open PR #87) reported A-82-1. Open PRs #49, #51, #78, #79, #84, #85, #86, #87, #88 not used as evidence of implementation; #87's new test was run against main's code only to confirm the gap",
+  "commits_reviewed": "None new: main still at f7692cc (fetched 08:47 UTC). This rerun folds in audit-2026-11-30-02 (open PR #145, created 05:57 UTC, 4 minutes after sync-02's PR #144), which sync-02 had not seen. Open PRs not used as evidence of implementation",
   "sources_of_truth": {
-    "spec": "docs/SPEC.md and the Claude Doc https://claude.ai/artifact/2MP1j84JD2TXC7B8SwriPs, always kept in sync (owner decision D-1, 2026-11-24)",
+    "spec": "docs/SPEC.md and the Claude Doc https://claude.ai/artifact/2MP1j84JD2TXC7B8SwriPs, always kept in sync (D-1)",
     "status_and_priorities": "Notion: Kindword (v1.0), https://app.notion.com/p/420000200ba98170a686ee8e3cb40d3d",
     "sync_log": "Notion: SPEC sync log, https://app.notion.com/p/421000200ba9812c94dccabe099500f0",
-    "doc_status": "Read via the Artifact tool: it is a Claude Docs document; no Claude Docs connector in this session, so its text could not be read or written. Edits the Doc still needs: docs/sync/proposed-spec-changes.md"
+    "doc_status": "No Claude Docs connector in this session; edits the Doc still needs: docs/sync/proposed-spec-changes.md"
   },
-  "evidence": "Code read on main: src/requests/requests.ts deliver() failure path (maybeSentAt kept from the first send, failRequest clears sent_at, scheduled_for left at the retry's due time) and askedRecently lastContact. #87's test 'counts an email whose last retry had an unknown outcome until 90 days after that retry went out' run against main's requests.ts fails (scheduledFor 17:15, retry went out 17:29). Node 22.23.5 + Postgres 16: 702/719 vitest pass; the 17 failures are all crypto.argon2 tests that need Node 24 (runtime, password, account routes, sign-in link); sync-2026-11-27-03 recorded 719/719 on Node 24 at this SHA. Prettier and eslint clean",
-  "requirements_reviewed": "FR-9 (status row, A-82-1); other rows unchanged since sync-2026-11-27-02 (no code changes)",
+  "evidence": "Code re-read on main f7692cc for the two audit findings: src/optout/optout.ts (the only update of consent_evidence.last_text_at outside requests.ts; updates an existing row only), src/optout/confirmations.ts (resends do not touch consent_evidence), src/retention/consent.ts (sms_opt_ins outlive 4 years after consent only when a consent_evidence row has a recent last_text_at), src/retention/businesses.ts moveLogins (skips a business that is another login's sign-up business; that login is deleted). Both findings confirmed. Tests not rerun for code (no code change since sync-02: 833/874 on Node 22 with the known 41 Node-version failures; audit #145 records 874/874 on Node 24). format:check passes on this branch",
+  "requirements_reviewed": "Retention (Security) and FR-25 re-checked against audit #145's findings; all other rows unchanged from sync-02 at the same SHA",
   "requirements": {
     "implemented": [
       "FR-3",
       "FR-6",
       "FR-7",
       "FR-8",
+      "FR-9",
       "FR-10",
       "FR-12",
       "FR-14",
       "FR-16",
       "FR-22",
-      "Retention (Security)"
+      "Google least privilege (Provider notes)"
     ],
-    "partial": ["FR-2", "FR-2a", "FR-5", "FR-11", "FR-13", "FR-17", "FR-19", "FR-20", "FR-23", "FR-24"],
-    "not_implemented": ["FR-1", "FR-15", "FR-18", "FR-25"],
+    "partial": ["FR-2", "FR-2a", "FR-5", "FR-11", "FR-13", "FR-17", "FR-19", "FR-20", "FR-23", "FR-24", "FR-25"],
+    "not_implemented": ["FR-1", "FR-15", "FR-18"],
     "later": ["FR-4", "FR-21"],
     "noncompliant": [
-      "FR-13: D-2 entry point decided (#73) but not built: no Sign in link on /, /account does not go straight to a single location's inbox",
-      "FR-24: imports not refused for onboarding businesses (S-5)",
-      "FR-9: last email retry with an unknown outcome dated by its due time, not when it went out (A-82-1, fix in open #87)"
+      "Retention (Security): F-133-1 residual (opt-in-only number; job resend), fix in open #136",
+      "FR-25: F-140-1, a login is deleted when its other linked businesses are other logins' sign-up businesses (unreachable until linking ships; needs a schema decision)"
     ],
     "status_changes_since_last_sync": {
-      "FR-9": "Implemented -> Implemented, one failure-path gap (noncompliant) (A-82-1)"
-    }
+      "Retention (Security)": "Implemented (sync-02) -> Implemented with two gaps, noncompliant (F-133-1 residual, fix #136)",
+      "FR-25": "Partial -> Partial, noncompliant with the 2026-11-30 offboarding decision in one case (F-140-1)"
+    },
+    "bugs_on_main": ["F-133-1 residual (medium)", "F-140-1 (unreachable today)"],
+    "copy_mismatches": [
+      "FR-23: Kindword terms 'Your account' says nothing is imported until live; contradicts S-5 and D-7 (DRAFT wording)"
+    ]
   },
   "spec_changes": [
-    "Header: last synced against 9d771e1",
-    "Implementation status intro: on main at 9d771e1 (closes audit O-82-1)",
-    "FR-9 row: the 'still counts if later skipped' clause is met by the maybe_sent_at condition (#71) but no test pins it",
-    "FR-9 status row: noncompliant failure-path gap A-82-1 (fix in #87); T-82-1 test in #88"
+    "Retention (Security) row: status and a Noncompliant sentence (F-133-1 residual)",
+    "FR-25 row: Noncompliant sentence (F-140-1)",
+    "Decisions needed: new open item 'Sign-up business already taken (FR-25, audit F-140-1)'"
   ],
-  "doc_edits_pending": "docs/sync/proposed-spec-changes.md (sync-2026-11-27-02 edits plus this sync's FR-9 row); no Claude Docs connector in this session",
-  "notion_changes": "see the SPEC sync log entry sync-2026-11-27-04 (new to-do for A-82-1)",
-  "open_documentation_prs": ["this PR (sync-2026-11-27-04, includes #85's commit; close #85 if this merges)"],
+  "spec_stale_until_143_merges": "Decisions needed items Reply removed on Google, Offboarding a login's sign-up business and Emailed-link sign-out still say 'Not built yet' on main; open #143 rewrites them (and the owner_sessions / account_businesses Data model rows). #143 also describes #142 (authorization_ref) as built, so merge it only after #142",
+  "doc_edits_pending": "docs/sync/proposed-spec-changes.md",
+  "notion_changes": "See the SPEC sync log entry sync-2026-11-30-03",
+  "open_documentation_prs": [
+    "this PR (sync-2026-11-30-03, base: #144's branch)",
+    "#144 (sync-02)",
+    "#143 (decision items for #139-#142)",
+    "#138 (superseded by #144)",
+    "#145 and #137 (audit records)"
+  ],
   "open_decisions": [
-    "D-3 password change (FR-24)",
-    "D-4 breached-password check outage (FR-24)",
-    "D-5 SIGNUP_OPEN in SPEC",
-    "A-1/A-2 sheet row IDs",
-    "FR-7 request languages",
-    "FR-5 reminder staleness",
-    "D-6 drafts for reviews answered on Google",
-    "D-7 owner emails and review reads during onboarding (with A-6)",
-    "D-8 waitlist scope and retention",
-    "S-5 import while onboarding",
-    "A-6 emailed link before verification",
-    "Sheet template dates and tab (O-37-1)",
-    "D-9 job scheduler in the Stack line",
-    "D-12 email sends without Twilio",
-    "D-13 consent evidence retention (lawyer)",
+    "Sign-up business already taken (F-140-1): drop the owner_accounts.business_id unique constraint, make it optional, or accept the deletion",
+    "Removed Google replies that re-draft: owner answer recorded only in open #143",
+    "Employer check",
+    "Report data (ask Google)",
+    "NY sales tax",
     "Google-connect location ID lookup (Notion)",
-    "Bounce and complaint handling (Notion; the undelivered-text part is done by #80, D-19)",
-    "D-14 to D-18 (FR-25, #73; D-18 a lawyer should check)"
+    "Bounce and complaint handling (Notion)",
+    "Lawyer checks on D-13 (confirmation as a text) and D-18 (what the authorization must say)"
   ],
   "open_observations": [
     "O-1 no E.164 check on locations.sms_number",
     "O-2 sheet_sources attestation FK not tenant-scoped",
-    "O-46-1 failure-path transaction error aborts the batch",
-    "O-40-1 audit_log NOT EXISTS without an index",
     "O-53-2 clicks can exceed sends",
-    "O-72-1 a review request sent just after an opt-out can count as the confirmation (lost, never doubled)",
-    "O-72-2 clock skew over 1 s in the confirmation lookup",
-    "O-59-1 purgeOffboardedBusinesses has no per-business catch",
-    "O-80-1 a clock running ahead can make /api/status/jobs report a job late for up to an hour (false alarm only)",
-    "O-80-2 simultaneous delivered and undelivered receipts for one SID could both apply (not seen with real Twilio)",
-    "T-82-1 no test pins that a possibly-sent request still counts for FR-9 after it is skipped"
+    "O-72-1, O-72-2, O-80-1, O-80-2, O-78-1, O-102-1, O-102-2, O-126-1 unchanged",
+    "O-113-1 (for #49): a posted draft whose post result is lost could be closed as answered_on_google",
+    "Reply posting loop (#49) needs the pool-timeout rethrow",
+    "Method pinning is per module, not per path",
+    "O-134-1 (low): #134 moves last_text_at when the confirmation becomes due, before it is sent; if ours later expires unsent, the record is kept slightly longer (documented in code, errs toward keeping evidence)",
+    "O-139-1 (audit #145): a review that hit MAX_DRAFT_FAILURES is not re-drafted when the Google reply is removed",
+    "O-140-1 (audit #145): once a disabled login is moved to a business, that business's owner emails and sign-in links stop",
+    "O-141-1 (audit #145): no fallback for opened_from_account before migration 0022 runs (moot now: 0022 ran in production)",
+    "Correction to sync-02: #136 is not a duplicate of #134; it fixes the F-133-1 residual. Only #135 duplicates merged #139"
   ],
   "owner_actions": [
-    "Point an uptime monitor outside Vercel at GET /api/status/jobs (#62); until then the Stack 'daily check that jobs ran' has no watcher",
-    "Resend webhook for email.delivered (RESEND_WEBHOOK_SECRET, #66)"
+    "Do NOT close #136: review and merge it (fixes the F-133-1 residual). Close #138 and #135; merge #145 and close #137 (per #145)",
+    "Decide 'Sign-up business already taken' (F-140-1)",
+    "Merge #142 before #143; merge this PR into #144's branch, then #144",
+    "Copy the pending edits in docs/sync/proposed-spec-changes.md into the Claude Doc",
+    "Point an uptime monitor at GET /api/status/jobs (#62)",
+    "Resend webhook for email.delivered (#66)",
+    "Correct the Kindword terms 'Your account' sentence (FR-23)",
+    "Review this PR"
   ],
-  "cross_check": "audit-2026-11-27-02 rerun (open PR #87) found A-82-1; confirmed independently here by reading main and running #87's test against main's code",
+  "cross_check": "audit-2026-11-30-02 (#145, open) covers 885134f..f7692cc: F-133-1 residual and F-140-1 confirmed on main and recorded here",
   "status": "complete_with_documented_discrepancies",
-  "next_sync_starts_after": "9d771e167474cfb9c99f07ea8b2b349350c718d7"
+  "next_sync_starts_after": "f7692cc6c703f6e967a47ecba2cf87731cfa6bbb",
+  "decisions_recorded": []
 }

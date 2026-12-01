@@ -5,7 +5,7 @@
 import { and, asc, count, eq } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, businesses, locations } from "../db/schema";
-import { UUID_RE } from "../inbox/auth";
+import { UUID_RE } from "../inbox/http";
 import type { OperatorSession } from "./auth";
 
 // Home services only (SPEC Decisions: no healthcare or finance). home_services is the self-serve sign-up default.

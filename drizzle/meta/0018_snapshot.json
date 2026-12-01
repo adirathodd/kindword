@@ -1,5 +1,5 @@
 {
-  "id": "9c00f97c-c9a6-4703-ba04-95a0837ae15e",
+  "id": "a0f21981-bf3c-451a-b063-faf7ed45d845",
   "prevId": "c9235665-6fd8-42e6-b7dd-7d9b52f37e34",
   "version": "7",
   "dialect": "postgresql",
@@ -839,72 +839,6 @@
           "nullsNotDistinct": false,
           "columns": [
             "location_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.operator_sessions": {
-      "name": "operator_sessions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "session_token_hash": {
-          "name": "session_token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "totp_step": {
-          "name": "totp_step",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "revoked_at": {
-          "name": "revoked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "operator_sessions_session_token_hash_unique": {
-          "name": "operator_sessions_session_token_hash_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "session_token_hash"
-          ]
-        },
-        "operator_sessions_totp_step_unique": {
-          "name": "operator_sessions_totp_step_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "totp_step"
           ]
         }
       },
@@ -2338,7 +2272,8 @@
         "approved",
         "rejected",
         "posted",
-        "failed"
+        "failed",
+        "answered_on_google"
       ]
     },
     "public.oauth_status": {

@@ -1,7 +1,7 @@
 // Runs against the Postgres in DATABASE_URL. Fake data only: 555-01xx numbers, example.test emails.
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { db } from "../db/client";
 import * as s from "../db/schema";
 import type { InboundSms, SmsProvider } from "../sms/provider";
@@ -287,6 +287,71 @@ describe("handleInboundSms", () => {
   });
 });
 
+// D-13 (owner 2026-11-30): the opt-out confirmation counts as a text for the 4-year consent evidence rule.
+describe("opt-out confirmation and consent evidence (D-13)", () => {
+  const OLD = new Date("2026-01-01T00:00:00Z");
+  const OTHER_PHONE = "+12015550101";
+  async function evidence(locationId: string, normalizedPhone: string, lastTextAt: Date) {
+    const [r] = await db
+      .insert(s.consentEvidence)
+      .values({
+        businessId: (await db.select().from(s.locations).where(eq(s.locations.id, locationId)))[0].businessId,
+        locationId,
+        businessName: "Test",
+        normalizedPhone,
+        consentMethod: "signed_estimate",
+        consentWordingVersion: "v1",
+        consentAt: new Date("2025-12-01T00:00:00Z"),
+        evidenceRef: "estimate-0001.pdf",
+        source: "csv",
+        firstTextAt: OLD,
+        lastTextAt,
+      })
+      .returning({ id: s.consentEvidence.id });
+    // No foreign keys (the record outlives its business), so these rows are not deleted with the test tenants.
+    onTestFinished(async () => void (await db.delete(s.consentEvidence).where(eq(s.consentEvidence.id, r.id))));
+    return r.id;
+  }
+  const lastText = async (id: string) =>
+    (await db.select().from(s.consentEvidence).where(eq(s.consentEvidence.id, id)))[0].lastTextAt;
+
+  it("our confirmation moves the last text forward for that location and phone only", async () => {
+    const here = await evidence(A.locationId, PHONE, OLD);
+    const otherPhone = await evidence(A.locationId, OTHER_PHONE, OLD);
+    const otherBusiness = await evidence(B.locationId, PHONE, OLD);
+    const before = new Date();
+
+    expect(await handleInboundSms(sms, inbound("stop please"))).toEqual({ status: "opted_out", confirmation: "sent" });
+    expect((await lastText(here)).getTime()).toBeGreaterThanOrEqual(before.getTime() - 1000);
+    expect(await lastText(otherPhone)).toEqual(OLD);
+    expect(await lastText(otherBusiness)).toEqual(OLD);
+  });
+
+  it("Twilio's own reply to its keyword also counts", async () => {
+    const here = await evidence(A.locationId, PHONE, OLD);
+    expect(await handleInboundSms(sms, inbound("STOP", { optOutType: "STOP" }))).toEqual({
+      status: "opted_out",
+      confirmation: "provider",
+    });
+    expect(await lastText(here)).not.toEqual(OLD);
+  });
+
+  it("a repeated opt-out sends no confirmation and does not move it", async () => {
+    const here = await evidence(A.locationId, PHONE, OLD);
+    await handleInboundSms(sms, inbound("stop"));
+    await db.update(s.consentEvidence).set({ lastTextAt: OLD }).where(eq(s.consentEvidence.id, here));
+    expect(await handleInboundSms(sms, inbound("stop"))).toEqual({ status: "opted_out", confirmation: "none" });
+    expect(await lastText(here)).toEqual(OLD);
+  });
+
+  it("never moves the last text backwards", async () => {
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    const here = await evidence(A.locationId, PHONE, later);
+    await handleInboundSms(sms, inbound("stop"));
+    expect(await lastText(here)).toEqual(later);
+  });
+});
+
 describe("confirmation outbox (audit F-9-2)", () => {
   const row = async () =>
     (await db.select().from(s.optOutConfirmations).where(eq(s.optOutConfirmations.locationId, A.locationId)))[0];
@@ -381,6 +446,33 @@ describe("confirmation outbox (audit F-9-2)", () => {
     expect(sms.sent).toHaveLength(1);
   });
 
+  it("a pool timeout after the text went out fails the run and leaves the outcome unknown (D-11)", async () => {
+    sms.send = async () => {
+      throw new DOMException("timed out", "TimeoutError"); // the webhook's attempt: lost before Twilio took it
+    };
+    await expect(handleInboundSms(sms, inbound("STOP"))).rejects.toThrow();
+    await age(90);
+    sms = new FakeSms();
+    // The job's updates: expire old rows, claim this one, move consent evidence's last text (F-133-1), then mark it
+    // sent; the last one times out.
+    const real = db.update.bind(db);
+    let n = 0;
+    const spy = vi.spyOn(db, "update").mockImplementation(((...args: Parameters<typeof real>) => {
+      if (n++ >= 3) throw new Error("timeout exceeded when trying to connect");
+      return real(...args);
+    }) as typeof db.update);
+    onTestFinished(() => spy.mockRestore());
+    await expect(sendPendingConfirmations(sms)).rejects.toThrow("timeout exceeded when trying to connect");
+    expect(sms.sent).toHaveLength(1);
+    expect(spy).toHaveBeenCalledTimes(4); // not recorded as a send error (that would mark it pending: a resend)
+    spy.mockRestore();
+    expect(await row()).toMatchObject({ status: "sending" });
+
+    await age(90);
+    expect(await sendPendingConfirmations(sms)).toMatchObject({ sent: 0, alreadySent: 1, open: 0 });
+    expect(sms.sent).toHaveLength(1); // the retried run looked it up first: no second confirmation
+  });
+
   it("a confirmed, Twilio-handled or repeated opt-out leaves nothing for the job", async () => {
     await handleInboundSms(sms, inbound("STOP"));
     await handleInboundSms(sms, inbound("STOP"));
@@ -388,6 +480,61 @@ describe("confirmation outbox (audit F-9-2)", () => {
     expect(await sendPendingConfirmations(sms)).toMatchObject({ sent: 0, open: 0 });
     expect(sms.sent).toHaveLength(1);
     expect(await row()).toMatchObject({ status: "sent", attempts: 1 });
+  });
+});
+
+// SPEC Security, Retention (owner 2026-11-30, the cautious reading until a lawyer confirms; audit F-133-1): the
+// opt-out confirmation text counts as a text for the 4-year consent-evidence rule, so it moves
+// consent_evidence.last_text_at for that location and phone, like a review-request text does.
+describe("a confirmation the optout-confirmations job sends counts as a text (D-13, F-133-1)", () => {
+  const LONG_AGO = new Date("2026-11-02T15:00:00Z");
+  const seedEvidence = async (locationId: string, businessName: string) => {
+    const [l] = await db
+      .select({ businessId: s.locations.businessId })
+      .from(s.locations)
+      .where(eq(s.locations.id, locationId));
+    await db.insert(s.consentEvidence).values({
+      businessId: l.businessId,
+      locationId,
+      businessName,
+      normalizedPhone: PHONE,
+      consentMethod: "signed_estimate",
+      consentWordingVersion: "v1",
+      consentAt: new Date("2026-11-01T15:00:00Z"),
+      evidenceRef: "estimate-0001.pdf",
+      source: "csv",
+      firstTextAt: LONG_AGO,
+      lastTextAt: LONG_AGO,
+    });
+  };
+  const lastText = async (locationId: string) =>
+    (
+      await db
+        .select({ at: s.consentEvidence.lastTextAt })
+        .from(s.consentEvidence)
+        .where(and(eq(s.consentEvidence.locationId, locationId), eq(s.consentEvidence.normalizedPhone, PHONE)))
+    )[0].at;
+  beforeEach(async () => {
+    await seedEvidence(A.locationId, "Alpha Plumbing");
+    await seedEvidence(B.locationId, "Beta HVAC");
+  });
+  // consent_evidence has no foreign keys (it outlives its business), so it needs its own cleanup. Runs before the
+  // file's afterEach, which deletes the businesses and so A and B.
+  afterEach(async () => {
+    await db.delete(s.consentEvidence).where(inArray(s.consentEvidence.locationId, [A.locationId, B.locationId]));
+  });
+
+  it("a confirmation the job sends later moves it to the job's send", async () => {
+    sms.failNext = ["refused"];
+    await expect(handleInboundSms(sms, inbound("STOP"))).rejects.toThrow();
+    await db
+      .update(s.consentEvidence)
+      .set({ lastTextAt: LONG_AGO })
+      .where(eq(s.consentEvidence.locationId, A.locationId));
+    const before = new Date();
+    expect(await sendPendingConfirmations(sms)).toMatchObject({ sent: 1 });
+    expect((await lastText(A.locationId)).getTime()).toBeGreaterThanOrEqual(before.getTime() - 1000);
+    expect(await lastText(B.locationId)).toEqual(LONG_AGO);
   });
 });
 

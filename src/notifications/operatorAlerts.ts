@@ -17,7 +17,20 @@
 // - opt_out_confirmation_failed: the one confirmation text after an opt-out was not confirmed sent within the 5-minute
 //   window, so the optout-confirmations job gave up on it (optout_confirmations.status "expired", src/optout/
 //   confirmations.ts). Each such row is alerted once. The opt-out itself is already recorded and honored.
-// Offboarded businesses are left out: nothing sends or polls for them.
+// - send_unrecorded: a review request claimed as sent at least 15 minutes ago whose outcome was never written (no
+//   "sent" audit row; audit O-46-1, #94: a database error after the provider call). It may have reached the
+//   customer, and its reminder still goes out 3 days later (decided 2026-11-29). Each request is alerted once.
+// - purge_overdue: a retention deadline has passed (audit O-59-1, #95): a business offboarded 30 days ago or more
+//   still exists, or a location still holds customers whose last visit is more than 12 months and 2 days old (the
+//   daily purge plus a day's slack), or a location still holds Google review content 29.5 days or more after it was
+//   last fetched that the purge should already have deleted (Google's limit is 30 days). The purge runs once a day
+//   and deletes content 29 days after its last fetch, so content that stops being refreshed is normally deleted 29 to
+//   30 days after that fetch: age alone would alert about healthy content half the time (audit F-121-1). Content is
+//   overdue once a purge run that finished at least 15 minutes after its 29-day mark left it in place, or when the
+//   purge job has not run within its 26-hour limit (or never ran). Read from the data, not from the purge's log, so
+//   it fires however the purge failed, including a job that stopped running. Alerted again every 7 days while it
+//   stays overdue.
+// Offboarded businesses are left out, except for purge_overdue: nothing sends or polls for them.
 //
 // What the email carries: business and location names and IDs, counts, channels and error codes. Never phone
 // numbers, email addresses, message text, review text or reviewer names (SPEC hard constraints, FR-19).
@@ -27,15 +40,40 @@
 // failed send records nothing, so the next run tries again under the same key; a crash between send and commit is
 // caught by the key (Resend keeps keys for 24 hours).
 import { createHash } from "node:crypto";
-import { and, asc, eq, inArray, isNotNull, isNull, max, ne, notExists, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, max, ne, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db as defaultDb, type Db } from "../db/client";
-import { auditLog, businesses, locations, oauthTokens, optOutConfirmations } from "../db/schema";
+import {
+  auditLog,
+  businesses,
+  customers,
+  jobRuns,
+  locations,
+  oauthTokens,
+  optOutConfirmations,
+  reviewRequests,
+  reviews,
+  visits,
+} from "../db/schema";
 import type { EmailMessage, EmailProvider } from "../email/provider";
 import { escapeHtml as e } from "../inbox/auth";
+import { OFFBOARDED_RETENTION_DAYS } from "../retention/businesses";
+import { customerRetentionCutoff } from "../retention/customers";
+import { JOB_MAX_AGE_MS } from "../jobs/status";
+import { DEFAULT_MARGIN_MS as REVIEW_PURGE_MARGIN_MS, RETENTION_DAYS as REVIEW_RETENTION_DAYS } from "../reviews/purge";
 import { FAILURE_ACTIONS } from "./sendFailures";
 
 export const REVIEW_CHECK_STALE_MS = 3 * 60 * 60 * 1000; // "the review check has not run in 3 hours"
+export const UNRECORDED_AFTER_MS = 15 * 60 * 1000; // a run writes the outcome seconds after the claim
+const DAY_MS = 24 * 60 * 60 * 1000;
+const CUSTOMER_PURGE_SLACK_MS = 2 * DAY_MS;
+export const PURGE_REALERT_MS = 7 * DAY_MS;
+export const REVIEW_OVERDUE_MS = (REVIEW_RETENTION_DAYS - 0.5) * DAY_MS;
+// The purge deletes content this long after its last fetch (29 days).
+const REVIEW_PURGE_AFTER_MS = REVIEW_RETENTION_DAYS * DAY_MS - REVIEW_PURGE_MARGIN_MS;
+// job_runs records when a run finished; the run's cutoff was taken when it started. Runs end within Vercel's
+// 300-second function limit, so a run that finished 15 minutes after content reached 29 days had it in its cutoff.
+const PURGE_RUN_SLACK_MS = 15 * 60 * 1000;
 const ACTOR = "system:operator_alert";
 export const ALERT_ACTIONS = {
   send_failed: "operator_alert_send_failed",
@@ -43,6 +81,8 @@ export const ALERT_ACTIONS = {
   review_check_stale: "operator_alert_review_check_stale",
   owner_email_failed: "operator_alert_owner_email_failed",
   confirmation_failed: "operator_alert_opt_out_confirmation_failed",
+  send_unrecorded: "operator_alert_send_unrecorded",
+  purge_overdue: "operator_alert_purge_overdue",
 } as const;
 
 export type OperatorAlertDeps = { email: EmailProvider; operatorEmail: string; now?: Date };
@@ -53,6 +93,8 @@ export type OperatorAlertResult = {
   reviewCheckStale: number;
   ownerEmailFailed: number;
   confirmationFailed: number;
+  sendUnrecorded: number;
+  purgeOverdue: number;
 };
 
 type Place = { locationId: string | null; locationName: string | null; businessName: string | null };
@@ -62,12 +104,22 @@ export type StaleCheck = Place & { lastPolledAt: Date | null; since: Date };
 // One location, kind and period; attempts counts every failed try not yet alerted, errors their distinct codes.
 export type OwnerEmailFailure = Place & { kind: string; period: string; attempts: number; errors: string[] };
 export type ConfirmationFailure = Place & { confirmationId: string; attempts: number };
+export type UnrecordedSend = Place & { requestId: string; channel: string; sentAt: Date };
+// kind business: offboarded since `since`, still not deleted. kind customers: `count` customers past the window.
+export type PurgeOverdue = Place & {
+  kind: "business" | "customers" | "reviews";
+  itemId: string;
+  since: Date | null;
+  count: number;
+};
 export type Alerts = {
   sendFailed: SendFailure[];
   tokenExpired: TokenExpiry[];
   reviewCheckStale: StaleCheck[];
   ownerEmailFailed: OwnerEmailFailure[];
   confirmationFailed: ConfirmationFailure[];
+  sendUnrecorded: UnrecordedSend[];
+  purgeOverdue: PurgeOverdue[];
 };
 
 type Q = Pick<Db, "select">;
@@ -333,6 +385,160 @@ async function confirmationFailures(q: Q): Promise<ConfirmationFailure[]> {
   return rows;
 }
 
+// Requests claimed (status sent) at least UNRECORDED_AFTER_MS ago with no "sent" audit row and no alert yet. A failed
+// or retried send changes the status, so only a lost outcome write leaves this shape.
+async function unrecordedSends(q: Q, now: Date): Promise<UnrecordedSend[]> {
+  const rows = await q
+    .select({
+      requestId: reviewRequests.id,
+      channel: reviewRequests.channel,
+      sentAt: reviewRequests.sentAt,
+      locationId: locations.id,
+      locationName: locations.name,
+      businessName: businesses.name,
+    })
+    .from(reviewRequests)
+    .innerJoin(visits, eq(visits.id, reviewRequests.visitId))
+    .innerJoin(locations, eq(locations.id, visits.locationId))
+    .innerJoin(businesses, eq(businesses.id, locations.businessId))
+    .where(
+      and(
+        eq(reviewRequests.status, "sent"),
+        isNotNull(reviewRequests.sentAt),
+        lte(reviewRequests.sentAt, new Date(now.getTime() - UNRECORDED_AFTER_MS)),
+        ne(businesses.status, "offboarded"),
+        notExists(
+          q
+            .select({ x: sql`1` })
+            .from(auditLog)
+            .where(
+              and(
+                eq(auditLog.entity, "review_request"),
+                eq(auditLog.entityId, reviewRequests.id),
+                inArray(auditLog.action, ["sent", ALERT_ACTIONS.send_unrecorded]),
+              ),
+            ),
+        ),
+      ),
+    )
+    .orderBy(asc(reviewRequests.sentAt), asc(reviewRequests.id));
+  return rows.map((r) => ({ ...r, sentAt: r.sentAt! }));
+}
+
+const utcDay = (d: Date) => d.toISOString().slice(0, 10);
+
+// Businesses past the offboarding deadline, and locations holding customers past the 12-month window or review content
+// near Google's 30-day limit, each without an alert of that kind in the last 7 days.
+async function overduePurges(q: Q, now: Date): Promise<PurgeOverdue[]> {
+  const recently = new Date(now.getTime() - PURGE_REALERT_MS);
+  const alertedRecently = (
+    entity: string,
+    id: typeof businesses.id | typeof locations.id,
+    kind: PurgeOverdue["kind"],
+  ) =>
+    notExists(
+      q
+        .select({ x: sql`1` })
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.entity, entity),
+            eq(auditLog.entityId, id),
+            eq(auditLog.action, ALERT_ACTIONS.purge_overdue),
+            gt(auditLog.at, recently),
+            sql`starts_with(${auditLog.detail}, ${`kind=${kind}`})`,
+          ),
+        ),
+    );
+  const stuck = await q
+    .select({ itemId: businesses.id, businessName: businesses.name, since: businesses.offboardedAt })
+    .from(businesses)
+    .where(
+      and(
+        eq(businesses.status, "offboarded"),
+        lte(businesses.offboardedAt, new Date(now.getTime() - OFFBOARDED_RETENTION_DAYS * DAY_MS)),
+        alertedRecently("business", businesses.id, "business"),
+      ),
+    )
+    .orderBy(asc(businesses.offboardedAt), asc(businesses.id));
+  const cutoff = new Date(customerRetentionCutoff(now).getTime() - CUSTOMER_PURGE_SLACK_MS);
+  const lastVisit = q
+    .select({ customerId: visits.customerId, at: max(visits.visitAt).as("last_visit_at") })
+    .from(visits)
+    .groupBy(visits.customerId)
+    .as("last_visit");
+  const old = await q
+    .select({
+      itemId: locations.id,
+      locationName: locations.name,
+      businessName: businesses.name,
+      count: sql<number>`count(*)::int`,
+    })
+    .from(customers)
+    .innerJoin(lastVisit, eq(lastVisit.customerId, customers.id))
+    .innerJoin(locations, eq(locations.id, customers.locationId))
+    .innerJoin(businesses, eq(businesses.id, locations.businessId))
+    .where(
+      and(
+        lte(lastVisit.at, cutoff),
+        ne(businesses.status, "offboarded"),
+        alertedRecently("location", locations.id, "customers"),
+      ),
+    )
+    .groupBy(locations.id, locations.name, businesses.name)
+    .orderBy(asc(locations.id));
+  // Offboarded businesses included: their review content is under Google's limit until the business is deleted.
+  const [purge] = await q.select({ at: jobRuns.lastRunAt }).from(jobRuns).where(eq(jobRuns.name, "purge"));
+  const stopped = !purge || now.getTime() - purge.at.getTime() > JOB_MAX_AGE_MS.purge;
+  // Stopped: anything at 29.5 days. Running: only what the last run should have deleted.
+  const missedBy = Math.min(
+    now.getTime() - REVIEW_OVERDUE_MS,
+    stopped ? Infinity : purge.at.getTime() - PURGE_RUN_SLACK_MS - REVIEW_PURGE_AFTER_MS,
+  );
+  const unpurged = await q
+    .select({
+      itemId: locations.id,
+      locationName: locations.name,
+      businessName: businesses.name,
+      count: sql<number>`count(*)::int`,
+    })
+    .from(reviews)
+    .innerJoin(locations, eq(locations.id, reviews.locationId))
+    .innerJoin(businesses, eq(businesses.id, locations.businessId))
+    .where(and(lte(reviews.fetchedAt, new Date(missedBy)), alertedRecently("location", locations.id, "reviews")))
+    .groupBy(locations.id, locations.name, businesses.name)
+    .orderBy(asc(locations.id));
+  return [
+    ...stuck.map((b) => ({
+      kind: "business" as const,
+      itemId: b.itemId,
+      since: b.since,
+      count: 1,
+      locationId: null,
+      locationName: null,
+      businessName: b.businessName,
+    })),
+    ...old.map((l) => ({
+      kind: "customers" as const,
+      itemId: l.itemId,
+      since: null,
+      count: l.count,
+      locationId: l.itemId,
+      locationName: l.locationName,
+      businessName: l.businessName,
+    })),
+    ...unpurged.map((l) => ({
+      kind: "reviews" as const,
+      itemId: l.itemId,
+      since: null,
+      count: l.count,
+      locationId: l.itemId,
+      locationName: l.locationName,
+      businessName: l.businessName,
+    })),
+  ];
+}
+
 export async function findAlerts(now: Date, q: Q = defaultDb): Promise<Alerts> {
   return {
     sendFailed: await sendFailures(q),
@@ -340,6 +546,8 @@ export async function findAlerts(now: Date, q: Q = defaultDb): Promise<Alerts> {
     reviewCheckStale: await staleChecks(q, now),
     ownerEmailFailed: await ownerEmailFailures(q),
     confirmationFailed: await confirmationFailures(q),
+    sendUnrecorded: await unrecordedSends(q, now),
+    purgeOverdue: await overduePurges(q, now),
   };
 }
 
@@ -348,7 +556,9 @@ const total = (a: Alerts) =>
   a.tokenExpired.length +
   a.reviewCheckStale.length +
   a.ownerEmailFailed.length +
-  a.confirmationFailed.length;
+  a.confirmationFailed.length +
+  a.sendUnrecorded.length +
+  a.purgeOverdue.length;
 const where = (p: Place) =>
   p.locationId
     ? `${p.businessName ?? "Unknown business"} (${p.locationName ?? "unknown location"}, location ${p.locationId})`
@@ -423,6 +633,25 @@ export function alertLines(a: Alerts, now: Date) {
           `${where(c)}: confirmation not confirmed sent within 5 minutes (${plural(c.attempts, "attempt")}). The opt-out is recorded and honored; nothing more is sent to that number.`,
       ),
     });
+  if (a.sendUnrecorded.length)
+    sections.push({
+      title: `${plural(a.sendUnrecorded.length, "review request send")} with no recorded outcome`,
+      items: a.sendUnrecorded.map(
+        (u) =>
+          `${where(u)}: ${u.channel === "sms" ? "text" : u.channel} claimed at ${u.sentAt.toISOString()} (request ${u.requestId}); the result was never written, so it may or may not have reached the customer. It is not sent again; its reminder still goes out. Check the job log for send_due_requests_outcome.`,
+      ),
+    });
+  if (a.purgeOverdue.length)
+    sections.push({
+      title: `Retention deletion overdue for ${plural(a.purgeOverdue.length, "item")}`,
+      items: a.purgeOverdue.map((o) =>
+        o.kind === "business"
+          ? `${o.businessName ?? "Unknown business"} (business ${o.itemId}): offboarded ${o.since?.toISOString() ?? "at an unknown time"}, past the ${OFFBOARDED_RETENTION_DAYS}-day deletion deadline and not yet deleted. Check the purge job log (retention: business failed).`
+          : o.kind === "customers"
+            ? `${where(o)}: ${plural(o.count, "customer")} past the 12-month deletion window still stored. Check the purge job log (retention: location failed).`
+            : `${where(o)}: ${plural(o.count, "Google review")} (with their reply drafts) still stored 29.5 days or more after they were last fetched, which the purge should already have deleted. Google's limit is 30 days: check the purge job (purgeExpiredReviews) now.`,
+      ),
+    });
   return sections;
 }
 
@@ -430,7 +659,8 @@ export function operatorAlertEmail(a: Alerts, to: string, now: Date): EmailMessa
   const sections = alertLines(a, now);
   const n = total(a);
   const head = `${plural(n, "new problem")} for Kindword at ${now.toISOString()}.`;
-  const foot = "Each problem is reported once. Details are in the audit log and the job logs.";
+  const foot =
+    "Each problem is reported once; an overdue deletion is reported again every 7 days. Details are in the audit log and the job logs.";
   const text = [head, ...sections.flatMap((s) => ["", `${s.title}:`, ...s.items.map((i) => `- ${i}`)]), "", foot].join(
     "\n",
   );
@@ -444,6 +674,8 @@ export function operatorAlertEmail(a: Alerts, to: string, now: Date): EmailMessa
     ...a.reviewCheckStale.map((s) => `s:${s.locationId}:${s.since.toISOString()}`),
     ...a.ownerEmailFailed.map((f) => `o:${f.locationId}:${f.kind}:${f.period}`),
     ...a.confirmationFailed.map((c) => `c:${c.confirmationId}`),
+    ...a.sendUnrecorded.map((u) => `u:${u.requestId}`),
+    ...a.purgeOverdue.map((o) => `p:${o.kind}:${o.itemId}:${utcDay(now)}`),
   ].sort();
   return {
     to,
@@ -467,6 +699,8 @@ export async function sendOperatorAlerts(deps: OperatorAlertDeps, db: Db = defau
     reviewCheckStale: 0,
     ownerEmailFailed: 0,
     confirmationFailed: 0,
+    sendUnrecorded: 0,
+    purgeOverdue: 0,
   };
   if (!total(await findAlerts(now, db))) return empty;
   return db.transaction(async (tx) => {
@@ -519,6 +753,18 @@ export async function sendOperatorAlerts(deps: OperatorAlertDeps, db: Db = defau
             `attempts=${c.attempts}`,
           ),
         ),
+        ...a.sendUnrecorded.map((u) =>
+          row(u.locationId, "review_request", u.requestId, ALERT_ACTIONS.send_unrecorded, `channel=${u.channel}`),
+        ),
+        ...a.purgeOverdue.map((o) =>
+          row(
+            o.locationId,
+            o.kind === "business" ? "business" : "location",
+            o.itemId,
+            ALERT_ACTIONS.purge_overdue,
+            o.kind === "business" ? "kind=business" : `kind=${o.kind};count=${o.count}`,
+          ),
+        ),
       ]);
     return {
       sent: 1,
@@ -527,6 +773,8 @@ export async function sendOperatorAlerts(deps: OperatorAlertDeps, db: Db = defau
       reviewCheckStale: a.reviewCheckStale.length,
       ownerEmailFailed: a.ownerEmailFailed.length,
       confirmationFailed: a.confirmationFailed.length,
+      sendUnrecorded: a.sendUnrecorded.length,
+      purgeOverdue: a.purgeOverdue.length,
     };
   });
 }

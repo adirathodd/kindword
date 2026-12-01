@@ -1,177 +1,299 @@
 {
-  "audit_id": "audit-2026-11-27-02",
-  "started_at": "2026-11-27T09:40Z",
-  "completed_at": "2026-11-27",
-  "status": "complete_with_documented_issues",
+  "audit_id": "audit-2026-11-30-02",
+  "started_at": "2026-11-30",
+  "completed_at": "2026-11-30",
+  "status": "complete_with_unresolved",
   "target_branch": "main",
   "repository_note": "GitHub reports the repository as adirathodd/kindword; adirathodd/review-automation redirects.",
   "previous_audit": {
-    "audit_id": "audit-2026-11-27-01",
-    "status": "complete_with_documented_issues",
-    "end_sha": "113f99f5b52470bb737704068afc5819c06b3a8c",
-    "record": "this file before this audit (merged with #81)"
+    "audit_id": "audit-2026-11-30-01",
+    "status": "complete_fix_prs_open",
+    "end_sha": "885134fa989eba73c002386a588e5b74e7034262",
+    "record": "PR #137 (open, unmerged); this file carries its findings forward, so #137 can be closed once this merges (or merge #137 first and this PR needs a rebase)",
+    "carried_forward": {
+      "findings": [
+        {
+          "id": "F-133-1",
+          "pr": 133,
+          "classification": "exposed by #133 (pre-existing code from #117/#72; owner decision made it a SPEC violation)",
+          "severity": "medium (irreversible early deletion of consent evidence; days to weeks earlier than the rule)",
+          "status": "fixed in open PR #136",
+          "spec": "Security Retention: 'The opt-out confirmation text counts as a text for this rule'; Decisions needed D-13/O-117-1",
+          "summary": "Only review-request claims moved consent_evidence.last_text_at; the FR-8 confirmation (webhook or optout-confirmations job, or Twilio's own reply) did not, and sms_opt_ins rows whose number got only the confirmation were purged 4 years after consent.",
+          "verification": "4 new tests fail on main 885134f, pass with #136",
+          "regression_tests": [
+            "src/optout/optout.test.ts: 'the opt-out confirmation counts as a text for consent evidence (D-13, F-133-1)' (5 tests)",
+            "src/retention/consent.test.ts: 'keeps an opt-in 4 years after the opt-out confirmation sent to it (F-133-1)'"
+          ]
+        }
+      ],
+      "unresolved_spec_gaps": [
+        {
+          "id": "U-133-1",
+          "summary": "Removed Google reply re-opens drafting (Flow 3 step 5, D-6): pollReviews skips known reviews, so a review closed as answered_on_google never gets a new draft. Needs a design for re-drafting (draft uniqueness per review, digest, audit); feature-sized, owner lists it as Not built yet.",
+          "reason_not_fixed": "feature work beyond a safe audit fix; one step per session"
+        },
+        {
+          "id": "U-133-2",
+          "summary": "Offboarding moves a login to another linked business before the purge (FR-25): owner_accounts.business_id cascades, so the purge deletes the login. Not reachable today: no offboarding app path (FR-20) and linkBusinessToAccount has no caller, so no login has a second business.",
+          "reason_not_fixed": "unreachable in production now; belongs with FR-20/FR-1 work or the planned business_id drop"
+        },
+        {
+          "id": "U-133-3",
+          "summary": "Linking requires an authorization reference stored with the link (D-18, Flow 1): account_businesses has no such column. Needs a migration; no caller exists yet (FR-1). Lawyer to check document wording.",
+          "reason_not_fixed": "schema change plus operator surface; feature-sized"
+        },
+        {
+          "id": "U-133-4",
+          "summary": "Emailed-link inbox of the login's own business signs out the account session too (Security A-78-1). Needs an 'opened from /account' marker on owner_sessions (migration), as the SPEC says.",
+          "reason_not_fixed": "schema change; owner asked for it as its own step"
+        }
+      ],
+      "observations": [
+        {
+          "id": "O-133-1",
+          "pr": 133,
+          "classification": "SPEC drift (status text)",
+          "severity": "nit",
+          "status": "open",
+          "summary": "#133 decided items but left Implementation status rows stale: FR-25 row still lists 'the nickname in owner emails' as Missing with an open decision (now decided: official names; not missing) and omits the new not-built items (offboarding move, authorization reference, own-business emailed-link sign-out); Retention row still points to the 'Last text' and 'Waitlist retention start' items 'under Decisions needed' as if open; FR-11/FR-12 rows do not mention the re-draft gap. Next SPEC sync should fix these, plus F-133-1 once #136 merges; same edits in the Claude Doc."
+        }
+      ]
+    }
   },
   "baseline": {
-    "sha": "113f99f5b52470bb737704068afc5819c06b3a8c",
+    "sha": "885134fa989eba73c002386a588e5b74e7034262",
     "inferred": false,
-    "reasoning": "next_audit_starts_after of audit-2026-11-27-01"
+    "reasoning": "next_audit_starts_after of audit-2026-11-30-01 (record in open PR #137; main's file still says 43b9cb0, whose range #131-#133 that audit covered)"
   },
-  "end_sha": "9d771e167474cfb9c99f07ea8b2b349350c718d7",
-  "end_sha_note": "origin/main was 9d771e1 when this audit started and when it ended.",
+  "end_sha": "f7692cc6c703f6e967a47ecba2cf87731cfa6bbb",
+  "end_sha_note": "origin/main was f7692cc at start and end. 4 squash commits from merged PRs, linear; no direct commits.",
   "spec": {
     "file": "docs/SPEC.md",
-    "note": "The Claude Doc was not read (no Claude Docs connector in this session). This audit does not edit the SPEC.",
-    "changes_in_period": [
-      "#83: header and Implementation status 'synced against' lines moved to 113f99f",
-      "#82: FR-9 requirement text (owner decision 2026-11-27, O-43-1), FR-9 status row, review_requests notes, new ticked Decisions item 'Which date an ask counts from'"
-    ]
+    "note": "No SPEC change in 885134f..f7692cc except #134's one-line Retention status edit. Claude Doc not read or written (no Claude Docs connector). This audit does not edit the SPEC."
   },
   "in_scope": [
     {
-      "pr": 83,
-      "title": "SPEC sync at main 113f99f (sync-2026-11-27-01)",
-      "url": "https://github.com/adirathodd/kindword/pull/83",
+      "pr": 134,
+      "title": "Opt-out confirmation counts as a text for consent evidence (D-13, owner 2026-11-30)",
+      "url": "https://github.com/adirathodd/kindword/pull/134",
       "author": "adirathodd",
-      "merge_commit": "41fa7d9fcb90fdae2dee4c9950b4e7a43e94e45e",
-      "merge_type": "squash",
-      "merged_at": "2026-11-27T02:53:34Z",
-      "depends_on": "#80",
-      "changed_files": ["docs/SPEC.md", "docs/sync/last-sync.json", "docs/sync/proposed-spec-changes.md"],
-      "previously_audited": false,
-      "audit_status": "audited (docs only; no findings)",
-      "findings": []
-    },
-    {
-      "pr": 81,
-      "title": "Record SPEC audit audit-2026-11-27-01 (main b0d74de..113f99f)",
-      "url": "https://github.com/adirathodd/kindword/pull/81",
-      "author": "adirathodd",
-      "merge_commit": "2e444cdaad292e49b8442bffee3ea18cac3aa3a5",
-      "merge_type": "squash",
-      "merged_at": "2026-11-27T02:53:49Z",
-      "depends_on": "none",
-      "changed_files": ["docs/audits/last-audit.json"],
-      "previously_audited": false,
-      "audit_status": "audited (audit record only; no findings)",
-      "findings": []
-    },
-    {
-      "pr": 82,
-      "title": "FR-9: date the 90-day window by when a request may have reached the customer (audit O-43-1)",
-      "url": "https://github.com/adirathodd/kindword/pull/82",
-      "author": "adirathodd",
-      "merge_commit": "9d771e167474cfb9c99f07ea8b2b349350c718d7",
-      "merge_type": "squash",
-      "merged_at": "2026-11-27T03:01:59Z",
-      "depends_on": "#43/#60 (outcome_unknown), #71 (maybe_sent_at, email retries), #69 (duplicate skip is final)",
+      "merge_commit": "8080475",
+      "merged_at": "2026-11-30T02:59:43Z",
       "changed_files": [
         "docs/SPEC.md",
         "docs/sync/proposed-spec-changes.md",
-        "src/requests/requests.ts",
-        "src/requests/requests.test.ts"
+        "src/optout/optout.ts",
+        "src/optout/optout.test.ts"
       ],
       "previously_audited": false,
-      "audit_status": "audited (A-82-1 verified and fixed in this PR; O-82-1)",
-      "findings": ["A-82-1", "O-82-1"]
+      "worktree": "/home/user/wt/audit-134 at 8080475",
+      "audit_status": "audited",
+      "findings": ["F-133-1 (residual)"]
+    },
+    {
+      "pr": 139,
+      "title": "Removed Google reply re-opens drafting (D-6, owner 2026-11-30)",
+      "url": "https://github.com/adirathodd/kindword/pull/139",
+      "author": "adirathodd",
+      "merge_commit": "5e00454",
+      "merged_at": "2026-11-30T04:14:52Z",
+      "changed_files": ["src/reviews/draft.ts", "src/reviews/poll.ts", "src/reviews/poll.test.ts"],
+      "previously_audited": false,
+      "worktree": "/home/user/wt/audit-139 at 5e00454",
+      "audit_status": "audited (no verified findings)",
+      "findings": []
+    },
+    {
+      "pr": 140,
+      "title": "Offboarding purge moves a login to another linked business (FR-25, owner 2026-11-30)",
+      "url": "https://github.com/adirathodd/kindword/pull/140",
+      "author": "adirathodd",
+      "merge_commit": "e251d48",
+      "merged_at": "2026-11-30T04:15:05Z",
+      "changed_files": ["src/db/schema.ts", "src/retention/businesses.ts", "src/retention/businesses.test.ts"],
+      "previously_audited": false,
+      "worktree": "/home/user/wt/audit-140 at e251d48",
+      "audit_status": "audited",
+      "findings": ["F-140-1 (unresolved)"],
+      "observations": ["O-140-1"]
+    },
+    {
+      "pr": 141,
+      "title": "Emailed-link inbox signs out only that inbox (Security, A-78-1, owner 2026-11-30)",
+      "url": "https://github.com/adirathodd/kindword/pull/141",
+      "author": "adirathodd",
+      "merge_commit": "f7692cc",
+      "merged_at": "2026-11-30T04:15:35Z",
+      "changed_files": [
+        "drizzle/0022_curvy_power_pack.sql",
+        "drizzle/meta/0022_snapshot.json",
+        "drizzle/meta/_journal.json",
+        "src/accounts/accounts.ts",
+        "src/db/schema.ts",
+        "src/inbox/auth.ts",
+        "src/app/account/businesses.test.ts",
+        "src/app/account/routes.test.ts",
+        "src/app/account/sign-in/link/route.test.ts"
+      ],
+      "previously_audited": false,
+      "worktree": "/home/user/wt/audit-141 at f7692cc",
+      "audit_status": "audited (no verified findings)",
+      "findings": [],
+      "observations": ["O-141-1"]
     }
   ],
-  "not_in_scope": ["open, unmerged PRs: next cycle if merged"],
+  "not_in_scope": [
+    "open, unmerged PRs #49, #51, #135 (D-6 alternative, now overlaps merged #139), #137, #138, #142 (D-18 authorization reference, closes U-133-3 if merged), #143: next cycle if merged",
+    "#136: audit fix PR, updated by this audit, audited next cycle once merged"
+  ],
   "direct_commits_outside_prs": [],
-  "worktrees": {
-    "note": "Three squash commits, one with code (#82, the last commit on main), so main at 9d771e1 is #82's exact state; #81 and #83 are docs only. Reviewed as diffs against their parents and traced on main; no finding needed an older tree, so no separate worktree was created."
-  },
   "completed_stages": [
     "scope_inventory",
     "audit",
     "verification",
     "remediation",
     "validation",
-    "fix_prs",
+    "pr_update",
     "mergeability",
     "report"
   ],
   "spec_requirements_reviewed": [
-    "FR-9 (new text): a request counts from the first time it may have reached the customer to the last; an unknown-outcome send counts; it still counts if later skipped. askedRecently spans coalesce(maybe_sent_at, sent_at, scheduled_for)..greatest(sent_at, maybe_sent_at, scheduled_for) and keeps isNotNull(maybe_sent_at) in the status filter; skip() and failRequest() never clear maybe_sent_at; the only writer is deliver(), which sets it once at the first send that may have gone out",
-    "FR-9: a duplicate skip stays final (#69 test unchanged and passing); scheduled rows unchanged in behaviour (all three dates equal scheduled_for)",
-    "FR-9 / D-19: a carrier-failed text (accepted then undelivered) is a definite failure: sent_at cleared, outcome_unknown false, maybe_sent_at null, so it does not count; the fallback email row does",
-    "FR-9: only attempt 1 counts (the one reminder is part of the same ask, FR-5)",
-    "Hard constraints: no phone numbers, message or review text added to logs; no schema change (drizzle-kit generate: no changes)",
-    "SPEC sync: #82's Doc edits listed in docs/sync/proposed-spec-changes.md"
+    "Security Retention / D-13: opt-out confirmation counts as a text; hosted opt-in rows follow the same rule (#134; F-133-1 residual)",
+    "FR-8: one confirmation per first opt-out; retries idempotent (greatest(); no new send path)",
+    "Flow 3 step 5 / D-6: removed Google reply re-opens drafting; one new draft per removal; open/approved/rejected/posted drafts still block; has_reply flip conditional so overlapping polls audit once; low-rating email not re-sent; one_posted_reply_per_review untouched; no posting path exists yet, so no approve/post race",
+    "FR-25 offboarding: login moved to another linked business before purge; due-for-purge targets skipped; per-business transaction; audits IDs only (F-140-1 gap)",
+    "Security A-78-1: emailed-link session signs out only that inbox; opened_from_account set only by openInbox; backfill heuristic (session_expires_at = token_expires_at + 720h) matches openInbox exactly and an emailed link only if redeemed at the exact token expiry instant",
+    "D-17: password reset still ends all account-tied sessions (account_id unchanged)",
+    "Migrations: 0022 additive (ADD COLUMN default false) + backfill; drizzle-kit generate: no drift",
+    "Hard constraints: no phone numbers, message or review text in logs; no new send paths; no review gating"
   ],
   "findings": [
     {
-      "id": "A-82-1",
-      "pr": 82,
-      "classification": "exposed by #82 (the lost send time dates from #71; #82's new upper bound made it the deciding value)",
-      "severity": "low",
-      "status": "fixed in this PR",
-      "spec": "FR-9: never ask the same customer more than once in 90 days at a location; a request counts from the first time it may have reached the customer to the last (decided 2026-11-27, O-43-1).",
-      "summary": "An email retried through a Resend outage whose last send had an unknown outcome (timeout, or the 5th send) is marked failed with sent_at cleared and maybe_sent_at at the first send. The time the last send went out was not kept, so askedRecently ended the span at that retry's scheduled_for. Sends run every 15 minutes, so the real send is up to about 15 minutes later (more if a run is late), and a new visit due inside that gap 90 days on was scheduled: the customer could be asked twice within 90 days.",
-      "reproduction": "src/requests/requests.test.ts 'counts an email whose last retry had an unknown outcome until 90 days after that retry went out': failed before the fix (later visit status 'scheduled', expected 'skipped'/'duplicate').",
-      "fix": "deliver(): when a failed send may have gone out, also set scheduled_for to the send time (src/requests/requests.ts). A refused last send keeps its due time (over-counts by at most one run interval, on the safe side).",
-      "regression_tests": [
-        "counts an email whose last retry had an unknown outcome until 90 days after that retry went out",
-        "keeps the due time of a refused last retry after an earlier send that may have gone out"
-      ]
+      "id": "F-133-1",
+      "pr": "133 (exposed); 134 partly fixed",
+      "classification": "pre-existing, exposed by #133; #134 fixed the webhook path only",
+      "severity": "medium (irreversible early deletion of consent evidence)",
+      "status": "fix PR #136 updated: merged main, conflict with #134 resolved, open for review",
+      "spec": "Security Retention: 'hosted opt-in rows follow the same rule' + 'The opt-out confirmation text counts as a text for this rule'",
+      "summary": "On main f7692cc an sms_opt_ins row (hosted opt-in, never review-requested, so no consent_evidence row) that got only the opt-out confirmation is still purged 4 years after consent; and a confirmation the optout-confirmations job resends does not move last_text_at (only the webhook's due time, up to CONFIRM_WINDOW earlier).",
+      "verification": "with #136's source reverted on top of f7692cc, its consent purge opt-in test and job-send test fail (plus the updated pool-timeout counter test); all pass with the fix",
+      "fix_pr": "https://github.com/adirathodd/kindword/pull/136",
+      "fix_branch": "fix/audit-133-optout-confirmation-last-text",
+      "fix_head": "e84ccd7"
+    },
+    {
+      "id": "F-140-1",
+      "pr": 140,
+      "classification": "introduced by #140 (implementation of a new owner decision, partial)",
+      "severity": "low today (unreachable: linkBusinessToAccount has no caller, so no login has a second business); high once linking ships (owner loses access to a live business)",
+      "status": "unresolved: needs an owner decision on a schema change",
+      "spec": "FR-25 (decided 2026-11-30): 'each login that signed up with it is moved to another business it is linked to ... a login with no other linked business is deleted with it'",
+      "summary": "moveLogins skips a linked business that is already another login's sign-up business (owner_accounts.business_id is unique, migration 0008). A login whose only other live linked business is such a business is deleted with its sign-up business, though it has another linked business. Two partners each with a login on one business is the case.",
+      "verification": "src/retention/businesses.test.ts 'deletes a login with no other business it can move to...' asserts this behavior (login linked to live 'taken' business is deleted); passes on main",
+      "proposed_fix": "Owner decides: drop owner_accounts_business_id_unique (or make business_id nullable / drop the column as the SPEC data model already plans), then de-duplicate the two leftJoins on owner_accounts.business_id (src/notifications/ownerEmails.ts recipients, src/inbox/linkRequest.ts sendLinks) so two logins on one business don't send duplicate emails; then let moveLogins pick that business. Backward-compatible order: code that tolerates several logins per business first, then the migration.",
+      "reason_not_fixed": "schema decision the #140 author left to the owner; no safe code-only fix"
     }
   ],
   "observations": [
     {
-      "id": "O-82-2",
-      "pr": 82,
-      "classification": "introduced by #82 (by design)",
-      "severity": "nit",
-      "status": "open (not a SPEC violation)",
-      "summary": "A row that expires without sending (stale or past the 20-hour key window at claim time) or whose last retry was refused ends its span at that unsent retry's scheduled_for, a little after its last possible send. This over-counts by at most the run delay and never lets a customer be asked twice."
+      "id": "O-140-1",
+      "pr": 140,
+      "classification": "interaction (#140 x ownerEmails/linkRequest disabled-login gate); SPEC silent",
+      "severity": "nit (needs a disabled login that is moved)",
+      "status": "open",
+      "summary": "After a disabled login is moved to business B, B's owner emails (digest, low-rating, monthly) and the emailed sign-in links for B's owner_email stop, because recipients() and sendLinks() exclude a business whose owner_accounts row is disabled. Before #140 a disabled login linked (not signed up) to B did not affect B. Related to O-126-2. Owner may decide whether a disabled login should be moved, or whether the gate should look only at the login whose email equals owner_email."
     },
     {
-      "id": "O-82-1",
-      "pr": 82,
-      "classification": "SPEC drift (docs)",
+      "id": "O-141-1",
+      "pr": 141,
+      "classification": "deploy-window (CLAUDE.md migration rule), not a SPEC violation",
       "severity": "nit",
-      "status": "open (for the SPEC sync routine)",
-      "summary": "docs/SPEC.md's Implementation status header says 'on main at 113f99f', but its FR-9 row now describes #82 (9d771e1). The Doc still needs the #80 and #82 edits listed in docs/sync/proposed-spec-changes.md."
+      "status": "open",
+      "summary": "openInbox inserts and signOut returns opened_from_account with no fallback. Migrations run after merge, possibly after deploy, so until 0022 runs, /account inbox hand-off and inbox Sign out return 500 (#126 guarded its new table with a 42P01 fallback). If 0022 runs before the deploy, /account sessions that old code opens in between stay false: their Sign out ends only the inbox. Minutes long, one time."
     },
-    "Closed in this period: A-82-1 (by this PR), O-43-1 (by #82, owner decision 2026-11-27), O-80-4 (by #83). Still open from earlier audits: O-80-1, O-80-2, O-72-1, O-72-2, O-59-1, A-45-1/D-13, A-5..A-8, S-1..S-5, S-8, S-9, O-37-1, O-40-1, O-40-2, O-41-1..O-41-3, O-46-1, O-53-1, O-53-2, F-7-5 part 2 data check."
+    {
+      "id": "O-139-1",
+      "pr": 139,
+      "classification": "note",
+      "severity": "nit",
+      "status": "open",
+      "summary": "A review that hit MAX_DRAFT_FAILURES before it was answered on Google is not re-drafted when that reply is removed (the failure count is per review for life). The owner can still answer it; SPEC silent."
+    }
   ],
-  "spec_drift": ["O-82-1"],
+  "closed_in_period": [
+    "U-133-1 (by #139)",
+    "U-133-2 (by #140, except F-140-1)",
+    "U-133-4 (by #141)",
+    "F-133-1 webhook part (by #134)"
+  ],
+  "still_open_from_earlier_audits": [
+    "O-126-1",
+    "O-126-2 (comment drift; D-15 and FR-25 now say emails follow owner_email with official names)",
+    "O-92-1",
+    "O-94-1",
+    "O-94-2",
+    "O-78-1",
+    "O-87-1 (partly superseded by O-92-1)",
+    "O-87-2",
+    "O-86-2",
+    "O-82-2",
+    "O-80-1",
+    "O-80-2",
+    "O-72-1",
+    "O-72-2",
+    "A-45-1/D-13",
+    "A-5..A-8",
+    "S-1..S-4",
+    "S-8",
+    "S-9",
+    "O-37-1",
+    "O-40-1",
+    "O-41-1",
+    "O-41-3",
+    "O-53-1",
+    "O-53-2",
+    "F-7-5 part 2 data check",
+    "O-102-1",
+    "O-102-2",
+    "O-113-1",
+    "O-122-1",
+    "U-133-3 (open PR #142)",
+    "O-133-1 (SPEC status drift; open PRs #138/#143 may close it)"
+  ],
   "fix_prs": [
     {
-      "pr": 87,
-      "url": "https://github.com/adirathodd/kindword/pull/87",
-      "branch": "claude/cool-meitner-oum9gw",
-      "base": "main",
-      "remediates": [82],
-      "findings": ["A-82-1"]
+      "number": 136,
+      "url": "https://github.com/adirathodd/kindword/pull/136",
+      "branch": "fix/audit-133-optout-confirmation-last-text",
+      "base": "main f7692cc",
+      "remediates": ["F-133-1 (#133, residual after #134)"],
+      "action_this_audit": "merged main in, conflict resolved, duplicate tests dropped, description updated",
+      "mergeable": "yes (local merge of main clean; no overlap with other open audit PRs except none)",
+      "depends_on": "none"
     }
   ],
   "validation": {
-    "environment": "local Postgres 16 (CI uses 17); Node 24.22.3 (session default Node 22 is too old for the Argon2 and runtime tests)",
-    "main_at_end_sha": {
-      "vitest": "719/719 passed (39 files) at 9d771e1",
-      "prettier": "clean",
-      "eslint": "clean",
-      "drizzle_kit_generate": "no schema changes",
-      "migrations": "0000..0017 applied to a fresh database"
+    "environment": "local Postgres 16 (CI uses 17); Node 24 via npx node@24; DATABASE_URL and UNSUBSCRIBE_SECRET as in CI",
+    "main_f7692cc": {
+      "vitest": "874/874 passed (46 files)"
     },
-    "record_pr": "docs/audits/last-audit.json only; prettier checked",
-    "fix_branch": {
-      "vitest": "721/721 passed (2 new)",
-      "prettier": "clean",
-      "eslint": "clean",
-      "next_build": "passed (TypeScript included)",
-      "drizzle_kit_generate": "no schema changes",
-      "new_test_before_fix": "failed as expected"
+    "fix_136_e84ccd7": {
+      "format_check": "pass",
+      "lint": "pass",
+      "vitest": "876/876 passed (46 files)",
+      "next_build": "pass",
+      "fix_reverted": "3 tests fail (2 regression + 1 updated counter)"
     }
   },
   "merge_order": [
-    "this PR (independent; based on main 9d771e1). Close #84 unmerged: it holds the same record without A-82-1 and would conflict on docs/audits/last-audit.json."
+    "#136 and this record PR are independent; this record PR supersedes #137 (same file): merge this and close #137, or merge #137 first and rebase this"
   ],
   "unresolved": [
-    "Claude Doc edits for #80 and #82 still pending (no Claude Docs connector here); listed in docs/sync/proposed-spec-changes.md",
-    "O-82-1 and the earlier items listed in observations",
-    "SPEC FR-9 Implementation status row could note A-82-1 (last retry dated by when it went out); this audit does not edit the SPEC, left for the SPEC sync routine (open PR #85)."
+    "F-140-1 awaits an owner decision (schema)",
+    "O-140-1, O-141-1, O-139-1 for the owner",
+    "Claude Doc edits pending for every SPEC change (no connector)",
+    "Items in still_open_from_earlier_audits"
   ],
-  "next_audit_starts_after": "9d771e167474cfb9c99f07ea8b2b349350c718d7",
-  "rerun_note": "Second run against the same range (113f99f..9d771e1). The first run's record is in open PR #84 (no verified bugs). This run keeps that record and adds verified finding A-82-1 and its fix. This PR replaces #84; close #84 unmerged."
+  "next_audit_starts_after": "f7692cc6c703f6e967a47ecba2cf87731cfa6bbb"
 }

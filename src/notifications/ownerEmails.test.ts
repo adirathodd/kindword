@@ -1,11 +1,18 @@
 // Runs against the Postgres in DATABASE_URL. Fake data only: example.test emails, made-up reviews.
+import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { db } from "../db/client";
 import * as s from "../db/schema";
 import type { EmailMessage, EmailProvider } from "../email/provider";
-import { DIGEST_HOUR, localDayAndHour, sendDailyDigests, sendLowRatingAlerts } from "./ownerEmails";
+import {
+  DIGEST_HOUR,
+  localDayAndHour,
+  lowRatingIdempotencyKey,
+  sendDailyDigests,
+  sendLowRatingAlerts,
+} from "./ownerEmails";
 
 const BASE = "https://app.example.test";
 const HOUR = 60 * 60 * 1000;
@@ -67,10 +74,11 @@ async function tenant(
   return l.id;
 }
 
-async function review(locationId: string, opts: { rating?: number; hasReply?: boolean } = {}) {
+async function review(locationId: string, opts: { rating?: number; hasReply?: boolean; id?: string } = {}) {
   const [r] = await db
     .insert(s.reviews)
     .values({
+      ...(opts.id ? { id: opts.id } : {}),
       locationId,
       googleReviewId: `digest-test-${locationId}-${n++}`,
       rating: opts.rating ?? 5,
@@ -268,6 +276,32 @@ describe("sendDailyDigests", () => {
   });
 });
 
+// Resend's idempotency: a key it has seen with the same payload replays the first send (nothing new is delivered);
+// with a different payload it answers 409, which resend.ts retries and then reports as a failure.
+class FakeResend implements EmailProvider {
+  seen = new Map<string, string>();
+  delivered: EmailMessage[] = [];
+  refused = 0;
+  loseNext = false;
+  async send(m: EmailMessage) {
+    const key = m.idempotencyKey!;
+    const body = JSON.stringify([m.to, m.fromName, m.subject, m.text, m.html, m.headers]);
+    const earlier = this.seen.get(key);
+    if (earlier !== undefined && earlier !== body) {
+      this.refused++;
+      throw new Error("409 invalid_idempotent_request");
+    }
+    if (earlier === undefined) {
+      this.seen.set(key, body);
+      this.delivered.push(m);
+    }
+    if (this.loseNext) {
+      this.loseNext = false;
+      throw new Error("timeout"); // accepted, but the answer never reached us
+    }
+  }
+}
+
 describe("sendLowRatingAlerts", () => {
   it("emails once about a new review of 2 stars or lower, with no review content", async () => {
     const loc = await tenant();
@@ -281,8 +315,9 @@ describe("sendLowRatingAlerts", () => {
     expect(mine[0]).toMatchObject({
       to: "owner@example.test",
       subject: "New 2-star review: Digest Test Plumbing",
-      idempotencyKey: `low-rating/${loc}/${low}`,
     });
+    expect(mine[0].idempotencyKey).toBe(lowRatingIdempotencyKey(loc, [low], mine[0]));
+    expect(mine[0].idempotencyKey).toMatch(new RegExp(`^low-rating/${loc}/[0-9a-f]{64}$`));
     expect(mine[0].text).toContain("A new 2-star review for Digest Test Plumbing (Main St) needs a reply.");
     expect(mine[0].text).toContain(`${BASE}/inbox?location=${loc}`);
     for (const body of [mine[0].text, mine[0].html]) expect(body).not.toMatch(/Secret|Pat/);
@@ -341,5 +376,207 @@ describe("sendLowRatingAlerts", () => {
     ]);
     expect(to(email, loc)).toHaveLength(1);
     expect(await audit(loc, "low_rating_email_sent")).toHaveLength(1);
+  });
+
+  it("gives a retry that covers more reviews its own key, so the provider does not refuse it (audit O-40-2)", async () => {
+    await sendLowRatingAlerts({ email, baseUrl: BASE, now: NOW }); // flush other tests' leftovers
+    const resend = new FakeResend();
+    const loc = await tenant();
+    // Eight low-rated reviews whose IDs sort first, then one more whose ID sorts last: joined and cut to 256
+    // characters, both sets gave the same key.
+    const early = (id: string) => `0${id.slice(1)}`;
+    for (let i = 0; i < 8; i++) await review(loc, { rating: 1, id: early(randomUUID()) });
+    resend.loseNext = true;
+    expect(await sendLowRatingAlerts({ email: resend, baseUrl: BASE, now: NOW })).toEqual({ sent: 0, failed: 1 });
+    expect(await audit(loc, "low_rating_email_sent")).toHaveLength(0);
+
+    await review(loc, { rating: 2, id: `f${randomUUID().slice(1)}` });
+    expect(await sendLowRatingAlerts({ email: resend, baseUrl: BASE, now: NOW })).toEqual({ sent: 1, failed: 0 });
+    const mine = resend.delivered.filter((m) => m.idempotencyKey?.includes(loc));
+    expect(mine.map((m) => m.subject)).toEqual([
+      "8 new low-rated reviews: Digest Test Plumbing",
+      "9 new low-rated reviews: Digest Test Plumbing",
+    ]);
+    expect(new Set(mine.map((m) => m.idempotencyKey)).size).toBe(2);
+    expect(await audit(loc, "low_rating_email_sent")).toHaveLength(9);
+  });
+
+  // A send whose outcome was lost, then a change to the email before the retry: the retry must not reuse the key
+  // with a different body (Resend: 409 for 24 hours, the owner's alert held back).
+  async function lostSendThen(change: (loc: string, reviewIds: string[]) => Promise<void>) {
+    await sendLowRatingAlerts({ email, baseUrl: BASE, now: NOW }); // flush other tests' leftovers
+    const resend = new FakeResend();
+    const loc = await tenant();
+    const ids = [await review(loc, { rating: 1 }), await review(loc, { rating: 2 })];
+    resend.loseNext = true;
+    expect(await sendLowRatingAlerts({ email: resend, baseUrl: BASE, now: NOW })).toEqual({ sent: 0, failed: 1 });
+    expect(await audit(loc, "low_rating_email_sent")).toHaveLength(0);
+    await change(loc, ids);
+    const second = await sendLowRatingAlerts({ email: resend, baseUrl: BASE, now: NOW });
+    return { loc, ids, resend, second, mine: resend.delivered.filter((m) => m.idempotencyKey?.includes(loc)) };
+  }
+
+  it("sends the alert on the next run when the business is renamed after a lost send", async () => {
+    const { loc, resend, second, mine } = await lostSendThen(async (loc) => {
+      const [l] = await db.select().from(s.locations).where(eq(s.locations.id, loc));
+      await db.update(s.businesses).set({ name: "Renamed Plumbing" }).where(eq(s.businesses.id, l.businessId));
+    });
+    expect(second).toEqual({ sent: 1, failed: 0 });
+    expect(resend.refused).toBe(0);
+    expect(mine.map((m) => m.subject)).toEqual([
+      "2 new low-rated reviews: Digest Test Plumbing",
+      "2 new low-rated reviews: Renamed Plumbing",
+    ]);
+    expect(await audit(loc, "low_rating_email_sent")).toHaveLength(2);
+  });
+
+  it("sends the alert on the next run when the location is renamed after a lost send", async () => {
+    const { loc, resend, second, mine } = await lostSendThen(async (loc) => {
+      await db.update(s.locations).set({ name: "Elm St" }).where(eq(s.locations.id, loc));
+    });
+    expect(second).toEqual({ sent: 1, failed: 0 });
+    expect(resend.refused).toBe(0);
+    expect(mine).toHaveLength(2);
+    expect(mine[1].text).toContain("(Elm St)");
+    expect(await audit(loc, "low_rating_email_sent")).toHaveLength(2);
+  });
+
+  it("sends the alert on the next run when a rating changes but stays at 2 stars or lower after a lost send", async () => {
+    const { loc, ids, resend, second, mine } = await lostSendThen(async (_loc, ids) => {
+      await db.update(s.reviews).set({ rating: 2 }).where(eq(s.reviews.id, ids[0])); // as pollReviews overwrites it
+    });
+    expect(second).toEqual({ sent: 1, failed: 0 });
+    expect(resend.refused).toBe(0);
+    expect(mine.map((m) => m.text.match(/- \d-star review/g))).toEqual([
+      ["- 1-star review", "- 2-star review"],
+      ["- 2-star review", "- 2-star review"],
+    ]);
+    expect(await audit(loc, "low_rating_email_sent")).toMatchObject(
+      expect.arrayContaining(ids.map((id) => expect.objectContaining({ entityId: id }))),
+    );
+  });
+
+  it("an unchanged retry after a lost send reuses its key and is delivered once", async () => {
+    const { loc, resend, second, mine } = await lostSendThen(async () => {});
+    expect(second).toEqual({ sent: 1, failed: 0 });
+    expect(resend.refused).toBe(0);
+    expect(mine).toHaveLength(1); // the provider replayed the first send
+    expect(await audit(loc, "low_rating_email_sent")).toHaveLength(2);
+    expect(await sendLowRatingAlerts({ email: resend, baseUrl: BASE, now: NOW })).toEqual({ sent: 0, failed: 0 });
+  });
+
+  it("keeps the same email when a review poll only changes the order the reviews are read in", async () => {
+    const { loc, ids, resend, second, mine } = await lostSendThen(async (_loc, ids) => {
+      // pollReviews sets fetched_at on every review it sees; read order follows it
+      await db
+        .update(s.reviews)
+        .set({ fetchedAt: new Date(NOW.getTime() + HOUR) })
+        .where(eq(s.reviews.id, ids[0]));
+      await db.update(s.reviews).set({ fetchedAt: NOW }).where(eq(s.reviews.id, ids[1]));
+    });
+    expect(second).toEqual({ sent: 1, failed: 0 });
+    expect(resend.refused).toBe(0);
+    expect(mine).toHaveLength(1);
+    expect(mine[0].text).toContain("- 1-star review\n- 2-star review");
+    expect(await audit(loc, "low_rating_email_sent")).toHaveLength(ids.length);
+  });
+});
+
+describe("lowRatingIdempotencyKey", () => {
+  const loc = randomUUID();
+  const ids = Array.from({ length: 30 }, () => randomUUID());
+  const m = {
+    to: "owner@example.test",
+    fromName: "Kindword",
+    subject: "2 new low-rated reviews: Test Plumbing",
+    text: "text",
+    html: "<p>html</p>",
+    headers: { "X-A": "1", "X-B": "2" },
+  };
+
+  it("is the same for the same reviews in any order, and within Resend's 256-character limit", () => {
+    const key = lowRatingIdempotencyKey(loc, ids, m);
+    expect(lowRatingIdempotencyKey(loc, [...ids].reverse(), m)).toBe(key);
+    expect(lowRatingIdempotencyKey(loc, [...ids, ids[0]], m)).toBe(key);
+    expect(lowRatingIdempotencyKey(loc, ids, { ...m, headers: { "X-B": "2", "X-A": "1" } })).toBe(key);
+    expect(key).toMatch(new RegExp(`^low-rating/${loc}/[0-9a-f]{64}$`));
+    expect(key.length).toBeLessThanOrEqual(256);
+  });
+
+  it("differs for any other set of reviews, including sets that start with the same IDs, and per location", () => {
+    const sorted = [...ids].sort();
+    const keys = new Set([
+      lowRatingIdempotencyKey(loc, sorted, m),
+      lowRatingIdempotencyKey(loc, sorted.slice(0, 29), m),
+      lowRatingIdempotencyKey(loc, sorted.slice(0, 6), m),
+      lowRatingIdempotencyKey(loc, sorted.slice(1), m),
+      lowRatingIdempotencyKey(randomUUID(), sorted, m),
+    ]);
+    expect(keys.size).toBe(5);
+  });
+
+  it("differs when anything Resend compares for a repeated key changes", () => {
+    const key = lowRatingIdempotencyKey(loc, ids, m);
+    const changed = [
+      { ...m, to: "other@example.test" },
+      { ...m, fromName: "Kindword Ops" },
+      { ...m, subject: "2 new low-rated reviews: Renamed Plumbing" },
+      { ...m, text: "text." },
+      { ...m, html: "<p>html.</p>" },
+      { ...m, headers: { "X-A": "1" } },
+    ].map((x) => lowRatingIdempotencyKey(loc, ids, x));
+    expect(new Set([key, ...changed]).size).toBe(changed.length + 1);
+  });
+
+  it("does not put the recipient or the email's wording in the key itself", () => {
+    const key = lowRatingIdempotencyKey(loc, ids, m);
+    expect(key).not.toMatch(/example|Plumbing|html|@/i);
+  });
+});
+
+describe("owner emails when the database pool times out (D-11)", () => {
+  const poolGone = () => {
+    const spy = vi
+      .spyOn(db, "transaction")
+      .mockRejectedValue(new Error("timeout exceeded when trying to connect") as never);
+    onTestFinished(() => spy.mockRestore());
+    return spy;
+  };
+
+  it("the digest run fails at the first location instead of trying every location", async () => {
+    const a = await tenant();
+    const b = await tenant();
+    await draft(a);
+    await draft(b);
+    const spy = poolGone();
+    await expect(sendDailyDigests({ email, baseUrl: BASE, now: NOW })).rejects.toThrow(
+      "timeout exceeded when trying to connect",
+    );
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(email.sent).toEqual([]);
+    // Not recorded as an owner-email failure (that is for the email provider), so no misleading operator alert.
+    for (const loc of [a, b]) expect(await audit(loc, "owner_email_failed")).toEqual([]);
+    spy.mockRestore();
+    await sendDailyDigests({ email, baseUrl: BASE, now: NOW });
+    expect(to(email, a)).toHaveLength(1);
+    expect(to(email, b)).toHaveLength(1);
+  });
+
+  it("the low-rating run fails at the first location instead of trying every location", async () => {
+    const a = await tenant();
+    const b = await tenant();
+    await review(a, { rating: 1 });
+    await review(b, { rating: 2 });
+    const spy = poolGone();
+    await expect(sendLowRatingAlerts({ email, baseUrl: BASE, now: NOW })).rejects.toThrow(
+      "timeout exceeded when trying to connect",
+    );
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(email.sent).toEqual([]);
+    for (const loc of [a, b]) expect(await audit(loc, "owner_email_failed")).toEqual([]);
+    spy.mockRestore();
+    await sendLowRatingAlerts({ email, baseUrl: BASE, now: NOW });
+    expect(to(email, a)).toHaveLength(1);
+    expect(to(email, b)).toHaveLength(1);
   });
 });

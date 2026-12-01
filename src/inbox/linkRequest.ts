@@ -6,15 +6,39 @@
 // operator set up without an account can sign in too. No link goes to an offboarded business or a disabled account.
 // When the owner has an account (FR-24), the sessions the links start are tied to it, so a password reset ends them.
 // Nothing here logs or audits the email address; audit rows carry IDs only.
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { and, asc, count, eq, gt, inArray, lt, ne, sql } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
-import { businesses, locations, ownerAccounts } from "../db/schema";
-import { afterResponse, allow, type Later } from "../accounts/accounts";
+import { authAttempts, businesses, locations, ownerAccounts } from "../db/schema";
+import { afterResponse, linkedBusinessIds, type Later } from "../accounts/accounts";
 import type { EmailProvider } from "../email/provider";
 import { createSignInLink, escapeHtml } from "./auth";
 
+const MINUTE = 60 * 1000;
+// The same limits as a password-reset request, which also emails a short-lived link.
+export const LINK_LIMITS = {
+  signInLinkIp: { max: 10, windowMs: 60 * MINUTE },
+  signInLinkEmail: { max: 5, windowMs: 60 * MINUTE },
+} as const;
+
 // Same shape check as sign-up (src/accounts/accounts.ts).
 const EMAIL_RE = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]+$/;
+const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
+
+// Records one attempt in auth_attempts (keys are hashes, so no email or IP is stored) and says whether it is within
+// the limit. Same table and rule as the account limits; old rows are cleared as a side effect.
+// shortcut: count-then-insert can let a burst of parallel requests slightly overshoot; fine for abuse limits.
+async function allow(limit: keyof typeof LINK_LIMITS, value: string, now: Date, db: Db) {
+  const { max, windowMs } = LINK_LIMITS[limit];
+  const key = sha256(`${limit}:${value}`);
+  await db.delete(authAttempts).where(lt(authAttempts.at, new Date(now.getTime() - 24 * 60 * MINUTE)));
+  const [{ n }] = await db
+    .select({ n: count() })
+    .from(authAttempts)
+    .where(and(eq(authAttempts.key, key), gt(authAttempts.at, new Date(now.getTime() - windowMs))));
+  await db.insert(authAttempts).values({ key, at: now });
+  return n < max;
+}
 
 export type LinkRequestDeps = { email: EmailProvider; baseUrl: string; now?: Date; later?: Later };
 export type LinkRequestResult = { ok: true } | { ok: false; error: string } | { ok: false; limited: true };
@@ -42,8 +66,6 @@ async function sendLinks(email: string, deps: LinkRequestDeps, now: Date, db: Db
     .select({
       businessId: businesses.id,
       businessName: businesses.name,
-      accountId: ownerAccounts.id,
-      accountEmail: ownerAccounts.normalizedEmail,
       accountDisabledAt: ownerAccounts.disabledAt,
     })
     .from(businesses)
@@ -51,6 +73,14 @@ async function sendLinks(email: string, deps: LinkRequestDeps, now: Date, db: Db
     .where(and(sql`lower(trim(${businesses.ownerEmail})) = ${email}`, ne(businesses.status, "offboarded")));
   const eligible = owned.filter((b) => !b.accountDisabledAt);
   if (!eligible.length) return;
+  // The login with this email, if any (FR-25). A disabled login gets no link for any business linked to it. A link
+  // starts a session tied to the login only for the login's own business, as before FR-25: an emailed link is not
+  // "opened from the account", so its sign-out ends only that inbox (Security, A-78-1).
+  const [account] = await db
+    .select({ id: ownerAccounts.id, businessId: ownerAccounts.businessId, disabledAt: ownerAccounts.disabledAt })
+    .from(ownerAccounts)
+    .where(eq(ownerAccounts.normalizedEmail, email));
+  const linked = account?.disabledAt ? await linkedBusinessIds(account.id, db) : new Set<string>();
 
   const locs = await db
     .select({ id: locations.id, name: locations.name, businessId: locations.businessId })
@@ -66,7 +96,8 @@ async function sendLinks(email: string, deps: LinkRequestDeps, now: Date, db: Db
   for (const b of eligible) {
     const mine = locs.filter((l) => l.businessId === b.businessId);
     if (!mine.length) continue; // no inbox yet (still in setup); the account page covers that
-    const accountId = b.accountId && b.accountEmail === email ? b.accountId : undefined;
+    if (linked.has(b.businessId)) continue; // linked to a disabled login
+    const accountId = account && account.businessId === b.businessId ? account.id : undefined;
     const links = [];
     for (const l of mine)
       links.push({ name: l.name, ...(await createSignInLink(l.id, { baseUrl: deps.baseUrl, now, accountId }, db)) });

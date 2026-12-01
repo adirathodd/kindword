@@ -12,6 +12,8 @@ import {
 } from "../google/businessProfile";
 import { encryptRefreshToken } from "../google/tokenCrypto";
 import { purgeExpiredReviews } from "./purge";
+import type { DraftModel } from "../ai/provider";
+import { draftPendingReviews } from "./draft";
 import { pollReviews } from "./poll";
 
 const SECRET = "test-only-google-token-secret-0123456789";
@@ -26,6 +28,17 @@ class FakeSource implements ReviewSource {
     const r = this.byLocation.get(l.googleLocationId) ?? [];
     if (r instanceof Error) throw r;
     return r;
+  }
+}
+
+// A fake model for the drafting job: a clean two-sentence reply and no risk flags. No live AI calls.
+class FakeModel implements DraftModel {
+  readonly model = "fake-model";
+  async writeReply() {
+    return "Thank you so much! We are glad it went well.";
+  }
+  async classifyReview() {
+    return [];
   }
 }
 
@@ -137,6 +150,128 @@ describe("pollReviews", () => {
 
     await purgeExpiredReviews({ now: NOW });
     expect(await stored(t.locationId)).toHaveLength(1); // refreshed, so kept
+  });
+
+  it("closes open drafts for a review the owner answered on Google, and leaves the rest alone (D-6)", async () => {
+    const t = await connected();
+    const ids = ["E1", "E2", "E3", "E4"].map((x) => `${x}-${t.locationId}`);
+    const reviews = ids.map((id) => g(id));
+    const source = new FakeSource(new Map([[t.googleLocationId, reviews]]));
+    await pollReviews({ source, tokenSecret: SECRET, now: NOW });
+    const byGoogleId = new Map((await stored(t.locationId)).map((r) => [r.googleReviewId, r.id]));
+    const statuses = ["awaiting_owner", "approved", "rejected", "held"] as const;
+    const drafts = await db
+      .insert(s.replyDrafts)
+      .values(
+        ids.map((id, i) => ({
+          reviewId: byGoogleId.get(id)!,
+          locationId: t.locationId,
+          draftText: "Thanks for the review.",
+          status: statuses[i],
+          model: "fake",
+          promptVersion: 1,
+        })),
+      )
+      .returning({ id: s.replyDrafts.id });
+    // The owner replies on Google to the first three; the fourth stays unanswered.
+    for (let i = 0; i < 3; i++) reviews[i] = g(ids[i], { hasReply: true });
+    await pollReviews({ source, tokenSecret: SECRET, now: NOW });
+    await pollReviews({ source, tokenSecret: SECRET, now: NOW }); // a rerun changes nothing more
+
+    const after = await db
+      .select({ id: s.replyDrafts.id, status: s.replyDrafts.status })
+      .from(s.replyDrafts)
+      .where(eq(s.replyDrafts.locationId, t.locationId));
+    const status = new Map(after.map((d) => [d.id, d.status]));
+    expect(drafts.map((d) => status.get(d.id))).toEqual([
+      "answered_on_google",
+      "answered_on_google", // approved but not posted: never posted over the owner's reply
+      "rejected",
+      "held",
+    ]);
+    const closed = await audit(t.locationId, "closed");
+    expect(closed.map((a) => a.entityId).sort()).toEqual([drafts[0].id, drafts[1].id].sort());
+    expect(closed.every((a) => a.detail === "reason=answered_on_google")).toBe(true);
+  });
+
+  it("re-opens drafting once when the owner's Google reply is removed, for approval as usual (D-6)", async () => {
+    const t = await connected();
+    const id = `R1-${t.locationId}`;
+    const reviews = [g(id)];
+    const source = new FakeSource(new Map([[t.googleLocationId, reviews]]));
+    const model = new FakeModel();
+    const poll = () => pollReviews({ source, tokenSecret: SECRET, now: NOW });
+    const draft = () => draftPendingReviews(model, { locationId: t.locationId, now: NOW });
+    const drafts = () =>
+      db
+        .select({ id: s.replyDrafts.id, status: s.replyDrafts.status, approvedAt: s.replyDrafts.approvedAt })
+        .from(s.replyDrafts)
+        .where(eq(s.replyDrafts.locationId, t.locationId))
+        .orderBy(s.replyDrafts.createdAt);
+
+    await poll();
+    await draft();
+    const [first] = await drafts();
+    expect(first.status).toBe("awaiting_owner");
+
+    reviews[0] = g(id, { hasReply: true }); // the owner replies on Google directly
+    await poll();
+    expect((await draft()).drafted).toBe(0);
+    expect(await drafts()).toMatchObject([{ id: first.id, status: "answered_on_google" }]);
+
+    reviews[0] = g(id); // ... and later removes that reply
+    await Promise.all([poll(), poll()]);
+    await Promise.all([draft(), draft()]);
+    await poll();
+    await draft(); // reruns change nothing more
+    const after = await drafts();
+    expect(after).toHaveLength(2);
+    expect(after.find((d) => d.id === first.id)?.status).toBe("answered_on_google");
+    expect(after.find((d) => d.id !== first.id)).toMatchObject({ status: "awaiting_owner", approvedAt: null }); // waits for the owner
+    expect((await stored(t.locationId))[0].hasReply).toBe(false);
+    const removed = await audit(t.locationId, "reply_removed_on_google");
+    expect(removed.map((a) => a.entityId)).toEqual([(await stored(t.locationId))[0].id]);
+    expect(removed[0].detail).toBeNull();
+  });
+
+  it("does not re-open a review whose earlier draft was rejected or posted by us", async () => {
+    const t = await connected();
+    const ids = ["S1", "S2"].map((x) => `${x}-${t.locationId}`);
+    const reviews = ids.map((id) => g(id, { hasReply: false }));
+    const source = new FakeSource(new Map([[t.googleLocationId, reviews]]));
+    await pollReviews({ source, tokenSecret: SECRET, now: NOW });
+    const byGoogleId = new Map((await stored(t.locationId)).map((r) => [r.googleReviewId, r.id]));
+    const [session] = await db
+      .insert(s.ownerSessions)
+      .values({
+        locationId: t.locationId,
+        ownerEmail: "owner@example.test",
+        loginTokenHash: `hash-${t.locationId}`,
+        tokenExpiresAt: NOW,
+      })
+      .returning();
+    const base = { locationId: t.locationId, draftText: "Thanks.", model: "fake", promptVersion: 1 };
+    await db.insert(s.replyDrafts).values([
+      { ...base, reviewId: byGoogleId.get(ids[0])!, status: "rejected" },
+      {
+        ...base,
+        reviewId: byGoogleId.get(ids[1])!,
+        status: "posted",
+        approvedSessionId: session.id,
+        approvedAt: NOW,
+        postedAt: NOW,
+      },
+    ]);
+    // Both get a reply on Google (ours, for the posted one), which is then removed.
+    for (let i = 0; i < 2; i++) reviews[i] = g(ids[i], { hasReply: true });
+    await pollReviews({ source, tokenSecret: SECRET, now: NOW });
+    for (let i = 0; i < 2; i++) reviews[i] = g(ids[i]);
+    await pollReviews({ source, tokenSecret: SECRET, now: NOW });
+    expect(await audit(t.locationId, "reply_removed_on_google")).toHaveLength(2);
+
+    expect((await draftPendingReviews(new FakeModel(), { locationId: t.locationId, now: NOW })).drafted).toBe(0);
+    const after = await db.select().from(s.replyDrafts).where(eq(s.replyDrafts.locationId, t.locationId));
+    expect(after.map((d) => d.status).sort()).toEqual(["posted", "rejected"]);
   });
 
   it("does not store a new review the business already answered on Google", async () => {

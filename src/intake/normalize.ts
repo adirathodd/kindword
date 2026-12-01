@@ -12,6 +12,18 @@ export function normalizePhone(raw: string): string | null {
 // YYYY-MM-DD, optional [T ]HH:MM[:SS[.mmm]], optional Z or ±HH:MM after a time.
 const TIME = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2})?)?$/;
 
+// US M/D/YYYY, optional H:MM[:SS] (24-hour): how Google Sheets shows a date or date-time cell in the en-US locale
+// (FR-2a, decided 2026-11-29). Always read as month first, then day. CSV files get the same rule.
+// shortcut: no 12-hour "2:30 PM" times; add them if a client's sheet or CSV uses that format.
+const US_TIME = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?: (\d{1,2}):(\d{2})(?::(\d{2}))?)?$/;
+const pad = (x: string) => x.padStart(2, "0");
+function usToIso(raw: string): string {
+  const m = US_TIME.exec(raw);
+  if (!m) return raw;
+  const [, mo, d, y, h, mi, s] = m;
+  return `${y}-${pad(mo)}-${pad(d)}` + (h ? ` ${pad(h)}:${mi}${s ? `:${s}` : ""}` : "");
+}
+
 // ms the zone is ahead of UTC at instant t.
 function tzOffset(t: number, timeZone: string): number {
   const p = Object.fromEntries(
@@ -32,11 +44,12 @@ function tzOffset(t: number, timeZone: string): number {
   return local - Math.floor(t / 1000) * 1000;
 }
 
-// ISO 8601 with an offset, or a naive date/time read as wall-clock time in timeZone (date only = local midnight).
+// ISO 8601 with an offset, or a naive date/time (ISO or US M/D/YYYY) read as wall-clock time in timeZone (date only =
+// local midnight).
 // shortcut: a wall-clock time skipped by a DST jump (e.g. 2:30 a.m. in March) resolves to an adjacent hour.
 // Validates the calendar fields itself: new Date() would roll "2026-02-30" over to March 2 and accept "T24:00".
 export function parseTime(raw: string, timeZone: string): Date | null {
-  const m = TIME.exec(raw.trim());
+  const m = TIME.exec(usToIso(raw.trim()));
   if (!m) return null;
   const [y, mo, d, h, mi, s] = m.slice(1, 7).map((x) => Number(x ?? 0));
   const ms = Number((m[7] ?? "").padEnd(3, "0"));

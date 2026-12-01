@@ -18,7 +18,7 @@
 // Results are counts and short codes only: never phone numbers, emails, message text, review text or names.
 import { isNotNull, and } from "drizzle-orm";
 import { draftModelFromEnv } from "../ai/config";
-import { db } from "../db/client";
+import { db, isPoolUnavailable } from "../db/client";
 import { sheetSources } from "../db/schema";
 import { ResendEmail, resendConfigFromEnv } from "../email/resend";
 import { BusinessProfileClient, googleOAuthConfigFromEnv } from "../google/businessProfile";
@@ -31,7 +31,9 @@ import { sendDailyDigests, sendLowRatingAlerts } from "../notifications/ownerEma
 import { purgePendingReceipts, runReviewRequestJobs, sendConfigFromEnv } from "../requests/requests";
 import { sendPendingConfirmations } from "../optout/confirmations";
 import { purgeOffboardedBusinesses } from "../retention/businesses";
+import { purgeExpiredConsentEvidence } from "../retention/consent";
 import { purgeExpiredCustomers } from "../retention/customers";
+import { purgeExpiredWaitlist } from "../retention/waitlist";
 import { draftPendingReviews } from "../reviews/draft";
 import { pollReviews } from "../reviews/poll";
 import { purgeExpiredReviews } from "../reviews/purge";
@@ -89,6 +91,7 @@ export const JOBS: Record<string, () => Promise<JobResult>> = {
             outcomes.push(r.ok ? "ok" : r.error);
             if (r.ok) rows.push(...r.rows.map((x) => x.status));
           } catch (e) {
+            if (isPoolUnavailable(e)) throw e; // database unreachable for every sheet: fail the step (D-11 retry)
             outcomes.push(e instanceof GoogleSheetsError ? e.code : "error"); // one sheet's failure skips only that sheet
           }
         }
@@ -101,9 +104,16 @@ export const JOBS: Record<string, () => Promise<JobResult>> = {
     steps({
       run: async () => {
         const config = configure(() => sendConfigFromEnv());
-        const sms = new TwilioSms(configure(() => twilioConfigFromEnv()));
+        // No Twilio account yet (D-12): emails go out, texts wait. A partly set or malformed Twilio setting still fails.
+        const twilioSet = ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN"].some((k) => process.env[k]?.trim());
+        const sms = twilioSet ? new TwilioSms(configure(() => twilioConfigFromEnv())) : null;
         const r = await runReviewRequestJobs({ sms, email: email() }, { config });
-        return { scheduled: r.scheduled.scheduled, reminders: r.reminders.scheduled, ...r.sent };
+        return {
+          scheduled: r.scheduled.scheduled,
+          reminders: r.reminders.scheduled,
+          ...r.sent,
+          sms: sms ? "on" : "off",
+        };
       },
     }),
 
@@ -146,6 +156,8 @@ export const JOBS: Record<string, () => Promise<JobResult>> = {
       },
       customers: async () => ({ customers: (await purgeExpiredCustomers()).customers }),
       businesses: async () => ({ businesses: (await purgeOffboardedBusinesses()).businesses }),
+      waitlist: async () => ({ ...(await purgeExpiredWaitlist()) }), // D-8: 12 months after the latest request
+      consent: async () => ({ ...(await purgeExpiredConsentEvidence()) }), // D-13: 4 years after the last text
       // Delivery receipts that never matched a review request (audit O-66-1): IDs and status only, kept one day.
       receipts: async () => ({ receipts: await purgePendingReceipts() }),
     }),

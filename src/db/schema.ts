@@ -8,6 +8,7 @@ import {
   integer,
   pgEnum,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -36,6 +37,8 @@ export const draftStatus = pgEnum("draft_status", [
   "rejected",
   "posted",
   "failed",
+  // The owner replied on Google directly; the draft is closed and never posted (D-6).
+  "answered_on_google",
 ]);
 
 export const businesses = pgTable(
@@ -300,6 +303,10 @@ export const ownerSessions = pgTable(
     revokedAt: ts("revoked_at"),
     // Set when the session was opened from a signed-in owner account (FR-24), so a password reset can end it.
     accountId: uuid("account_id").references(() => ownerAccounts.id, { onDelete: "cascade" }),
+    // True only for a session opened from the owner's account page (/account, openInbox): signing out of that inbox
+    // also ends the account session on this device. An emailed sign-in link keeps false even when accountId is set
+    // (the link went to the account's own address), so its Sign out ends only that inbox (Security, audit A-78-1).
+    openedFromAccount: boolean("opened_from_account").notNull().default(false),
   },
   (t) => [
     unique().on(t.id, t.locationId),
@@ -362,7 +369,11 @@ export const auditLog = pgTable(
     detail: text("detail"), // never review text or phone numbers
     at: ts("at").notNull().defaultNow(),
   },
-  (t) => [index().on(t.locationId, t.at)],
+  (t) => [
+    index().on(t.locationId, t.at),
+    // Operator alerts look up "was this entity already alerted / audited" on every 15-minute run.
+    index().on(t.entity, t.entityId, t.action),
+  ],
 );
 
 // A delivery receipt (Twilio status callback, Resend email.delivered) that matched no request yet: it can arrive
@@ -408,7 +419,9 @@ export const sheetSources = pgTable("sheet_sources", {
   lastReadAt: ts("last_read_at"),
 });
 
-// Self-serve owner accounts (SPEC FR-24). One account per business in v0.1. Passwords are stored only as Argon2id
+// Self-serve owner accounts (SPEC FR-24). business_id is the business the login signed up with; further businesses come
+// from account_businesses (FR-25). When the offboarding purge deletes that business, a login linked to another business
+// is moved to it first (src/retention/businesses.ts). Passwords are stored only as Argon2id
 // hashes; emails, tokens and hashes are never logged.
 export const accountTokenPurpose = pgEnum("account_token_purpose", ["verify_email", "reset_password"]);
 
@@ -428,6 +441,43 @@ export const ownerAccounts = pgTable("owner_accounts", {
   createdAt: ts("created_at").notNull().defaultNow(),
   disabledAt: ts("disabled_at"),
 });
+
+// Multi-business owner accounts (SPEC FR-25): links a login to each further business it covers. Only the operator adds a
+// link, during that business's onboarding (D-14). A login's own business (owner_accounts.business_id) counts as
+// linked even without a row, so code deployed before migration 0021's backfill keeps working; the row then only
+// holds the nickname. nickname belongs to this link (D-16): set by the owner, shown only on the owner's own pages,
+// never customer-facing or Google-facing; up to 40 characters of trimmed plain text, null when unset.
+// authorization_ref (D-18): the operator's reference to the business's signed authorization for this login (for
+// example the signed document's ID), required when the operator links a further business; up to 200 characters of
+// trimmed plain text. Null only for the login's own sign-up business (owner_accounts.business_id), which needs no
+// separate authorization. A trigger (migration 0023) refuses a new row, or a change of the reference or the link,
+// that leaves a further business without one; rows from before 0023 are not re-checked.
+export const accountBusinesses = pgTable(
+  "account_businesses",
+  {
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => ownerAccounts.id, { onDelete: "cascade" }),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    nickname: text("nickname"),
+    authorizationRef: text("authorization_ref"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.accountId, t.businessId] }),
+    index().on(t.businessId),
+    check(
+      "nickname_plain_text",
+      sql`${t.nickname} is null or (char_length(${t.nickname}) between 1 and 40 and ${t.nickname} = btrim(${t.nickname}) and ${t.nickname} !~ '[[:cntrl:]]')`,
+    ),
+    check(
+      "authorization_ref_plain_text",
+      sql`${t.authorizationRef} is null or (char_length(${t.authorizationRef}) between 1 and 200 and ${t.authorizationRef} = btrim(${t.authorizationRef}) and ${t.authorizationRef} !~ '[[:cntrl:]]')`,
+    ),
+  ],
+);
 
 // Email verification (24 hours) and password reset (15 minutes) links: single use, only the hash is stored.
 export const accountTokens = pgTable("account_tokens", {
@@ -492,6 +542,33 @@ export const waitlistEntries = pgTable("waitlist_entries", {
 // Hosted SMS opt-in page submissions (FR-23). Each row is a consent record by construction: a phone is stored only
 // with the wording version shown, the time the customer checked the box, and the location whose business it names.
 // Append-only evidence; deleted with the location. Not yet linked to customers (import still needs FR-3's fields).
+// Proof of consent for every phone number we texted (SPEC Retention, D-13, decided 2026-11-29; a lawyer should
+// check): kept 4 years after the last text, apart from the customer row so the 12-month customer purge and the
+// offboarding purge do not delete it. No foreign keys on purpose: it outlives its business. No name or email.
+// One row per location, phone and consent time; each text moves last_text_at forward.
+export const consentEvidence = pgTable(
+  "consent_evidence",
+  {
+    id: id(),
+    businessId: uuid("business_id").notNull(),
+    locationId: uuid("location_id").notNull(),
+    businessName: text("business_name").notNull(), // who the texts were sent for, once the business row is gone
+    normalizedPhone: text("normalized_phone").notNull(), // E.164
+    consentMethod: consentMethod("consent_method").notNull(),
+    consentWordingVersion: text("consent_wording_version").notNull(),
+    consentAt: ts("consent_at").notNull(),
+    evidenceRef: text("evidence_ref").notNull(),
+    source: visitSource("source").notNull(), // the intake the texted visit came from
+    firstTextAt: ts("first_text_at").notNull(),
+    lastTextAt: ts("last_text_at").notNull(),
+  },
+  (t) => [
+    unique("consent_evidence_location_phone_consent").on(t.locationId, t.normalizedPhone, t.consentAt),
+    check("consent_evidence_phone_e164", sql`${t.normalizedPhone} ~ '^\\+1[2-9][0-9]{2}[2-9][0-9]{6}$'`),
+    index().on(t.lastTextAt),
+  ],
+);
+
 export const smsOptIns = pgTable(
   "sms_opt_ins",
   {
