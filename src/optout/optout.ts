@@ -7,7 +7,6 @@ import {
   auditLog,
   businesses,
   channel,
-  consentEvidence,
   customers,
   locations,
   optOutConfirmations,
@@ -15,7 +14,7 @@ import {
 } from "../db/schema";
 import { normalizePhone } from "../intake/normalize";
 import type { SmsProvider } from "../sms/provider";
-import { confirmationText, recordSendError } from "./confirmations";
+import { confirmationText, recordConfirmationText, recordSendError } from "./confirmations";
 
 type Channel = (typeof channel.enumValues)[number];
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -120,15 +119,11 @@ export async function handleInboundSms(
       .where(eq(locations.smsNumber, normalizePhone(msg.to) ?? msg.to));
     const locationId = loc?.id ?? null;
     const first = await optOut(tx, locationId, "sms", from, "customer_sms");
-    // D-13 (owner 2026-11-30, the cautious reading until a lawyer confirms): the one opt-out confirmation counts as a
-    // text, so it moves the consent evidence's last text forward and the record is kept 4 years from it. Moved here,
-    // when the confirmation becomes due (ours or Twilio's own reply to its keywords), like a review request at claim
-    // time: if ours later expires unsent, the record is only kept a little longer. greatest() makes a retry a no-op.
-    if (first && locationId)
-      await tx
-        .update(consentEvidence)
-        .set({ lastTextAt: sql`greatest(${consentEvidence.lastTextAt}, now())` })
-        .where(and(eq(consentEvidence.locationId, locationId), eq(consentEvidence.normalizedPhone, from)));
+    // D-13 (owner 2026-11-30, the cautious reading until a lawyer confirms; audit F-133-1): the one opt-out
+    // confirmation (ours, or Twilio's own reply to its keywords) goes out from this location's number after commit, so
+    // it counts as a text and moves this location's consent evidence's last text forward. If ours is not sent here,
+    // the optout-confirmations job moves it again when it sends. greatest() makes a retry a no-op.
+    if (first && locationId) await recordConfirmationText(locationId, from, tx);
     if (!first || msg.providerHandled) return { first, businessName: loc?.businessName, confirmationId: null };
     // The confirmation is recorded with the opt-out (audit F-9-2), already claimed as this request's attempt, so the
     // optout-confirmations job retries it if this send never finishes. Keyed by the suppression row that `first`

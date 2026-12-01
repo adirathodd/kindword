@@ -453,17 +453,18 @@ describe("confirmation outbox (audit F-9-2)", () => {
     await expect(handleInboundSms(sms, inbound("STOP"))).rejects.toThrow();
     await age(90);
     sms = new FakeSms();
-    // The job's updates: expire old rows, claim this one, then mark it sent; the last one times out.
+    // The job's updates: expire old rows, claim this one, move consent evidence's last text (F-133-1), then mark it
+    // sent; the last one times out.
     const real = db.update.bind(db);
     let n = 0;
     const spy = vi.spyOn(db, "update").mockImplementation(((...args: Parameters<typeof real>) => {
-      if (n++ >= 2) throw new Error("timeout exceeded when trying to connect");
+      if (n++ >= 3) throw new Error("timeout exceeded when trying to connect");
       return real(...args);
     }) as typeof db.update);
     onTestFinished(() => spy.mockRestore());
     await expect(sendPendingConfirmations(sms)).rejects.toThrow("timeout exceeded when trying to connect");
     expect(sms.sent).toHaveLength(1);
-    expect(spy).toHaveBeenCalledTimes(3); // not recorded as a send error (that would mark it pending: a resend)
+    expect(spy).toHaveBeenCalledTimes(4); // not recorded as a send error (that would mark it pending: a resend)
     spy.mockRestore();
     expect(await row()).toMatchObject({ status: "sending" });
 
@@ -479,6 +480,61 @@ describe("confirmation outbox (audit F-9-2)", () => {
     expect(await sendPendingConfirmations(sms)).toMatchObject({ sent: 0, open: 0 });
     expect(sms.sent).toHaveLength(1);
     expect(await row()).toMatchObject({ status: "sent", attempts: 1 });
+  });
+});
+
+// SPEC Security, Retention (owner 2026-11-30, the cautious reading until a lawyer confirms; audit F-133-1): the
+// opt-out confirmation text counts as a text for the 4-year consent-evidence rule, so it moves
+// consent_evidence.last_text_at for that location and phone, like a review-request text does.
+describe("a confirmation the optout-confirmations job sends counts as a text (D-13, F-133-1)", () => {
+  const LONG_AGO = new Date("2026-11-02T15:00:00Z");
+  const seedEvidence = async (locationId: string, businessName: string) => {
+    const [l] = await db
+      .select({ businessId: s.locations.businessId })
+      .from(s.locations)
+      .where(eq(s.locations.id, locationId));
+    await db.insert(s.consentEvidence).values({
+      businessId: l.businessId,
+      locationId,
+      businessName,
+      normalizedPhone: PHONE,
+      consentMethod: "signed_estimate",
+      consentWordingVersion: "v1",
+      consentAt: new Date("2026-11-01T15:00:00Z"),
+      evidenceRef: "estimate-0001.pdf",
+      source: "csv",
+      firstTextAt: LONG_AGO,
+      lastTextAt: LONG_AGO,
+    });
+  };
+  const lastText = async (locationId: string) =>
+    (
+      await db
+        .select({ at: s.consentEvidence.lastTextAt })
+        .from(s.consentEvidence)
+        .where(and(eq(s.consentEvidence.locationId, locationId), eq(s.consentEvidence.normalizedPhone, PHONE)))
+    )[0].at;
+  beforeEach(async () => {
+    await seedEvidence(A.locationId, "Alpha Plumbing");
+    await seedEvidence(B.locationId, "Beta HVAC");
+  });
+  // consent_evidence has no foreign keys (it outlives its business), so it needs its own cleanup. Runs before the
+  // file's afterEach, which deletes the businesses and so A and B.
+  afterEach(async () => {
+    await db.delete(s.consentEvidence).where(inArray(s.consentEvidence.locationId, [A.locationId, B.locationId]));
+  });
+
+  it("a confirmation the job sends later moves it to the job's send", async () => {
+    sms.failNext = ["refused"];
+    await expect(handleInboundSms(sms, inbound("STOP"))).rejects.toThrow();
+    await db
+      .update(s.consentEvidence)
+      .set({ lastTextAt: LONG_AGO })
+      .where(eq(s.consentEvidence.locationId, A.locationId));
+    const before = new Date();
+    expect(await sendPendingConfirmations(sms)).toMatchObject({ sent: 1 });
+    expect((await lastText(A.locationId)).getTime()).toBeGreaterThanOrEqual(before.getTime() - 1000);
+    expect(await lastText(B.locationId)).toEqual(LONG_AGO);
   });
 });
 
