@@ -13,7 +13,7 @@ const form = (id: string, from: string, to: string, body: string) =>
 // Flow 1 steps 1 to 4, shown before the switch; the operator checks them, the app does not.
 const GO_LIVE_CHECKLIST = [
   "The owner's signed consent attestation is on file, and the opt-in, SMS terms and privacy pages are published.",
-  "The business's 10DLC brand and campaign are approved.",
+  "The business's 10DLC brand and campaign are approved, or you have agreed with the owner to start by email only until they are.",
   "The owner's Google Business Profile is connected, or the manual fallback is set up.",
   "A first customer list is loaded, a test request reached the owner's own phone and email, and the owner can sign in.",
 ];
@@ -21,19 +21,19 @@ const GO_LIVE_CHECKLIST = [
 const MOVE: Record<string, { title: string; text: string; button: string; primary: boolean }> = {
   live_from_onboarding: {
     title: "Switch to live",
-    text: "Review requests start going out to this business's customers, by text only with consent and only between 9 a.m. and 8 p.m. in each location's time zone. Before you switch, check that:",
+    text: "Review requests start going out to this business's customers: a text to customers with consent, only between 9 a.m. and 8 p.m. in each location's time zone, and an email to everyone else. Before you switch, check that:",
     button: "Switch to live",
     primary: true,
   },
   paused: {
     title: "Pause",
-    text: "Review requests stop going out until you resume. Customer lists keep importing, reviews are still read and owner emails still go out.",
+    text: "Review requests and reminders stop going out until you resume. Customer lists keep importing and reviews are still read, but new reviews get no reply draft until you resume; drafts already waiting stay in the owner's inbox.",
     button: "Pause business",
     primary: false,
   },
   live_from_paused: {
     title: "Resume",
-    text: "Review requests go out again. A request that can no longer go out within 72 hours of the visit is skipped, so resuming never messages old customers.",
+    text: "Review requests, reminders and reply drafts start again. A request or reminder that can no longer go out within 72 hours of when it was due is skipped.",
     button: "Resume business",
     primary: true,
   },
@@ -43,7 +43,6 @@ export function statusSection(b: { id: string; status: string }, errors: StatusE
   const from = b.status as BusinessStatus;
   const moves = STATUS_MOVES[from] ?? [];
   if (!moves.length) return "";
-  const err = errors.form ? `<p class="form-error" role="alert">${e(errors.form)}</p>` : "";
   const parts = moves
     .filter((to) => to !== "offboarded")
     .map((to) => {
@@ -63,7 +62,7 @@ export function statusSection(b: { id: string; status: string }, errors: StatusE
     .join("");
   const confirmIds = ["offboard-confirm-hint", errors.confirm && "offboard-confirm-error"].filter(Boolean).join(" ");
   const offboard = moves.includes("offboarded")
-    ? `<h2>Offboard</h2><p id="offboard-confirm-hint">Every message stops, the customer list and Google Sheet are no longer read, Google reviews are no longer checked, and everything for this business is deleted 30 days from now. Opt-outs are kept. The business becomes read-only here and cannot be switched back. Kindword does not yet revoke its Google access: remove that from the owner's Business Profile by hand.</p>${form(
+    ? `<h2>Offboard</h2><p id="offboard-confirm-hint">Every review request, reminder and owner email stops (a customer who opts out still gets the confirmation), customer lists and the Google Sheet are no longer read, and Google reviews are no longer checked. Within 30 days everything for this business is deleted except opt-outs, consent records and the audit log; an owner login also linked to another business moves there. The business becomes read-only here and cannot be switched back. Kindword does not yet revoke its Google access: remove that from the owner's Business Profile by hand.</p>${form(
         b.id,
         from,
         "offboarded",
@@ -74,5 +73,5 @@ export function statusSection(b: { id: string; status: string }, errors: StatusE
         }</div><button type="submit">Offboard business</button>`,
       )}`
     : "";
-  return `<div id="status">${err}${parts}${offboard}</div>`;
+  return `<div id="status">${parts}${offboard}</div>`;
 }

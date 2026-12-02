@@ -339,7 +339,8 @@ export const businessPage = (
     status?: number;
   } = {},
 ) => {
-  if (b.status === "offboarded") return page(200, biz.name || "Business", readOnlyBusiness(b, biz));
+  const notice = opts.notice ? `<p class="notice" role="status">${e(opts.notice)}</p>` : "";
+  if (b.status === "offboarded") return page(200, biz.name || "Business", notice + readOnlyBusiness(b, biz));
   const fieldErrors = !!(opts.businessErrors || opts.newLocationErrors || opts.editing);
   const locs = b.locations
     .map((l, i) => {
@@ -354,8 +355,9 @@ export const businessPage = (
   return page(
     opts.status ?? (fieldErrors || opts.link || opts.statusErrors ? 400 : 200),
     biz.name || "Business",
-    `${opts.notice ? `<p class="notice" role="status">${e(opts.notice)}</p>` : ""}${
-      fieldErrors ? formError(FIX) : ""
+    `${notice}${fieldErrors ? formError(FIX) : ""}${
+      // A refused status change is reported at the top, where the page opens; the field error sits by the box.
+      opts.statusErrors ? formError(opts.statusErrors.form ?? opts.statusErrors.confirm) : ""
     }<p>${chip(b.status)}</p><form method="post" action="/operator/businesses/${e(b.id)}">${businessFields(
       biz,
       opts.businessErrors,

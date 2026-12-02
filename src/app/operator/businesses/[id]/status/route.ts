@@ -36,6 +36,9 @@ export async function POST(req: Request, ctx: RouteContext<"/operator/businesses
     // Show the business as it is now, so a stale page is replaced by the current status.
     const now = await getBusiness(id);
     if (!now) return notFound();
+    // A double click: the first post already made this change, so show it as done (it was applied once).
+    if (r.reason === "stale" && now.status === f.get("to"))
+      return redirect(`/operator/businesses/${id}?saved=${now.status}`);
     if (now.status === "offboarded") return offboardedPage(now, bizValues(now));
     const [statusErrors, status] = ERRORS[r.reason];
     return businessPage(now, bizValues(now), { statusErrors, status });

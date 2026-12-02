@@ -1,6 +1,6 @@
 // Operator status actions through the real route handlers (SPEC Flow 1 step 5, FR-20), against the Postgres in
 // DATABASE_URL. Fake data only.
-import { eq, like } from "drizzle-orm";
+import { and, eq, like } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashPassword } from "../../accounts/password";
@@ -151,10 +151,38 @@ describe("operator status actions", () => {
     expect(await statusOf(id)).toBe("offboarded");
     const after = await page(cookie, id, "?saved=offboarded");
     expect(after.body).toContain("read-only");
+    expect(after.body).toContain("The business is offboarded.");
     expect(after.body).not.toContain("/status");
     const again = await status.POST(post({ from: "offboarded", to: "live" }, { cookie }), ctx({ id }));
     expect(again.status).toBe(409);
     expect(await statusOf(id)).toBe("offboarded");
+  });
+
+  it("shows a double-clicked change as done, not as an error, and applies it once", async () => {
+    const cookie = await signedIn();
+    const id = await newBusiness();
+    const first = await status.POST(post({ from: "onboarding", to: "live" }, { cookie }), ctx({ id }));
+    const second = await status.POST(post({ from: "onboarding", to: "live" }, { cookie }), ctx({ id }));
+    for (const r of [first, second]) {
+      expect(r.status).toBe(303);
+      expect(r.headers.get("location")).toBe(`/operator/businesses/${id}?saved=live`);
+    }
+    const rows = await db
+      .select()
+      .from(s.auditLog)
+      .where(and(eq(s.auditLog.entityId, id), eq(s.auditLog.action, "status_changed")));
+    expect(rows).toHaveLength(1);
+  });
+
+  it("reports a refused change at the top of the page, before the forms", async () => {
+    const cookie = await signedIn();
+    const id = await newBusiness("live");
+    const r = await status.POST(post({ from: "live", to: "offboarded" }, { cookie }), ctx({ id }));
+    const body = await r.text();
+    const top = body.indexOf('<p class="form-error" role="alert">Tick the box');
+    expect(top).toBeGreaterThan(-1);
+    expect(top).toBeLessThan(body.indexOf(`<form method="post" action="/operator/businesses/${id}">`));
+    expect(body).toContain('aria-describedby="offboard-confirm-hint offboard-confirm-error"');
   });
 
   it("answers 404 for an unknown business", async () => {
