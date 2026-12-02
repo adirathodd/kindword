@@ -99,5 +99,18 @@
   "cross_check": "audit-2026-12-02-01 (#154, open) covers 9a6e4b1..05e4210: F-51-1 and F-51-2, both re-verified on main by this sync",
   "status": "complete_with_documented_discrepancies",
   "next_sync_starts_after": "05e4210d42c12fa8020063b3e0faa081f6683287",
-  "decisions_recorded": []
+  "decisions_recorded": [],
+  "reruns_at_same_sha": [
+    {
+      "sync_id": "sync-2026-12-02-02",
+      "changes": "none (test run 925/925 on Node 24; flagged D-14 line drift)"
+    },
+    {
+      "sync_id": "sync-2026-12-02-03",
+      "synced_at": "2026-12-02 ~11:40-12:00 UTC (scheduled)",
+      "main_moved_during_run": false,
+      "changes": "Decisions needed, D-14 item: last sentence now says the operator area calls linkBusinessToAccount (#51). Stacked PR into #157's branch. No status changes, no Notion to-dos",
+      "checked": "git ls-remote main = 05e4210; Notion Kindword (v1.0) items for FR-1, FR-25, D-22, F-51 fixes match; new feature-run items for #158 and #159 left as they are; #157 clean, no reviews"
+    }
+  ]
 }
