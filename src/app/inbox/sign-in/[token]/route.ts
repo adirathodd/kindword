@@ -1,7 +1,9 @@
 // Sign-in link (SPEC FR-13). GET only shows a button, so email link scanners that fetch URLs cannot use up the
 // single-use token; POST uses it, sets the 30-day session cookie and opens the inbox.
 import { inboxBaseUrl, looksLikeSecret, redeemSignInToken } from "../../../../inbox/auth";
-import { html, redirect, sameOrigin, sessionCookie } from "../../../../inbox/http";
+import { sessionCookie } from "../../../../inbox/http";
+import { html, redirect } from "../../../../ui/page";
+import { sameOrigin } from "../../../../web/request";
 
 const invalid = () =>
   html(

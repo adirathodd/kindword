@@ -1,5 +1,5 @@
 // Operator creates a business and its first location (SPEC FR-1, Flow 1 step 1). It starts in onboarding.
-import { redirect } from "../../../../inbox/http";
+import { redirect } from "../../../../ui/page";
 import { createBusinessWithLocation, parseBusinessInput, parseLocationInput } from "../../../../operator/businesses";
 import { bizValues, formFields, locValues, newBusinessPage, requireOperator } from "../../../../operator/http";
 import { prefixed } from "../../../../operator/fields";

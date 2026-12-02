@@ -9,7 +9,7 @@ import {
   signInLinkPage,
   tooMany,
 } from "../../../../accounts/http";
-import { sameOrigin } from "../../../../inbox/http";
+import { sameOrigin } from "../../../../web/request";
 import { requestSignInLinks } from "../../../../inbox/linkRequest";
 
 export async function GET() {

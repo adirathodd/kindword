@@ -4,7 +4,9 @@
 import { accountOverview, getAccountSession, openInbox } from "../../accounts/accounts";
 import { accountSecret, businessListPage, businessNotFound, businessPage } from "../../accounts/http";
 import { inboxBaseUrl } from "../../inbox/auth";
-import { UUID_RE, redirect, sessionCookie } from "../../inbox/http";
+import { sessionCookie } from "../../inbox/http";
+import { UUID_RE } from "../../web/request";
+import { redirect } from "../../ui/page";
 
 // This GET opens an inbox session, so only for a real navigation the owner made on our site or by typing/bookmarking
 // the URL: never cross-site (CSRF), never a prefetch, and never a browser that sends no fetch metadata. Anything else

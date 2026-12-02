@@ -195,10 +195,33 @@ describe("inbox page", () => {
     expect(page).not.toContain("<script>");
   });
 
-  it("shows an empty state", async () => {
-    const page = await (await getInbox(await cookieFor(A))).text();
-    expect(page).toContain("No replies waiting for you");
-    expect(page).toContain("No replies posted in the last 30 days");
+  it("shows an empty state on each tab", async () => {
+    const cookie = await cookieFor(A);
+    expect(await (await getInbox(cookie)).text()).toContain("No replies waiting for you");
+    expect(await (await getInbox(cookie, "?tab=approved")).text()).toContain("No approved replies waiting to post");
+    expect(await (await getInbox(cookie, "?tab=posted")).text()).toContain("No replies posted in the last 30 days");
+  });
+
+  it("opens flagged drafts first, opens the draft named by ?d=, and ignores a bad or foreign ?d=", async () => {
+    const cookie = await cookieFor(A);
+    const plain = await draft(A, "awaiting_owner", "Plain review");
+    const held = await draft(A, "held", "Flagged review");
+    const theirs = await draft(B, "awaiting_owner", "Beta only review");
+    const opened = (page: string) => page.match(/<article class="ib-open" id="d-([0-9a-f-]+)"/)![1];
+
+    const first = await (await getInbox(cookie)).text();
+    expect(opened(first)).toBe(held);
+    expect(first).toContain("1 of 2");
+    expect(first).toContain(`href="/inbox?d=${plain}"`);
+
+    expect(opened(await (await getInbox(cookie, `?d=${plain}`)).text())).toBe(plain);
+    for (const d of [theirs, "nope", "%22%3E%3Cscript%3E"]) {
+      const page = await (await getInbox(cookie, `?d=${d}`)).text();
+      expect(opened(page)).toBe(held);
+      expect(page).not.toContain("Beta only review");
+      expect(page).not.toContain("<script>");
+    }
+    expect(await (await getInbox(cookie, "?tab=nonsense")).text()).toContain("Waiting for you (2)");
   });
 });
 
@@ -212,8 +235,29 @@ describe("draft decisions", () => {
     expect(await status(id)).toBe("approved");
     const page = await (await getInbox(cookie, "?done=approved")).text();
     expect(page).toContain("Reply approved.");
-    expect(page).toContain("Approved, waiting to post (1)");
     expect(page).toContain("Waiting for you (0)");
+    const approved = await (await getInbox(cookie, "?tab=approved")).text();
+    expect(approved).toContain("Approved, waiting to post (1)");
+    expect(approved).toContain(`id="d-${id}"`);
+  });
+
+  it("approves the text in the reply box: unchanged is a plain approval, changed is an edit", async () => {
+    const cookie = await cookieFor(A);
+    const same = await draft(A, "awaiting_owner", "Kind words");
+    await act(cookie, same, { action: "approve", text: `  Thanks for "Kind words"\r\n` });
+    const [a] = await db.select().from(s.replyDrafts).where(eq(s.replyDrafts.id, same));
+    expect(a).toMatchObject({ status: "approved", finalText: `Thanks for "Kind words"` });
+
+    const changed = await draft(A);
+    expect((await act(cookie, changed, { action: "approve", text: "My own words" })).headers.get("location")).toBe(
+      "/inbox?done=approved",
+    );
+    const [b] = await db.select().from(s.replyDrafts).where(eq(s.replyDrafts.id, changed));
+    expect(b).toMatchObject({ status: "approved", finalText: "My own words" });
+
+    const rejected = await draft(A);
+    await act(cookie, rejected, { action: "reject", text: "" });
+    expect(await status(rejected)).toBe("rejected");
   });
 
   it("edits and approves, and rejects", async () => {
@@ -232,10 +276,18 @@ describe("draft decisions", () => {
     const cookie = await cookieFor(A);
     const id = await draft(A, "held");
     const res = await act(cookie, id, { action: "approve_anyway" });
-    expect(res.headers.get("location")).toBe("/inbox?done=needs_confirmation");
+    expect(res.headers.get("location")).toBe(`/inbox?done=needs_confirmation&d=${id}`);
     expect(await status(id)).toBe("held");
     await act(cookie, id, { action: "approve_anyway", confirm: "yes" });
     expect(await status(id)).toBe("approved");
+
+    // The inbox form sends the reply box too: unchanged, it still needs the box ticked.
+    const boxed = await draft(A, "held", "Late again");
+    const unticked = await act(cookie, boxed, { action: "approve_anyway", text: `Thanks for "Late again"` });
+    expect(unticked.headers.get("location")).toBe(`/inbox?done=needs_confirmation&d=${boxed}`);
+    expect(await status(boxed)).toBe("held");
+    await act(cookie, boxed, { action: "approve_anyway", text: `Thanks for "Late again"`, confirm: "yes" });
+    expect(await status(boxed)).toBe("approved");
   });
 
   it("does not approve a held draft when its pre-filled edit form is saved unchanged", async () => {
@@ -251,7 +303,7 @@ describe("draft decisions", () => {
       .replace(/&gt;/g, ">")
       .replace(/&amp;/g, "&");
     const res = await act(cookie, id, { action: "edit", text: prefilled });
-    expect(res.headers.get("location")).toBe("/inbox?done=needs_confirmation");
+    expect(res.headers.get("location")).toBe(`/inbox?done=needs_confirmation&d=${id}`);
     expect(await status(id)).toBe("held");
   });
 

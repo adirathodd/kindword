@@ -1,8 +1,22 @@
 // HTTP pieces of owner accounts (SPEC FR-24): cookie, providers from env, and the server-rendered pages. Same page
-// rules as the inbox (src/inbox/http.ts): no scripts, every value escaped, same-origin form posts only.
+// rules as the inbox (src/inbox/http.ts): no scripts, every value escaped, same-origin form posts only. Pages are
+// built from the shared components (src/ui/components.ts).
 import { after } from "next/server";
-import { escapeHtml as e, inboxBaseUrl } from "../inbox/auth";
-import { html, readCookie } from "../inbox/http";
+import { inboxBaseUrl } from "../inbox/auth";
+import { escapeHtml as e } from "../ui/escape";
+import {
+  altLinks,
+  check,
+  field as uiField,
+  fieldError,
+  formError,
+  input,
+  notice as noticeLine,
+  signOutForm,
+  type FieldOpts,
+} from "../ui/components";
+import { html } from "../ui/page";
+import { readCookie } from "../web/request";
 import { ResendEmail, resendConfigFromEnv } from "../email/resend";
 import { MIN_PASSWORD, PwnedPasswords } from "./password";
 import { NICKNAME_MAX, type AccountBusiness, type Deps } from "./accounts";
@@ -50,18 +64,15 @@ export async function formFields(req: Request) {
 const SIGN_IN: [string, string] = ["/account/sign-in", "Back to sign in"];
 const page = (status: number, title: string, body: string, back = SIGN_IN) => html(status, title, body, {}, { back });
 
-type FieldOpts = { error?: string | null; hint?: string; extra?: string; labelRow?: string };
-const field = (name: string, label: string, type: string, value: string | null, auto: string, o: FieldOpts = {}) => {
-  const ids = [o.hint && `${name}-hint`, o.error && `${name}-error`].filter(Boolean).join(" ");
-  const lbl = `<label for="${name}">${e(label)}</label>`;
-  return `<div class="field">${o.labelRow ? `<div class="label-row">${lbl}${o.labelRow}</div>` : lbl}${
-    o.hint ? `<p class="hint" id="${name}-hint">${e(o.hint)}</p>` : ""
-  }<input id="${name}" name="${name}" type="${type}"${value === null ? "" : ` value="${e(value)}"`} autocomplete="${auto}" required${
-    o.extra ?? ""
-  }${ids ? ` aria-describedby="${ids}"` : ""}${o.error ? ' aria-invalid="true" autofocus' : ""}>${
-    o.error ? `<p class="field-error" id="${name}-error">${e(o.error)}</p>` : ""
-  }</div>`;
-};
+// A required text, email or password field on the auth card (the shared field(), with its id set to its name).
+const field = (
+  name: string,
+  label: string,
+  type: string,
+  value: string | null,
+  auto: string,
+  o: FieldOpts & { extra?: string } = {},
+) => uiField(name, label, input(name, type, value, ` autocomplete="${auto}" required${o.extra ?? ""}`), o);
 const PW_HINT = `At least ${MIN_PASSWORD} characters. We turn down passwords found in known data breaches.`;
 const newPw = (error: string | null) =>
   field("password", "Password", "password", null, "new-password", {
@@ -69,8 +80,7 @@ const newPw = (error: string | null) =>
     hint: PW_HINT,
     extra: ` minlength="${MIN_PASSWORD}" maxlength="256"`,
   });
-const alt = (links: [string, string][]) =>
-  `<ul class="alt">${links.map(([href, text]) => `<li><a href="${href}">${e(text)}</a></li>`).join("")}</ul>`;
+const alt = altLinks;
 
 export const notAllowed = () => html(403, "Not allowed", "<p>Please use the form on our site.</p>");
 export const tooMany = () =>
@@ -98,7 +108,7 @@ export const signUpPage = (v: { name: string; businessName: string; email: strin
     error ? 400 : 200,
     "Create your Kindword account",
     `<p class="lede">Set up review requests and owner-approved replies for your business. After you sign up, we contact you to finish setup; nothing is sent to your customers until then.</p>${
-      on === "form" ? `<p class="form-error" role="alert">${e(error!)}</p>` : ""
+      on === "form" ? formError(error) : ""
     }<form method="post">${field("name", "Your name", "text", v.name, "name", {
       error: errFor("name"),
       extra: ' maxlength="200"',
@@ -109,11 +119,12 @@ export const signUpPage = (v: { name: string; businessName: string; email: strin
       error: errFor("email"),
       hint: "We send a link to this address to confirm it.",
       extra: ' maxlength="254"',
-    })}${newPw(errFor("password"))}<div class="field"><label class="check"><input type="checkbox" name="terms" value="yes" required${
-      termsErr ? ' aria-invalid="true" aria-describedby="terms-error" autofocus' : ""
-    }> <span>I agree to the <a href="/terms">terms</a> and <a href="/privacy">privacy policy</a>.</span></label>${
-      termsErr ? `<p class="field-error" id="terms-error">${e(termsErr)}</p>` : ""
-    }</div><button type="submit" class="primary">Create account</button></form>`,
+    })}${newPw(errFor("password"))}<div class="field">${check(
+      `<input type="checkbox" name="terms" value="yes" required${
+        termsErr ? ' aria-invalid="true" aria-describedby="terms-error" autofocus' : ""
+      }>`,
+      'I agree to the <a href="/terms">terms</a> and <a href="/privacy">privacy policy</a>.',
+    )}${fieldError("terms-error", termsErr)}</div><button type="submit" class="primary">Create account</button></form>`,
   );
 };
 
@@ -129,14 +140,9 @@ export const signInPage = (email = "", error: string | null = null, status = err
   return page(
     status,
     "Sign in to Kindword",
-    `${error ? `<p class="form-error" id="form-error" role="alert">${e(error)}</p>` : ""}<form method="post">${field(
-      "email",
-      "Email",
-      "email",
-      email,
-      "username",
-      { extra: ` maxlength="254"${desc}` },
-    )}${field("password", "Password", "password", null, "current-password", {
+    `${formError(error, "form-error")}<form method="post">${field("email", "Email", "email", email, "username", {
+      extra: ` maxlength="254"${desc}`,
+    })}${field("password", "Password", "password", null, "current-password", {
       extra: ` maxlength="256"${desc}`,
       labelRow: '<a href="/account/reset">Forgot your password?</a>',
     })}<button type="submit" class="primary">Sign in</button></form>${alt([
@@ -204,7 +210,7 @@ const STATUS: Record<string, string> = {
   offboarded: "This business is closed. Nothing is sent for it.",
 };
 
-const signOutForm = '<form method="post" action="/account/sign-out"><button type="submit">Sign out</button></form>';
+const signOut = signOutForm("/account/sign-out");
 
 // FR-25 picker, step 1: an account with more than one business chooses one (by nickname, else the official name).
 // A plain GET form, so the choice works without scripts; the business page checks the business is on the account.
@@ -219,7 +225,7 @@ export const businessListPage = (bs: AccountBusiness[]) =>
             STATUS[b.status] ?? "",
           )}</p><form method="get" action="/account"><input type="hidden" name="business" value="${e(b.id)}"><button type="submit" class="primary">Choose ${e(b.label)}</button></form></article>`,
       )
-      .join("")}${signOutForm}`,
+      .join("")}${signOut}`,
   );
 
 const NICKNAME_NOTICES: Record<string, string> = {
@@ -240,7 +246,7 @@ export const businessPage = (
     o.error ? 400 : 200,
     b.label,
     `${o.multi ? '<p><a href="/account">All your businesses</a></p>' : ""}${
-      notice ? `<p class="notice" role="status">${e(notice)}</p>` : ""
+      notice ? noticeLine(notice) : ""
     }${b.nickname ? `<p class="meta">${e(b.name)}</p>` : ""}<p>${e(STATUS[b.status] ?? "")}</p>${
       b.locations.length
         ? `<h2>Review reply inbox</h2>${b.locations
@@ -250,11 +256,15 @@ export const businessPage = (
             )
             .join("")}`
         : ""
-    }<h2>Nickname</h2><form method="post" action="/account/businesses/${e(b.id)}/nickname"><label class="stack" for="nickname"><span>Your name for this business</span><span class="meta" id="nickname-hint">Up to ${NICKNAME_MAX} characters. Shown only on your own Kindword pages. Customers and Google always see ${e(
-      b.name,
-    )}. Leave it empty to use that name.</span></label><input id="nickname" name="nickname" type="text" value="${e(value)}" maxlength="${NICKNAME_MAX}" autocomplete="off" aria-describedby="nickname-hint${
-      o.error ? ' nickname-error" aria-invalid="true" autofocus' : '"'
-    }>${o.error ? `<p class="notice error" id="nickname-error">${e(o.error)}</p>` : ""}<div class="row"><button type="submit">Save nickname</button></div></form>${signOutForm}`,
+    }<h2>Nickname</h2><form method="post" action="/account/businesses/${e(b.id)}/nickname">${uiField(
+      "nickname",
+      "Your name for this business",
+      input("nickname", "text", value, ` maxlength="${NICKNAME_MAX}" autocomplete="off"`),
+      {
+        hint: `Up to ${NICKNAME_MAX} characters. Shown only on your own Kindword pages. Customers and Google always see ${b.name}. Leave it empty to use that name.`,
+        error: o.error,
+      },
+    )}<div class="row"><button type="submit">Save nickname</button></div></form>${signOut}`,
   );
 };
 

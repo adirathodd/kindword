@@ -1,0 +1,44 @@
+// The page shell every server-rendered page uses (owner inbox, owner account, operator, legal and SMS pages): the
+// security headers, the one stylesheet (src/ui/styles.ts) and three layouts. Pages are plain HTML with no scripts,
+// and every value is escaped.
+import { escapeHtml as e } from "./escape";
+import { PAGE_CSS } from "./styles";
+
+export const PAGE_HEADERS = {
+  "Content-Type": "text/html; charset=utf-8",
+  "Cache-Control": "no-store",
+  "X-Robots-Tag": "noindex",
+  // same-origin, not no-referrer: with no-referrer browsers send "Origin: null" on form posts, which the same-origin
+  // check must refuse. Our URLs (including the sign-in token) still never leak to another site.
+  "Referrer-Policy": "same-origin",
+  "X-Content-Type-Options": "nosniff",
+  // No scripts at all; forms only post back to us; never framed (approve buttons must not be clickjacked).
+  "Content-Security-Policy":
+    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+};
+
+// back: the auth card (sign-up, sign-in, sign-in link, reset) under the wordmark, with a back link (href, text).
+// header: the app layout (the reply inbox), an appBar() across the top; the body brings its own h1.
+// Otherwise the plain layout: one 44rem column, with top (a back link and Sign out, see topLine()) above the h1.
+export type Layout = { back?: [string, string]; header?: string; top?: string };
+
+export const html = (
+  status: number,
+  title: string,
+  body: string,
+  extra: Record<string, string> = {},
+  layout: Layout = {},
+) =>
+  new Response(
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(title)}</title><style>${PAGE_CSS}</style></head>${
+      layout.back
+        ? `<body class="auth"><main><a class="wordmark" href="/">Kindword</a><div class="panel"><a class="back" href="${e(layout.back[0])}"><span aria-hidden="true">&larr; </span>${e(layout.back[1])}</a><h1>${e(title)}</h1>${body}</div></main></body>`
+        : layout.header !== undefined
+          ? `<body class="app">${layout.header}<main>${body}</main></body>`
+          : `<body><main>${layout.top ?? ""}<h1>${e(title)}</h1>${body}</main></body>`
+    }</html>`,
+    { status, headers: { ...PAGE_HEADERS, ...extra } },
+  );
+
+export const redirect = (location: string, extra: Record<string, string> = {}) =>
+  new Response(null, { status: 303, headers: { "Cache-Control": "no-store", Location: location, ...extra } });

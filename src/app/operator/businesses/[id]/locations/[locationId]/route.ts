@@ -1,5 +1,5 @@
 // Operator edits one location of a business (SPEC FR-1). A location of another business is not found.
-import { redirect } from "../../../../../../inbox/http";
+import { redirect } from "../../../../../../ui/page";
 import { getBusiness, parseLocationInput, updateLocation } from "../../../../../../operator/businesses";
 import {
   bizValues,

@@ -1,5 +1,5 @@
 // One business (SPEC FR-1): edit its details, its locations, and add locations (a self-serve sign-up has none).
-import { redirect } from "../../../../inbox/http";
+import { redirect } from "../../../../ui/page";
 import { getBusiness, parseBusinessInput, updateBusiness } from "../../../../operator/businesses";
 import {
   bizValues,

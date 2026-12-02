@@ -1,6 +1,8 @@
 // Ends the owner's session on this device.
 import { inboxBaseUrl, signOut } from "../../../inbox/auth";
-import { SESSION_COOKIE, clearSessionCookie, html, readCookie, sameOrigin } from "../../../inbox/http";
+import { SESSION_COOKIE, clearSessionCookie } from "../../../inbox/http";
+import { html } from "../../../ui/page";
+import { readCookie, sameOrigin } from "../../../web/request";
 
 export async function POST(req: Request) {
   const baseUrl = inboxBaseUrl();
