@@ -12,13 +12,16 @@ export const PAGE_HEADERS = {
   // check must refuse. Our URLs (including the sign-in token) still never leak to another site.
   "Referrer-Policy": "same-origin",
   "X-Content-Type-Options": "nosniff",
-  // No scripts at all; forms only post back to us; never framed (approve buttons must not be clickjacked).
+  // Scripts only from our own origin (public/owner/app.js), never inline, so injected markup in untrusted review text
+  // cannot run; fetches only back to us; forms only post back to us; never framed (approve buttons must not be
+  // clickjacked).
   "Content-Security-Policy":
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
 };
 
 // back: the auth card (sign-up, sign-in, sign-in link, reset) under the wordmark, with a back link (href, text).
-// header: the app layout (the reply inbox), an appBar() across the top; the body brings its own h1.
+// header: the app layout (reply inbox, Settings), an appBar() across the top; the body brings its own h1. These pages
+// load public/owner/app.js, which swaps pages in place instead of reloading; without it they work the same.
 // Otherwise the plain layout: one 44rem column, with top (a back link and Sign out, see topLine()) above the h1.
 export type Layout = { back?: [string, string]; header?: string; top?: string };
 
@@ -30,7 +33,9 @@ export const html = (
   layout: Layout = {},
 ) =>
   new Response(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(title)}</title><style>${PAGE_CSS}</style></head>${
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(title)}</title><style>${PAGE_CSS}</style>${
+      layout.header !== undefined ? '<script src="/owner/app.js" defer></script>' : ""
+    }</head>${
       layout.back
         ? `<body class="auth"><main><a class="wordmark" href="/">Kindword</a><div class="panel"><a class="back" href="${e(layout.back[0])}"><span aria-hidden="true">&larr; </span>${e(layout.back[1])}</a><h1>${e(title)}</h1>${body}</div></main></body>`
         : layout.header !== undefined

@@ -183,43 +183,54 @@ describe("linking businesses to a login (D-14)", () => {
 });
 
 describe("/account business and location picker (FR-25)", () => {
-  it("an account with several businesses gets the business picker, never an automatic inbox", async () => {
+  it("an account with several businesses opens the location with the most drafts waiting", async () => {
     const o = await owner("picker", "Pat Plumbing");
     const second = await business("Acme Heating", `acme${DOMAIN}`);
     await linkBusinessToAccount(o.accountId, second, AUTH);
     await location(o.businessId, "Main");
-    await location(second, "Downtown");
+    const busy = await location(second, "Downtown");
+    await draft(busy);
 
     const res = await home.GET(nav(o.cookie));
-    expect(res.status).toBe(200);
-    expect(res.headers.get("set-cookie")).toBeNull();
-    const body = await res.text();
-    expect(body).toContain("Your businesses");
-    expect(body.indexOf("Acme Heating")).toBeLessThan(body.indexOf("Pat Plumbing")); // by name
-    expect(body).toContain(`name="business" value="${second}"`);
-    expect(body).toContain(`name="business" value="${o.businessId}"`);
-    expect(body).not.toContain("Open inbox"); // locations come after choosing a business
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("/inbox");
+    const [sess] = await db.select().from(s.ownerSessions).where(eq(s.ownerSessions.locationId, busy));
+    expect(sess).toMatchObject({ accountId: o.accountId, openedFromAccount: true });
+
+    // Not a real navigation (no fetch metadata): no session, a button that POSTs instead.
+    const plain = await home.GET(get(o.cookie));
+    expect(plain.status).toBe(200);
+    expect(plain.headers.get("set-cookie")).toBeNull();
+    const body = await plain.text();
+    expect(body).toContain(`action="/account/inbox/${busy}"`);
+    expect(body).toContain("Open inbox: Downtown");
   });
 
-  it("choosing a business lists its locations; a business not on the account is a 404 like a made-up one", async () => {
+  it("?business= and ?location= choose within the account; anything else is a 404 like a made-up one", async () => {
     const o = await owner("choose");
     const second = await business("Acme Heating", `acme2${DOMAIN}`);
     await linkBusinessToAccount(o.accountId, second, AUTH);
-    await location(second, "North");
-    await location(second, "South");
+    const north = await location(second, "North");
+    const south = await location(second, "South");
     const stranger = await owner("stranger", "Stranger Co");
-    await location(stranger.businessId, "Theirs");
+    const theirs = await location(stranger.businessId, "Theirs");
 
-    const page = await home.GET(get(o.cookie, `/account?business=${second}`));
-    expect(page.status).toBe(200);
-    const body = await page.text();
-    expect(body).toContain("Open inbox: North");
-    expect(body).toContain("Open inbox: South");
-    expect(body).toContain('href="/account">All your businesses');
+    const byBusiness = await (await home.GET(get(o.cookie, `/account?business=${second}`))).text();
+    expect(byBusiness).toContain(`action="/account/inbox/${north}"`);
+    const byLocation = await (await home.GET(get(o.cookie, `/account?location=${south}`))).text();
+    expect(byLocation).toContain(`action="/account/inbox/${south}"`);
 
-    for (const id of [stranger.businessId, crypto.randomUUID(), "nope"]) {
-      const res = await home.GET(get(o.cookie, `/account?business=${id}`));
+    for (const q of [
+      `business=${stranger.businessId}`,
+      `business=${crypto.randomUUID()}`,
+      "business=nope",
+      `location=${theirs}`,
+      `location=${crypto.randomUUID()}`,
+      "location=nope",
+    ]) {
+      const res = await home.GET(nav(o.cookie, `/account?${q}`));
       expect(res.status).toBe(404);
+      expect(res.headers.get("set-cookie")).toBeNull();
       const text = await res.text();
       expect(text).not.toContain("Stranger Co");
       expect(text).not.toContain("Theirs");
@@ -252,6 +263,32 @@ describe("/account business and location picker (FR-25)", () => {
     }
   });
 
+  it("an emailed link for another location hands an account-opened inbox to the account, which checks it", async () => {
+    const o = await owner("handoff");
+    const second = await business("Acme Heating", `acme5${DOMAIN}`);
+    await linkBusinessToAccount(o.accountId, second, AUTH);
+    const own = await location(o.businessId, "Main");
+    const linked = await location(second, "Downtown");
+    const stranger = await owner("stranger5", "Stranger Co");
+    const theirs = await location(stranger.businessId, "Theirs");
+    const cookie = await openInboxFor(o.cookie, own);
+
+    const res = await inbox.GET(get(cookie, `/inbox?location=${linked}`));
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe(`/account?location=${linked}`);
+    const opened = await home.GET(nav(o.cookie, `/account?location=${linked}`));
+    expect(opened.headers.get("location")).toBe("/inbox");
+    expect(await db.select().from(s.ownerSessions).where(eq(s.ownerSessions.locationId, linked))).toHaveLength(1);
+
+    // Another account's location: the account route refuses it like a made-up one.
+    expect((await inbox.GET(get(cookie, `/inbox?location=${theirs}`))).headers.get("location")).toBe(
+      `/account?location=${theirs}`,
+    );
+    const refused = await home.GET(nav(o.cookie, `/account?location=${theirs}`));
+    expect(refused.status).toBe(404);
+    expect(refused.headers.get("set-cookie")).toBeNull();
+  });
+
   it("a single business with one location still goes straight to its inbox", async () => {
     const o = await owner("single");
     await location(o.businessId, "Only");
@@ -280,9 +317,6 @@ describe("nicknames (D-16)", () => {
       .where(and(eq(s.accountBusinesses.accountId, o.accountId), eq(s.accountBusinesses.businessId, second)));
     expect(row.nickname).toBe("Acme (Ma's)");
 
-    const picker = await (await home.GET(get(o.cookie))).text();
-    expect(picker).toContain("<h2>Acme (Ma&#39;s)</h2>");
-    expect(picker).toContain('<p class="meta">Acme Heating</p>'); // official name under it
     const saved = await (
       await settings.GET(get(o.cookie, `/account/settings?business=${second}&done=nickname`))
     ).text();
@@ -292,7 +326,7 @@ describe("nicknames (D-16)", () => {
 
     const inboxPage = await (await inbox.GET(get(await openInboxFor(o.cookie, loc)))).text();
     expect(inboxPage).toContain("Acme (Ma&#39;s) · Downtown");
-    expect(inboxPage).toContain('href="/account">All your businesses</a>'); // the business switcher
+    expect(inboxPage).toContain('<p class="switcher-grp">Acme (Ma&#39;s)</p>'); // the business switcher
     expect(inboxPage).toContain(`href="/account/settings?business=${second}">Settings</a>`);
 
     // Customer-facing and Google-facing names never change.

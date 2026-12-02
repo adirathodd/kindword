@@ -65,7 +65,7 @@ body.auth button.primary{width:100%;min-height:2.75rem;margin-top:.25rem}
 @media (max-width:30rem){body.auth main{padding-top:1.5rem}.panel{padding:1.5rem 1.25rem}}`;
 
 // App layout (the reply inbox): a top bar across the page, then a wide main area.
-const APP_BAR = `body.app main{max-width:80rem;padding:1.5rem 1.5rem 4rem}body.app .notice{margin:0 0 1.25rem}
+const APP_BAR = `body.app main{max-width:80rem;padding:1.5rem 1.5rem 4rem}body[aria-busy=true] main{opacity:.6;transition:opacity .15s .1s}body.app .notice{margin:0 0 1.25rem}
 .appbar{border-bottom:1px solid var(--k-line)}.appbar-in{max-width:80rem;margin:0 auto;padding:0 1.5rem;display:flex;flex-wrap:wrap;align-items:center;gap:.25rem 1.25rem;min-height:3.75rem}
 .appbar-word{font-size:1.25rem;font-weight:500;letter-spacing:-0.03em;text-decoration:none}.appbar-where{font-weight:500}
 .appbar-nav{display:flex;gap:1.5rem;align-self:stretch}.appbar-nav a{display:inline-flex;align-items:center;gap:.375rem;font-weight:500;text-decoration:none;border-bottom:2px solid transparent}

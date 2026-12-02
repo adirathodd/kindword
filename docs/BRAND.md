@@ -35,8 +35,8 @@ One source: `src/ui/brand.ts`. `src/app/globals.css` and the landing page's `:ro
 - One idea per section; each section fills exactly one or two screens. The hero is alone on the first screen.
 - Content on one 1280px column with 12 columns and 24px gutters; every block starts on the left line and ends on the right one. Splits use one shared split line: text left, visual right, never mirrored.
 - Pictures show the real product: the approval inbox, the review-request text, the job list, the setup checklist. Product mocks are live HTML, not screenshots. Photographs only of real customers' businesses, with permission; no stock people.
-- Owner pages (inbox, account) are plain forms with no scripts. Account and sign-in pages are single-column, max 44rem.
-- The reply inbox has a top bar (wordmark, business and location, sections, sign out). Wider than 56rem it shows the review list beside the open draft, like the app window below; narrower, it stacks with the open draft first and keeps Approve and Reject at the bottom of the screen. After the owner acts, the next waiting draft opens, flagged and overdue drafts first.
+- Owner pages (inbox, account) are plain server-rendered forms that work with no script. Pages with the top bar (the reply inbox, Settings) load one script from our own site, `public/owner/app.js`, which swaps in the next page instead of reloading; no other scripts and never inline ones. Sign-in pages are single-column, max 44rem.
+- The reply inbox has a top bar (wordmark, business and location, sections, sign out). Wider than 56rem it shows the review list beside the open draft, like the app window below; narrower, it stacks with the open draft first and keeps Approve and Reject at the bottom of the screen. After the owner acts, the next waiting draft opens, flagged and overdue drafts first. Two tabs: Waiting and Done (approved, then posted, for 30 days). Signing in opens the inbox of the location with the most drafts waiting; the business switcher does all other switching, so there is no business picker or business page.
 
 ## Components
 
