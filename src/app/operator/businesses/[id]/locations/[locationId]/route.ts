@@ -1,12 +1,6 @@
 // Operator edits one location of a business (SPEC FR-1). A location of another business is not found.
 import { redirect } from "../../../../../../inbox/http";
-import {
-  TIME_ZONE_ERROR,
-  getBusiness,
-  isRefusedTimeZone,
-  parseLocationInput,
-  updateLocation,
-} from "../../../../../../operator/businesses";
+import { getBusiness, parseLocationInput, updateLocation } from "../../../../../../operator/businesses";
 import {
   bizValues,
   businessPage,
@@ -16,6 +10,8 @@ import {
   offboardedPage,
   requireOperator,
 } from "../../../../../../operator/http";
+// Audit F-51-2: a time zone the database refuses is a field error, not a server error.
+import { TIME_ZONE_ERROR, isRefusedTimeZone } from "../../../../../../operator/businesses";
 
 export async function POST(req: Request, ctx: RouteContext<"/operator/businesses/[id]/locations/[locationId]">) {
   return requireOperator(req, async (session) => {
