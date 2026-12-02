@@ -70,6 +70,7 @@ export const LIMITS = {
   resetEmail: { max: 5, windowMs: 60 * MINUTE },
   waitlistIp: { max: 5, windowMs: 60 * MINUTE },
   smsOptInIp: { max: 10, windowMs: 60 * MINUTE },
+  operatorSignInIp: { max: 10, windowMs: 15 * MINUTE }, // FR-1: per IP only, so no one can lock the operator out
 } as const;
 type Limit = keyof typeof LIMITS;
 

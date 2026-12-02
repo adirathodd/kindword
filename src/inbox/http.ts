@@ -29,6 +29,20 @@ export function readCookie(req: Request, name: string) {
 
 const secure = (baseUrl: string) => (baseUrl.startsWith("https://") ? "; Secure" : "");
 
+// Every session cookie (owner inbox, owner account, operator): HttpOnly, scoped to its own path, Secure on https.
+// No value and no expiry clears it.
+export const cookieHeader = (
+  name: string,
+  path: string,
+  sameSite: "Lax" | "Strict",
+  baseUrl: string,
+  value = "",
+  expiresAt = new Date(0),
+) =>
+  `${name}=${value}; Path=${path}; Expires=${expiresAt.toUTCString()}; HttpOnly; SameSite=${sameSite}${
+    baseUrl.startsWith("https://") ? "; Secure" : ""
+  }`;
+
 export const sessionCookie = (secret: string, expiresAt: Date, baseUrl: string) =>
   `${SESSION_COOKIE}=${secret}; Path=/inbox; Expires=${expiresAt.toUTCString()}; HttpOnly; SameSite=Lax${secure(baseUrl)}`;
 
@@ -51,12 +65,13 @@ export const html = (
   body: string,
   extra: Record<string, string> = {},
   auth?: { back: [string, string] },
+  top = "", // above the heading on non-auth pages, such as a back link
 ) =>
   new Response(
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(title)}</title><style>${CSS}</style></head>${
       auth
         ? `<body class="auth"><main><a class="wordmark" href="/">Kindword</a><div class="panel"><a class="back" href="${e(auth.back[0])}"><span aria-hidden="true">&larr; </span>${e(auth.back[1])}</a><h1>${e(title)}</h1>${body}</div></main></body>`
-        : `<body><main><h1>${e(title)}</h1>${body}</main></body>`
+        : `<body><main>${top}<h1>${e(title)}</h1>${body}</main></body>`
     }</html>`,
     { status, headers: { ...PAGE_HEADERS, ...extra } },
   );
@@ -91,11 +106,16 @@ h2{font-size:1.1rem;font-weight:500;margin:2rem 0 .75rem}article{background:var(
 .meta{color:var(--k-muted);font-size:.9rem}.review{white-space:pre-wrap;margin:.5rem 0}.reply{white-space:pre-wrap;background:var(--k-surface);border-left:3px solid var(--k-ink);padding:.5rem .75rem;margin:.5rem 0}
 .flags{background:var(--k-warn-bg);border:1px solid var(--k-warn-line);border-radius:var(--k-radius-md);padding:.5rem .75rem;margin:.5rem 0}.badge{display:inline-block;font-size:.8rem;font-weight:500;padding:0 .4rem;border-radius:var(--k-radius-sm);background:var(--k-alert);color:#fff;margin-left:.4rem}
 .notice{background:var(--k-ok-bg);border:1px solid var(--k-ok-line);border-radius:var(--k-radius-md);padding:.5rem .75rem}.error{background:var(--k-error-bg);border-color:var(--k-error-line)}
-form{margin:.5rem 0 0}.row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}textarea{width:100%;box-sizing:border-box;min-height:6rem;font:inherit;color:inherit;padding:.5rem;border:1px solid var(--k-line);border-radius:var(--k-radius-md);background:var(--k-card)}
+form{margin:.5rem 0 0}.row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}textarea{width:100%;box-sizing:border-box;min-height:6rem;font:inherit;color:inherit;padding:.5rem;border:1px solid var(--k-muted);border-radius:var(--k-radius-md);background:var(--k-card)}
 button{font:inherit;font-weight:500;padding:.5rem 1rem;border-radius:var(--k-radius-md);border:1px solid var(--k-line);background:var(--k-surface);color:var(--k-ink);cursor:pointer}button.primary{background:var(--k-ink);border-color:var(--k-ink);color:var(--k-ink-on)}
 :focus-visible{outline:2px solid var(--k-ink);outline-offset:2px}
 details{margin-top:.5rem}summary{cursor:pointer;color:var(--k-ink);font-weight:500}label{display:flex;gap:.4rem;align-items:flex-start}.empty{color:var(--k-muted)}
-label.stack{flex-direction:column;gap:.25rem}input[type=text],input[type=email],input[type=password],input[type=tel]{font:inherit;color:inherit;padding:.45rem .6rem;border:1px solid var(--k-line);border-radius:var(--k-radius-md);background:var(--k-card);width:100%;max-width:24rem;box-sizing:border-box}a{color:var(--k-ink)}
+label.stack{flex-direction:column;gap:.25rem}input[type=text],input[type=email],input[type=password],input[type=tel],select{font:inherit;color:inherit;padding:.45rem .6rem;border:1px solid var(--k-muted);border-radius:var(--k-radius-md);background:var(--k-card);width:100%;max-width:24rem;box-sizing:border-box}a{color:var(--k-ink)}
+fieldset{border:0;padding:0;margin:0 0 1.25rem}legend{font-weight:500;padding:0;margin:0 0 .25rem}.check+.check{margin-top:.5rem}
+a.name{font-weight:500;text-decoration:none}a.name:hover{text-decoration:underline}dl{margin:0}dt{color:var(--k-muted);font-size:.875rem;margin:.75rem 0 0}dt:first-child{margin-top:0}dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.chip{display:inline-block;font-size:.8125rem;font-weight:500;padding:.05rem .5rem;border-radius:var(--k-radius-sm);background:var(--k-surface);border:1px solid var(--k-line)}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.5rem 1rem;margin:0 0 .5rem}.top form,.top .back{margin:0}
+[aria-invalid=true]{border-color:var(--k-error-line);box-shadow:inset 0 0 0 1px var(--k-error-line)}
 ${AUTH_CSS}`;
 
 const FLAG_LABELS: Record<string, string> = {
