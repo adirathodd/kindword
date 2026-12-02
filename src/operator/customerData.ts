@@ -7,7 +7,7 @@
 // Kept, the same as the 12-month customer purge (src/retention/customers.ts) keeps them:
 // - suppression_list: an opt-out must keep blocking every future send (FR-8); deleting never lifts one.
 // - consent_evidence: proof of consent for every number we texted, kept 4 years after the last text (D-13).
-// - sms_opt_ins and consent_attestations: consent records, deleted with the business at day 29.
+// - sms_opt_ins (opt-in page sign-ups) and consent_attestations: consent records, deleted with the business at day 29.
 // - audit_log: IDs and actions only (FR-19).
 // Everything else (reviews, drafts, locations, the business itself) still goes with the offboarding purge.
 //
@@ -21,6 +21,9 @@ import { UUID_RE } from "../inbox/http";
 import type { OperatorSession } from "./auth";
 
 const BATCH = 500;
+
+// One batch's outcome: stopped (business gone or no longer offboarded), or how many were deleted.
+type Batch = { stop: "no_business" | "not_offboarded" } | { deleted: number; full: boolean };
 
 export type CustomerDataSummary = { status: string; customers: number };
 
@@ -45,7 +48,7 @@ export type DeleteCustomerDataResult =
 export async function deleteCustomerDataOnRequest(
   session: OperatorSession,
   businessId: string,
-  opts: { confirmed: boolean; now?: Date; batch?: number },
+  opts: { confirmed: boolean; now?: Date; batch?: number; afterBatch?: () => Promise<void> }, // afterBatch: tests only
   db: Db = defaultDb,
 ): Promise<DeleteCustomerDataResult> {
   if (!UUID_RE.test(businessId)) return { ok: false, reason: "no_business" };
@@ -64,18 +67,34 @@ export async function deleteCustomerDataOnRequest(
     .where(eq(locations.businessId, businessId))
     .orderBy(asc(locations.id));
 
+  // One summary row for the business, only when something was deleted, so a repeat submit leaves no trace. Also
+  // written when a run stops early (the purge deleted the business meanwhile); audit_log has no foreign keys.
+  const summarize = async (deleted: number) => {
+    if (deleted)
+      await db.insert(auditLog).values({
+        entity: "business",
+        entityId: businessId,
+        action: "customer_data_deleted",
+        actor,
+        detail: `customers=${deleted}`,
+        at: now,
+      });
+  };
+
   let total = 0;
   for (const { id: locationId } of locs) {
     for (;;) {
-      const n = await db.transaction(async (tx) => {
-        // Re-checked in every batch: the purge may have deleted the business meanwhile.
+      const n = await db.transaction(async (tx): Promise<Batch> => {
+        // The importer's lock first, then the business row, in the importer's order (src/intake/importCsv.ts).
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${locationId}))`);
+        // Re-checked in every batch: the purge may have deleted the business meanwhile, and offboarded must still hold.
         const [b] = await tx
           .select({ status: businesses.status })
           .from(businesses)
           .where(eq(businesses.id, businessId))
           .for("share");
-        if (!b) return null;
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${locationId}))`); // the importer's lock
+        if (!b) return { stop: "no_business" };
+        if (b.status !== "offboarded") return { stop: "not_offboarded" };
         const rows = await tx
           .select({ id: customers.id })
           .from(customers)
@@ -107,20 +126,15 @@ export async function deleteCustomerDataOnRequest(
           );
         return { deleted: deleted.length, full: rows.length === batch };
       });
-      if (!n) return total ? { ok: true, deleted: total } : { ok: false, reason: "no_business" };
+      if ("stop" in n) {
+        await summarize(total);
+        return total ? { ok: true, deleted: total } : { ok: false, reason: n.stop };
+      }
       total += n.deleted;
+      await opts.afterBatch?.();
       if (!n.full) break;
     }
   }
-  // One summary row for the business, only when something was deleted, so a repeat submit leaves no trace.
-  if (total)
-    await db.insert(auditLog).values({
-      entity: "business",
-      entityId: businessId,
-      action: "customer_data_deleted",
-      actor,
-      detail: `customers=${total}`,
-      at: now,
-    });
+  await summarize(total);
   return { ok: true, deleted: total };
 }

@@ -18,6 +18,8 @@ export async function POST(req: Request, ctx: RouteContext<"/operator/businesses
     const b = await getBusiness(id);
     const d = b && (await customerDataSummary(id));
     if (!b || !d) return notFound();
+    // Nothing left to delete (another tab already did it): the page says so; the missing box does not matter.
+    if (b.status === "offboarded" && !d.customers) return redirect(`/operator/businesses/${id}#customer-data`);
     if (r.reason === "needs_confirmation" && b.status === "offboarded") {
       const error = CUSTOMER_DATA_ERRORS.needs_confirmation;
       return withStatus(businessPage({ ...b, customerData: { customers: d.customers, error } }, bizValues(b)), 400);

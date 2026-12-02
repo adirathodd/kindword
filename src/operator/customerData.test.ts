@@ -204,6 +204,35 @@ describe("deleteCustomerDataOnRequest (FR-20)", () => {
     expect(await auditsFor([c.id, b.id])).toHaveLength(0);
   });
 
+  it("stops at once if the business is switched back from offboarded mid-run, keeping the rest", async () => {
+    const b = await business("offboarded");
+    for (let i = 0; i < 3; i++) await customer(b);
+    const r = await deleteCustomerDataOnRequest(SESSION, b.id, {
+      confirmed: true,
+      batch: 1,
+      afterBatch: async () => {
+        await db.update(s.businesses).set({ status: "live" }).where(eq(s.businesses.id, b.id));
+      },
+    });
+    expect(r).toEqual({ ok: true, deleted: 1 });
+    expect(await customersOf(b.id)).toHaveLength(2);
+    const summary = (await auditsFor([b.id])).filter((x) => x.action === "customer_data_deleted");
+    expect(summary.map((x) => x.detail)).toEqual(["customers=1"]);
+  });
+
+  it("stops when the purge deletes the business mid-run", async () => {
+    const b = await business("offboarded");
+    for (let i = 0; i < 2; i++) await customer(b);
+    const r = await deleteCustomerDataOnRequest(SESSION, b.id, {
+      confirmed: true,
+      batch: 1,
+      afterBatch: async () => {
+        await db.delete(s.businesses).where(eq(s.businesses.id, b.id));
+      },
+    });
+    expect(r).toEqual({ ok: true, deleted: 1 });
+  });
+
   it("needs the ticked confirmation", async () => {
     const b = await business("offboarded");
     await customer(b);
@@ -263,7 +292,7 @@ describe("customerDataSection", () => {
 
   it("says nothing is stored, with no form, once deleted", () => {
     const h = customerDataSection("b-1", { customers: 0 });
-    expect(h).toContain("No customer data is stored for this business.");
+    expect(h).toContain("No customer records are stored for this business.");
     expect(h).not.toContain("<form");
   });
 

@@ -121,12 +121,14 @@ describe("customer data on an offboarded business (FR-20)", () => {
     expect(res.headers.get("location")).toBe(`/operator/businesses/${id}#customer-data`);
     expect(await stored(id)).toBe(0);
     const after = await (await business.GET(get(cookie), ctx({ id }))).text();
-    expect(after).toContain("No customer data is stored for this business.");
+    expect(after).toContain("No customer records are stored for this business.");
     expect(after).not.toContain('/customer-data"');
 
-    // A second submit (double click, back button) changes nothing and lands on the same page.
+    // A second submit (double click, back button) changes nothing and lands on the same page, with or without the box.
     const again = await customerData.POST(post({ confirm: "yes" }, { cookie }), ctx({ id }));
     expect(again.status).toBe(303);
+    const unticked = await customerData.POST(post({}, { cookie }), ctx({ id }));
+    expect(unticked.status).toBe(303);
   });
 
   it("refuses without the ticked box (400) and deletes nothing", async () => {
