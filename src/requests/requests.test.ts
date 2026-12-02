@@ -144,7 +144,10 @@ const one = async (visitId: string) => {
 beforeAll(() => migrate(db, { migrationsFolder: "./drizzle" }));
 afterEach(async () => {
   // Jobs scan every location, so each test removes its tenant to keep later counts exact.
-  if (businessIds.length) await db.delete(s.businesses).where(inArray(s.businesses.id, businessIds.splice(0)));
+  if (!businessIds.length) return;
+  // Consent evidence has no foreign key (it outlives its business, D-13), so it is removed separately.
+  await db.delete(s.consentEvidence).where(inArray(s.consentEvidence.businessId, businessIds));
+  await db.delete(s.businesses).where(inArray(s.businesses.id, businessIds.splice(0)));
 });
 afterAll(() => db.$client.end());
 
@@ -254,6 +257,21 @@ describe("channel (FR-6)", () => {
     expect((await one(v)).status).toBe("scheduled");
     expect(await send(plus(VISIT, 73 * HOUR))).toMatchObject({ skipped: { stale: 1 } });
     expect(await one(v)).toMatchObject({ status: "skipped", skipReason: "stale" });
+  });
+
+  it("sends emails with no Twilio account configured, and holds texts instead of emailing them (D-12)", async () => {
+    const t = await makeTenant();
+    const texted = await t.visit(await t.customer({ mail: null }));
+    const emailed = await t.visit(await t.customer({ phone: null, mail: "other@example.com" }));
+    const both = await t.visit(await t.customer({ phone: "+12015550999", mail: "both@example.com" }));
+    await scheduleReviewRequests({ now: VISIT });
+    expect((await one(both)).channel).toBe("sms"); // a consented phone is texted, never emailed instead
+    expect(await sendDueRequests({ sms: null, email }, { now: DUE, config })).toMatchObject({ sent: 1, waiting: 2 });
+    expect(email.sent.map((m) => m.to)).toEqual(["other@example.com"]);
+    expect((await one(emailed)).status).toBe("sent");
+    for (const v of [texted, both]) expect(await one(v)).toMatchObject({ status: "scheduled", sentAt: null });
+    expect(await send(DUE)).toMatchObject({ sent: 2 }); // once Twilio is configured, the held texts go out
+    expect(sms.sent).toHaveLength(2);
   });
 
   it("falls back to email when the text fails, and never sends on both channels", async () => {
@@ -1048,6 +1066,39 @@ describe("the one reminder (FR-5, Flow 2 step 3)", () => {
     expect(sms.sent).toHaveLength(2);
   });
 
+  it("keeps the consent behind each text apart from the customer row, outliving its deletion (D-13)", async () => {
+    const { t } = await sentRequest();
+    const o = { reminderDelayMs: 60_000 };
+    await scheduleReminders({ now: plus(DUE, 60_000), ...o });
+    await send(plus(DUE, 60_000), o);
+    const ev = () => db.select().from(s.consentEvidence).where(eq(s.consentEvidence.locationId, t.locationId));
+    const rows = await ev();
+    expect(rows).toHaveLength(1); // one row per location, phone and consent time
+    expect(rows[0]).toMatchObject({
+      businessId: t.businessId,
+      businessName: "Acme Plumbing",
+      normalizedPhone: PHONE,
+      consentMethod: "signed_estimate",
+      consentWordingVersion: "v1",
+      consentAt: new Date("2026-11-01T15:00:00Z"),
+      evidenceRef: "estimate-0001.pdf",
+      source: "csv",
+      firstTextAt: DUE,
+      lastTextAt: plus(DUE, 60_000), // the reminder moved it forward
+    });
+    expect(Object.keys(rows[0])).not.toContain("email");
+    await db.delete(s.businesses).where(eq(s.businesses.id, t.businessId)); // offboarding purge, customer purge
+    expect(await ev()).toHaveLength(1);
+  });
+
+  it("records no consent evidence for an email request", async () => {
+    const { t } = await sentRequest({ phone: null });
+    expect(email.sent).toHaveLength(1);
+    expect(
+      await db.select().from(s.consentEvidence).where(eq(s.consentEvidence.locationId, t.locationId)),
+    ).toHaveLength(0);
+  });
+
   it("sends no reminder to a customer who clicked", async () => {
     const { v } = await sentRequest();
     const [rr] = await requestsOf(v);
@@ -1273,5 +1324,203 @@ describe("receipts that arrive before the send records the message ID (O-66-1)",
   it("refuses empty and oversized IDs without storing anything", async () => {
     expect(await handleReceipt("email", "  ", "delivered", null)).toBe("unknown");
     expect(await handleReceipt("email", "x".repeat(201), "delivered", null)).toBe("unknown");
+  });
+});
+
+// Audit O-46-1: the database write after a provider call (sent, failed, retry scheduled) can hit a blip. It must not
+// abort the rest of the batch, must not leave a refused text recorded as sent (FR-6 email fallback), and a retried
+// write must never be applied twice.
+describe("a database error after the provider call (O-46-1)", () => {
+  type Step = "ok" | "throw" | "commit-then-throw";
+  const dbError = () => Object.assign(new Error("Connection terminated unexpectedly"), { name: "DatabaseError" });
+  // Plays `plan` against db.transaction calls in order (index 0 is the first row's claim); later calls run normally.
+  const failTransactions = (plan: Step[]) => {
+    const real = db.transaction.bind(db);
+    let n = 0;
+    const spy = vi.spyOn(db, "transaction").mockImplementation((async (...args: Parameters<typeof real>) => {
+      const step = plan[n++] ?? "ok";
+      if (step === "throw") throw dbError();
+      const r = await real(...args);
+      if (step === "commit-then-throw") throw dbError(); // committed, but the reply was lost
+      return r;
+    }) as typeof db.transaction);
+    onTestFinished(() => spy.mockRestore());
+    return spy;
+  };
+  const actions = (locationId: string, action: string) =>
+    db
+      .select()
+      .from(s.auditLog)
+      .where(and(eq(s.auditLog.locationId, locationId), eq(s.auditLog.action, action)));
+  const quietErrors = () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => spy.mockRestore());
+    return spy;
+  };
+
+  it.each<[string, Step]>([
+    ["fails once", "throw"],
+    ["commits but loses the reply", "commit-then-throw"],
+  ])("records a refused text once and falls back to email when the write %s", async (_label, step) => {
+    const t = await makeTenant();
+    const v = await t.visit(await t.customer());
+    await scheduleReviewRequests({ now: VISIT });
+    sms.fail = true;
+    failTransactions(["ok", step]);
+    expect(await send(DUE)).toMatchObject({ sent: 0, failed: 1 });
+    const rows = await requestsOf(v);
+    expect(rows.map((r) => [r.channel, r.status]).sort()).toEqual([
+      ["email", "scheduled"],
+      ["sms", "failed"],
+    ]);
+    expect(await actions(t.locationId, "failed")).toHaveLength(1);
+    expect(
+      await actions(t.locationId, "scheduled").then((r) => r.filter((x) => x.detail?.includes("fallback"))),
+    ).toHaveLength(1);
+
+    expect(await send(plus(DUE, 60_000))).toMatchObject({ sent: 1 });
+    expect(email.sent).toHaveLength(1);
+    expect(sms.sent).toEqual([]);
+  });
+
+  it.each<[string, Step]>([
+    ["fails once", "throw"],
+    ["commits but loses the reply", "commit-then-throw"],
+  ])("records a sent text once with its message ID when the write %s", async (_label, step) => {
+    const t = await makeTenant();
+    const v = await t.visit(await t.customer());
+    await scheduleReviewRequests({ now: VISIT });
+    failTransactions(["ok", step]);
+    expect(await send(DUE)).toMatchObject({ sent: 1, failed: 0 });
+    expect(await one(v)).toMatchObject({ status: "sent", providerMessageId: "SM1" });
+    expect(await actions(t.locationId, "sent")).toHaveLength(1);
+    expect(sms.sent).toHaveLength(1);
+  });
+
+  it("schedules an email retry once when the write commits but loses the reply", async () => {
+    const t = await makeTenant({ smsNumber: null });
+    const v = await t.visit(await t.customer({ phone: null }));
+    await scheduleReviewRequests({ now: VISIT });
+    email.failWith = Object.assign(new Error("resend 503"), { retryable: true });
+    failTransactions(["ok", "commit-then-throw"]);
+    expect(await send(DUE)).toMatchObject({ retrying: 1 });
+    expect(await one(v)).toMatchObject({ status: "scheduled", sendAttempts: 1, sentAt: null });
+    expect(await actions(t.locationId, "retry_scheduled")).toHaveLength(1);
+  });
+
+  it("keeps sending the rest of the batch when the write keeps failing, and never sends that row again", async () => {
+    const a = await makeTenant();
+    const vA = await a.visit(await a.customer());
+    const smsA = sms;
+    const b = await makeTenant({ smsNumber: "+12015550181" });
+    const vB = await b.visit(await b.customer({ phone: "+12015550111", mail: "lee@example.test" }));
+    sms = smsA; // one fake for both tenants, so a single run sends both
+    await scheduleReviewRequests({ now: VISIT });
+    sms.fail = true;
+    const errors = quietErrors();
+    // First row: its claim, then the failure write and both retries fail. Second row: runs normally.
+    failTransactions(["ok", "throw", "throw", "throw"]);
+    await expect(send(DUE)).resolves.toMatchObject({ sent: 0, failed: 1, errors: 1 });
+    expect(errors.mock.calls.flat().join(" ")).toMatch(
+      /send_due_requests_outcome: row failed id=\S+ error=DatabaseError/,
+    );
+    for (const x of [PHONE, EMAIL, "+12015550111", "lee@example.test"])
+      expect(errors.mock.calls.flat().join(" ")).not.toContain(x);
+
+    const [rowsA, rowsB] = await Promise.all([requestsOf(vA), requestsOf(vB)]);
+    const stuck = [rowsA, rowsB].find((r) => r.length === 1)!;
+    const handled = [rowsA, rowsB].find((r) => r.length === 2)!;
+    expect(stuck).toBeDefined();
+    expect(handled).toBeDefined();
+    expect(stuck[0]).toMatchObject({ channel: "sms", status: "sent" }); // left claimed: no double send
+    expect(handled.map((r) => [r.channel, r.status]).sort()).toEqual([
+      ["email", "scheduled"],
+      ["sms", "failed"],
+    ]);
+
+    sms.fail = false;
+    await send(plus(DUE, 60_000));
+    expect(sms.sent).toEqual([]); // the stuck row is never picked up again
+    expect(email.sent).toHaveLength(1); // only the handled row's fallback
+  });
+});
+
+describe("a database pool timeout (pool-leak follow-up, D-11)", () => {
+  // The exact error pg-pool throws when no connection frees up within connectionTimeoutMillis.
+  const poolTimeout = () => new Error("timeout exceeded when trying to connect");
+  // Lets the first `ok` db.transaction calls run, then times every later one out (the pool is gone).
+  const poolGoneAfter = (ok: number) => {
+    const real = db.transaction.bind(db);
+    let n = 0;
+    const spy = vi.spyOn(db, "transaction").mockImplementation((async (...args: Parameters<typeof real>) => {
+      if (n++ >= ok) throw poolTimeout();
+      return real(...args);
+    }) as typeof db.transaction);
+    onTestFinished(() => spy.mockRestore());
+    return spy;
+  };
+  const twoDue = async () => {
+    const t = await makeTenant();
+    const v1 = await t.visit(await t.customer());
+    const v2 = await t.visit(await t.customer({ phone: "+12015550111", mail: "lee@example.test" }));
+    await scheduleReviewRequests({ now: VISIT });
+    return { t, v1, v2 };
+  };
+
+  it("fails the send run at the first row instead of trying every row", async () => {
+    const { v1, v2 } = await twoDue();
+    const spy = poolGoneAfter(0);
+    await expect(send(DUE)).rejects.toThrow("timeout exceeded when trying to connect");
+    expect(spy).toHaveBeenCalledTimes(1); // the second row is not tried
+    expect(sms.sent).toEqual([]);
+    spy.mockRestore();
+    // Nothing was claimed, so the retried run sends both.
+    expect(await send(DUE)).toMatchObject({ sent: 2 });
+    expect((await one(v1)).status).toBe("sent");
+    expect((await one(v2)).status).toBe("sent");
+  });
+
+  it("fails the run when the outcome write times out after a send, and never sends that row again", async () => {
+    await twoDue();
+    // First row: its claim commits and the text goes out, then the outcome write and both retries time out.
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => errors.mockRestore());
+    const spy = poolGoneAfter(1);
+    await expect(send(DUE)).rejects.toThrow("timeout exceeded when trying to connect");
+    expect(spy).toHaveBeenCalledTimes(4); // claim + 3 outcome tries; the second row is not claimed
+    expect(sms.sent).toHaveLength(1);
+    // The stuck row's ID still reaches the operator log, under its own tag, with no number or text.
+    const logged = errors.mock.calls.flat().join(" ");
+    expect(logged).toMatch(/send_due_requests_outcome: row failed id=\S+ error=pool_timeout/);
+    for (const x of [PHONE, EMAIL, "+12015550111", "lee@example.test"]) expect(logged).not.toContain(x);
+    spy.mockRestore();
+    expect(await send(plus(DUE, 60_000))).toMatchObject({ sent: 1 }); // only the row never claimed
+    expect(sms.sent).toHaveLength(2);
+    expect(new Set(sms.sent.map((m) => m.to)).size).toBe(2); // no customer texted twice
+  });
+
+  it("fails scheduling at the first visit instead of trying every visit", async () => {
+    const t = await makeTenant();
+    await t.visit(await t.customer());
+    await t.visit(await t.customer({ phone: "+12015550111", mail: "lee@example.test" }));
+    const spy = poolGoneAfter(0);
+    await expect(scheduleReviewRequests({ now: VISIT })).rejects.toThrow("timeout exceeded when trying to connect");
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("still counts any other database error as one failed row and goes on", async () => {
+    const { v1, v2 } = await twoDue();
+    const real = db.transaction.bind(db);
+    let n = 0;
+    const spy = vi.spyOn(db, "transaction").mockImplementation((async (...args: Parameters<typeof real>) => {
+      if (n++ === 0) throw Object.assign(new Error("Connection terminated unexpectedly"), { name: "DatabaseError" });
+      return real(...args);
+    }) as typeof db.transaction);
+    onTestFinished(() => spy.mockRestore());
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => errors.mockRestore());
+    expect(await send(DUE)).toMatchObject({ sent: 1, errors: 1 });
+    const statuses = [(await one(v1)).status, (await one(v2)).status].sort();
+    expect(statuses).toEqual(["scheduled", "sent"]);
   });
 });

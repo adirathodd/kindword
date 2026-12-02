@@ -7,7 +7,8 @@ import { db } from "../db/client";
 import * as s from "../db/schema";
 import type { EmailMessage, EmailProvider } from "../email/provider";
 import { TwilioSendError } from "../sms/twilio";
-import { ALERT_ACTIONS, REVIEW_CHECK_STALE_MS, sendOperatorAlerts } from "./operatorAlerts";
+import { ALERT_ACTIONS, PURGE_REALERT_MS, REVIEW_CHECK_STALE_MS, sendOperatorAlerts } from "./operatorAlerts";
+import { purgeExpiredReviews } from "../reviews/purge";
 import { recordOwnerEmailFailure, type OwnerEmailKind } from "./sendFailures";
 
 const HOUR = 60 * 60 * 1000;
@@ -86,6 +87,12 @@ const ownerEmailFailed = (locationId: string, kind: OwnerEmailKind, period: stri
   recordOwnerEmailFailure({ locationId, kind, period, error: error ?? new Error("provider down"), at: when });
 
 const run = (email: FakeEmail, now = NOW) => sendOperatorAlerts({ email, operatorEmail: OPERATOR, now });
+// The purge job's last finished run (job_runs), which the review-content alert reads.
+const purgeRan = (when: Date) =>
+  db
+    .insert(s.jobRuns)
+    .values({ name: "purge", lastRunAt: when, lastResult: "ok" })
+    .onConflictDoUpdate({ target: s.jobRuns.name, set: { lastRunAt: when, lastResult: "ok" } });
 
 beforeAll(async () => {
   await migrate(db, { migrationsFolder: "./drizzle" });
@@ -100,6 +107,162 @@ afterAll(async () => {
   await db.$client.end();
 });
 
+// A claimed request (status sent) for a new customer at the location; `recorded` adds the outcome's "sent" audit row.
+async function claimedRequest(locationId: string, sentAt: Date, recorded = false) {
+  const [l] = await db.select().from(s.locations).where(eq(s.locations.id, locationId));
+  const [c] = await db
+    .insert(s.customers)
+    .values({
+      locationId,
+      businessId: l.businessId,
+      email: `u${n}@example.test`,
+      normalizedEmail: `u${n++}@example.test`,
+    })
+    .returning();
+  const [v] = await db
+    .insert(s.visits)
+    .values({ customerId: c.id, locationId, visitAt: sentAt, source: "csv", externalVisitId: randomUUID() })
+    .returning();
+  const [rr] = await db
+    .insert(s.reviewRequests)
+    .values({ visitId: v.id, scheduledFor: sentAt, sentAt, channel: "email", status: "sent", attempt: 1 })
+    .returning();
+  if (recorded) await audit(locationId, "review_request", rr.id, "sent", "attempt=1;channel=email", sentAt);
+  return { requestId: rr.id, customerId: c.id };
+}
+
+describe("unrecorded send outcomes (O-46-1)", () => {
+  it("alerts once about a claimed send whose outcome was never written, after 15 minutes", async () => {
+    const { locationId } = await location();
+    const lost = await claimedRequest(locationId, at(-1));
+    await claimedRequest(locationId, at(-1), true); // outcome recorded: fine
+    await claimedRequest(locationId, new Date(NOW.getTime() - 5 * 60 * 1000)); // too recent: a run may be mid-send
+    const email = new FakeEmail();
+    expect(await run(email)).toMatchObject({ sent: 1, sendUnrecorded: 1 });
+    expect(email.sent[0].text).toContain(`request ${lost.requestId}`);
+    expect(email.sent[0].text).toContain("may or may not have reached the customer");
+    expect(email.sent[0].text).not.toContain("@example.test");
+    expect(await run(email)).toMatchObject({ sent: 0 });
+  });
+});
+
+describe("overdue retention deletions (O-59-1)", () => {
+  it("alerts about a business still stored 30 days after offboarding, again after 7 days", async () => {
+    const { locationId } = await location({ status: "offboarded" });
+    const [l] = await db.select().from(s.locations).where(eq(s.locations.id, locationId));
+    // The trigger sets offboarded_at on the status change; move it back past the deadline.
+    await db
+      .update(s.businesses)
+      .set({ offboardedAt: new Date(NOW.getTime() - 31 * 24 * HOUR) })
+      .where(eq(s.businesses.id, l.businessId));
+    const email = new FakeEmail();
+    expect(await run(email)).toMatchObject({ sent: 1, purgeOverdue: 1 });
+    expect(email.sent[0].text).toContain(`business ${l.businessId}): offboarded`);
+    const mentions = (m?: EmailMessage) => !!m?.text.includes(`business ${l.businessId})`);
+    const nextDay = new FakeEmail();
+    await run(nextDay, at(24));
+    expect(mentions(nextDay.sent[0])).toBe(false);
+    const nextWeek = new FakeEmail();
+    await run(nextWeek, new Date(NOW.getTime() + PURGE_REALERT_MS + HOUR));
+    expect(mentions(nextWeek.sent[0])).toBe(true);
+  });
+
+  it("alerts about customers past the 12-month window, counted per location, with no personal data", async () => {
+    const { locationId } = await location();
+    const old = new Date("2025-11-01T12:00:00Z"); // more than 12 months and 2 days before NOW
+    await claimedRequest(locationId, old, true);
+    await claimedRequest(locationId, old, true);
+    await claimedRequest(locationId, at(-24), true); // recent: kept
+    const email = new FakeEmail();
+    expect(await run(email)).toMatchObject({ sent: 1, purgeOverdue: 1 });
+    expect(email.sent[0].text).toContain(`location ${locationId}): 2 customers past the 12-month deletion window`);
+    expect(email.sent[0].text).not.toContain("@example.test");
+  });
+});
+
+describe("overdue review-content purge (Google's 30-day limit)", () => {
+  it("alerts 29.5 days after a fetch, per location, apart from a customer alert there, with no review text", async () => {
+    const { locationId } = await location();
+    const review = (daysAgo: number) =>
+      db.insert(s.reviews).values({
+        locationId,
+        googleReviewId: `alert-${randomUUID()}`,
+        rating: 5,
+        text: "Secret review words",
+        reviewerName: "Sam Reviewer",
+        fetchedAt: new Date(NOW.getTime() - daysAgo * 24 * HOUR),
+      });
+    await purgeRan(at(-1)); // a daily purge run after all three passed 29 days
+    await review(29.75);
+    await review(29.6);
+    await review(29); // not yet: the purge deletes it at 29 days, alert from 29.5
+    await claimedRequest(locationId, new Date("2025-11-01T12:00:00Z"), true); // also an overdue customer
+    const email = new FakeEmail();
+    expect(await run(email)).toMatchObject({ sent: 1, purgeOverdue: 2 });
+    const text = email.sent[0].text;
+    expect(text).toContain(`location ${locationId}): 2 Google reviews (with their reply drafts) still stored`);
+    expect(text).toContain(`location ${locationId}): 1 customer past the 12-month deletion window`);
+    expect(text).not.toContain("Secret review words");
+    expect(text).not.toContain("Sam Reviewer");
+    expect(await run(email, at(1))).toMatchObject({ sent: 0 });
+  });
+});
+
+// Audit F-121-1: the purge runs once a day (06:30 UTC) and deletes content 29 days after its last fetch, so content
+// that stops being refreshed is normally deleted anywhere from 29 to just under 30 days after that fetch.
+describe("review-content alert follows the daily purge (audit F-121-1)", () => {
+  const RUN = new Date("2026-11-26T06:31:00Z"); // today's purge run finished
+  const review = (locationId: string, fetchedAt: Date) =>
+    db
+      .insert(s.reviews)
+      .values({ locationId, googleReviewId: `alert-${randomUUID()}`, rating: 4, text: "t", fetchedAt })
+      .returning({ id: s.reviews.id });
+  const mentions = (email: FakeEmail, locationId: string) =>
+    email.sent.some((m) => m.text.includes(`location ${locationId}): 1 Google review`));
+
+  it("stays quiet about content today's purge was not yet due to delete, which the next run deletes in time", async () => {
+    const { locationId } = await location();
+    await purgeRan(RUN);
+    // 29 days after this fetch is 2026-11-26T08:00Z, after today's run; 29.5 days is 20:00Z.
+    const fetchedAt = new Date("2026-10-28T08:00:00Z");
+    const [r] = await review(locationId, fetchedAt);
+    const email = new FakeEmail();
+    await run(email, at(7)); // 22:00Z, 29.58 days after the fetch
+    expect(mentions(email, locationId)).toBe(false);
+    const next = new Date("2026-11-27T06:30:00Z");
+    await purgeExpiredReviews({ now: next });
+    expect(await db.select().from(s.reviews).where(eq(s.reviews.id, r.id))).toEqual([]);
+    expect(next.getTime() - fetchedAt.getTime()).toBeLessThan(30 * 24 * HOUR); // within Google's limit
+  });
+
+  it("alerts about content a purge run after its 29-day mark left in place", async () => {
+    const { locationId } = await location();
+    await purgeRan(RUN);
+    await review(locationId, new Date("2026-10-27T20:00:00Z")); // 29 days passed at 2026-11-25T20:00Z
+    const email = new FakeEmail();
+    expect(await run(email)).toMatchObject({ sent: 1 });
+    expect(mentions(email, locationId)).toBe(true);
+  });
+
+  it("alerts at 29.5 days when the purge job has stopped running", async () => {
+    const { locationId } = await location();
+    await purgeRan(new Date(NOW.getTime() - 3 * 24 * HOUR));
+    await review(locationId, new Date(NOW.getTime() - 29.6 * 24 * HOUR));
+    const email = new FakeEmail();
+    expect(await run(email)).toMatchObject({ sent: 1 });
+    expect(mentions(email, locationId)).toBe(true);
+  });
+
+  it("alerts at 29.5 days when the purge job has never run", async () => {
+    const { locationId } = await location();
+    await db.delete(s.jobRuns).where(eq(s.jobRuns.name, "purge"));
+    await review(locationId, new Date(NOW.getTime() - 29.6 * 24 * HOUR));
+    const email = new FakeEmail();
+    expect(await run(email)).toMatchObject({ sent: 1 });
+    expect(mentions(email, locationId)).toBe(true);
+  });
+});
+
 describe("nothing to report", () => {
   it("sends nothing and records nothing", async () => {
     const email = new FakeEmail();
@@ -110,6 +273,8 @@ describe("nothing to report", () => {
       reviewCheckStale: 0,
       ownerEmailFailed: 0,
       confirmationFailed: 0,
+      sendUnrecorded: 0,
+      purgeOverdue: 0,
     });
     expect(email.sent).toEqual([]);
   });
@@ -174,7 +339,8 @@ describe("failed sends", () => {
     expect(await run(email, at(0.25))).toMatchObject({ sent: 1, sendFailed: 1 });
     expect(email.sent).toHaveLength(1);
     const again = new FakeEmail();
-    expect(await run(again, at(0.5))).toMatchObject({ sent: 0 });
+    // Other test files share the database, so only this failure's absence is checked.
+    expect(await run(again, at(0.5))).toMatchObject({ sendFailed: 0 });
   });
 
   it("sends one email when two runs overlap", async () => {
@@ -389,6 +555,8 @@ describe("review check not run in 3 hours", () => {
       reviewCheckStale: 1,
       ownerEmailFailed: 1,
       confirmationFailed: 1,
+      sendUnrecorded: 0,
+      purgeOverdue: 0,
     });
     expect(email.sent[0].text).toContain("5 new problems for Kindword");
     expect(email.sent[0].text).toContain("customer had opted out at the provider");

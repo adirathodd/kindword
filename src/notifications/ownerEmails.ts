@@ -16,8 +16,9 @@
 //
 // No scheduler is chosen yet, so callers invoke these: sendDailyDigests every hour or more often (each location gets
 // its digest on the first run at or after DIGEST_HOUR local time), sendLowRatingAlerts every few minutes.
+import { createHash } from "node:crypto";
 import { and, asc, eq, inArray, isNull, lte, ne, notExists, sql } from "drizzle-orm";
-import { db as defaultDb, type Db } from "../db/client";
+import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
 import { auditLog, businesses, locations, ownerAccounts, replyDrafts, reviews } from "../db/schema";
 import type { EmailMessage, EmailProvider } from "../email/provider";
 import { escapeHtml as e } from "../inbox/auth";
@@ -220,6 +221,7 @@ export async function sendDailyDigests(
       });
       if (sent) result.sent++;
     } catch (err) {
+      if (isPoolUnavailable(err)) throw err; // database unreachable for every location: fail the run (D-11 retry)
       // The email provider refused or timed out: no send was recorded, so the next run tries again under the same
       // idempotency key. One location's failure does not stop the others. No details logged (they may hold the
       // address); the failure record for operator alerts holds the location, the day and an error code only.
@@ -254,7 +256,7 @@ export function lowRatingEmail(r: Recipient, ratings: number[], reviewIds: strin
   const html = `<p>${e(head)}</p>${
     list.length ? `<ul>${ratings.map((x) => `<li>${e(`${x}-star review`)}</li>`).join("")}</ul>` : ""
   }<p>${e(body)}</p><p><a href="${e(url)}">Open your reply inbox</a></p>${signInHelpHtml(baseUrl)}<p>${e(approvalNote)}</p>`;
-  return {
+  const message = {
     to: r.ownerEmail,
     fromName: "Kindword",
     subject:
@@ -262,11 +264,36 @@ export function lowRatingEmail(r: Recipient, ratings: number[], reviewIds: strin
     text,
     html,
     headers: {},
-    // Stable for this exact set of reviews, so a retry of the same email is not sent twice. shortcut: if a send's
-    // outcome was lost and a new low-rated review arrives before the retry, the retry is a new email that repeats
-    // the earlier reviews; rare, and a repeated alert is a small harm.
-    idempotencyKey: `low-rating/${r.locationId}/${[...reviewIds].sort().join(",")}`.slice(0, 256),
+  };
+  return {
+    ...message,
+    // Stable for this exact set of reviews and this exact email, so a retry of the same email is not sent twice.
+    // shortcut: if a send's outcome was lost and, before the retry, a new low-rated review arrives, the business or
+    // location is renamed, or a rating changes but stays low, the retry is a new email that may repeat the earlier
+    // one; rare, and a repeated alert is a small harm next to an alert held back for 24 hours.
+    idempotencyKey: lowRatingIdempotencyKey(r.locationId, reviewIds, message),
   } satisfies EmailMessage;
+}
+
+// The provider idempotency key for one low-rating email: the same for the same location, set of reviews (in any
+// order) and email content, different for any other set or content, and always within Resend's 256-character
+// limit. A hash, not the joined IDs
+// cut to length: a cut key is shared by two sets that start with the same IDs, so a retry with more reviews would
+// reuse the earlier key with a different body, which Resend refuses (409) until it forgets the key (audit O-40-2).
+// The hash also covers what Resend compares for a repeated key (recipient, sender name, subject, text, HTML,
+// headers): the same reviews with a changed email (a rename, or a rating that changed but stays at 2 stars or lower,
+// after a send whose outcome was lost) get a new key instead of a 409 for 24 hours. Hashed, never logged. Not
+// covered: the sending address, which the email adapter adds from EMAIL_FROM_ADDRESS; changing that setting within
+// 24 hours of a lost send still gets that one retry refused until Resend forgets the key.
+export function lowRatingIdempotencyKey(
+  locationId: string,
+  reviewIds: readonly string[],
+  message: Pick<EmailMessage, "to" | "fromName" | "subject" | "text" | "html" | "headers">,
+) {
+  const ids = [...new Set(reviewIds)].sort();
+  const headers = Object.entries(message.headers).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const content = [ids, message.to, message.fromName, message.subject, message.text, message.html, headers];
+  return `low-rating/${locationId}/${createHash("sha256").update(JSON.stringify(content)).digest("hex")}`;
 }
 
 // Unanswered reviews of 2 stars or lower that the owner has not been emailed about yet. A review the owner already
@@ -320,7 +347,12 @@ export async function sendLowRatingAlerts(deps: OwnerEmailDeps, db: Db = default
     try {
       const sent = await db.transaction(async (tx) => {
         await lockLocation(tx, "low-rating", r.locationId);
-        const rows = await unalertedLowRatings(tx, r.locationId); // re-read under the lock
+        // Re-read under the lock. Listed lowest rating first, then by ID: the poll refreshes fetched_at on every
+        // run, so the query's order can change between a lost send and its retry, and the email (and so its key,
+        // which hashes the body) must not change with it.
+        const rows = (await unalertedLowRatings(tx, r.locationId)).sort(
+          (a, b) => a.rating - b.rating || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+        );
         if (!rows.length) return false;
         await deps.email.send(
           lowRatingEmail(
@@ -344,6 +376,7 @@ export async function sendLowRatingAlerts(deps: OwnerEmailDeps, db: Db = default
       });
       if (sent) result.sent++;
     } catch (err) {
+      if (isPoolUnavailable(err)) throw err; // database unreachable for every location: fail the run (D-11 retry)
       result.failed++; // retried on the next run under the same idempotency key; nothing logged
       await recordOwnerEmailFailure(
         { locationId: r.locationId, kind: "low_rating", period: utcDay(now), error: err, at: now },

@@ -2,7 +2,7 @@
 // The model is a fake; no live Claude API calls.
 import { eq, inArray } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { db } from "../db/client";
 import * as s from "../db/schema";
 import {
@@ -511,5 +511,27 @@ describe("draftPendingReviews (FR-12, FR-16)", () => {
     await draftPendingReviews(new FakeModel(), { locationId: loc, now: NOW });
     await db.delete(s.reviews).where(eq(s.reviews.id, id));
     expect(await draftsOf(id)).toHaveLength(0);
+  });
+});
+
+describe("draftPendingReviews when the database pool times out (D-11)", () => {
+  it("fails the run at the first review instead of calling the model for every review", async () => {
+    const loc = await makeLocation();
+    const ids = [await review(loc), await review(loc), await review(loc)];
+    const spy = vi
+      .spyOn(db, "transaction")
+      .mockRejectedValue(new Error("timeout exceeded when trying to connect") as never);
+    onTestFinished(() => spy.mockRestore());
+    const model = new FakeModel();
+    await expect(draftPendingReviews(model, { locationId: loc, now: NOW })).rejects.toThrow(
+      "timeout exceeded when trying to connect",
+    );
+    expect(model.replies).toHaveLength(1); // one paid or quota-limited call, not one per review
+    expect(spy).toHaveBeenCalledTimes(1);
+    for (const id of ids) expect(await draftsOf(id)).toEqual([]);
+    expect((await auditOf(loc)).filter((a) => a.action === "draft_failed")).toEqual([]); // not counted against the review
+
+    spy.mockRestore();
+    expect(await draftPendingReviews(model, { locationId: loc, now: NOW })).toMatchObject({ drafted: 3 });
   });
 });

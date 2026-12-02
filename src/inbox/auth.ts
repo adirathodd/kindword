@@ -6,15 +6,16 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, gt, isNull, or } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
-import { auditLog, businesses, locations, ownerSessions } from "../db/schema";
+import { auditLog, businesses, locations, ownerAccounts, ownerSessions } from "../db/schema";
 import type { EmailProvider } from "../email/provider";
 
 const MINUTE = 60 * 1000;
 export const LINK_TTL_MS = 15 * MINUTE;
 export const SESSION_TTL_MS = 30 * 24 * 60 * MINUTE;
 
-const newSecret = () => randomBytes(32).toString("base64url");
+export const newSecret = () => randomBytes(32).toString("base64url");
 const hash = (secret: string) => createHash("sha256").update(secret, "utf8").digest("hex");
+export const sha256 = hash;
 // Tokens and session secrets are 32 random bytes in base64url (43 chars); anything else cannot be ours.
 export const looksLikeSecret = (s: string | undefined | null): s is string => !!s && /^[A-Za-z0-9_-]{43}$/.test(s);
 
@@ -36,7 +37,8 @@ export function inboxBaseUrl(env: Record<string, string | undefined> = process.e
 
 // Creates a sign-in link for the location's owner (the business's owner_email). Returns the URL to send; only its
 // hash is kept. Each call creates a new link; older unused links stay valid until they expire. With accountId (the
-// owner's account, FR-24) the session it starts is tied to that account, so a password reset ends it.
+// owner's account, FR-24) the session it starts is tied to that account, so a password reset ends it; it is still an
+// emailed-link session (opened_from_account stays false), so its Sign out ends only that inbox (A-78-1).
 export async function createSignInLink(
   locationId: string,
   opts: { baseUrl: string; now?: Date; accountId?: string },
@@ -132,8 +134,35 @@ export async function redeemSignInToken(
         isNull(ownerSessions.revokedAt),
       ),
     )
-    .returning({ id: ownerSessions.id, locationId: ownerSessions.locationId });
+    .returning({
+      id: ownerSessions.id,
+      locationId: ownerSessions.locationId,
+      accountId: ownerSessions.accountId,
+      ownerEmail: ownerSessions.ownerEmail,
+    });
   if (!row) return null;
+  // The link reached the account's own address, so it proves the inbox: count it as email verification (A-6).
+  if (row.accountId) {
+    const [verified] = await db
+      .update(ownerAccounts)
+      .set({ emailVerifiedAt: now })
+      .where(
+        and(
+          eq(ownerAccounts.id, row.accountId),
+          eq(ownerAccounts.normalizedEmail, row.ownerEmail),
+          isNull(ownerAccounts.emailVerifiedAt),
+        ),
+      )
+      .returning({ id: ownerAccounts.id });
+    if (verified)
+      await db.insert(auditLog).values({
+        entity: "owner_account",
+        entityId: verified.id,
+        action: "email_verified",
+        actor: `owner_session:${row.id}`,
+        detail: "via=sign_in_link",
+      });
+  }
   await db.insert(auditLog).values({
     locationId: row.locationId,
     entity: "owner_session",
@@ -165,21 +194,32 @@ export async function getOwnerSession(
   return row ?? null;
 }
 
-export async function signOut(secret: string | undefined | null, db: Db = defaultDb) {
+// Returns whether the ended session was opened from an owner account (/account), so the caller can end that account
+// session on this device too (audit A-78-1). Only the opened-from-account marker decides: an emailed sign-in link to
+// the account's own address is tied to the account (accountId, for password resets) but signs out only that inbox.
+export async function signOut(
+  secret: string | undefined | null,
+  db: Db = defaultDb,
+): Promise<{ fromAccount: boolean } | undefined> {
   if (!looksLikeSecret(secret)) return;
   const [row] = await db
     .update(ownerSessions)
     .set({ revokedAt: new Date() })
     .where(and(eq(ownerSessions.sessionTokenHash, hash(secret)), isNull(ownerSessions.revokedAt)))
-    .returning({ id: ownerSessions.id, locationId: ownerSessions.locationId });
-  if (row)
-    await db.insert(auditLog).values({
-      locationId: row.locationId,
-      entity: "owner_session",
-      entityId: row.id,
-      action: "signed_out",
-      actor: `owner_session:${row.id}`,
+    .returning({
+      id: ownerSessions.id,
+      locationId: ownerSessions.locationId,
+      openedFromAccount: ownerSessions.openedFromAccount,
     });
+  if (!row) return;
+  await db.insert(auditLog).values({
+    locationId: row.locationId,
+    entity: "owner_session",
+    entityId: row.id,
+    action: "signed_out",
+    actor: `owner_session:${row.id}`,
+  });
+  return { fromAccount: row.openedFromAccount };
 }
 
 // Operator action: ends every session and unused sign-in link for the location (e.g. a leaked link, offboarding).

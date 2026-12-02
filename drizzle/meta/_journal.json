@@ -127,6 +127,55 @@
       "when": 1795738280641,
       "tag": "0017_delivery_receipts_and_job_runs",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795933834393,
+      "tag": "0018_nostalgic_venom",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795935501621,
+      "tag": "0019_flowery_king_cobra",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795938033650,
+      "tag": "0020_colossal_psylocke",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795967532903,
+      "tag": "0021_sweet_lizard",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796007762520,
+      "tag": "0022_curvy_power_pack",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796012170894,
+      "tag": "0023_green_the_liberteens",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796109393539,
+      "tag": "0024_operator_sessions",
+      "breakpoints": true
     }
   ]
 }

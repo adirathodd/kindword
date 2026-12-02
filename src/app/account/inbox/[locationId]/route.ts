@@ -1,5 +1,5 @@
 // Opens the approval inbox for one of the signed-in account's locations (SPEC FR-13, FR-24). The location must belong
-// to the account's business; otherwise 404.
+// to a business linked to the account (FR-25); otherwise 404.
 import { getAccountSession, openInbox } from "../../../../accounts/accounts";
 import { accountSecret, notAllowed } from "../../../../accounts/http";
 import { inboxBaseUrl } from "../../../../inbox/auth";

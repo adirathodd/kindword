@@ -6,10 +6,11 @@
 // chosen yet, so callers run runReviewRequestJobs (or the three steps) every few minutes.
 import { and, asc, eq, inArray, isNotNull, isNull, lte, notExists, or, sql, gt, lt, ne } from "drizzle-orm";
 import { z } from "zod";
-import { db as defaultDb, type Db } from "../db/client";
+import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
 import {
   auditLog,
   businesses,
+  consentEvidence,
   customers,
   pendingReceipts,
   locations,
@@ -58,7 +59,8 @@ const opts = (o: RequestJobOptions) => ({
   dedupMs: o.dedupMs ?? 90 * DAY,
 });
 
-export type Providers = { sms: SmsProvider; email: EmailProvider };
+// sms is null when no Twilio account is configured: email requests still go out and texts wait (D-12).
+export type Providers = { sms: SmsProvider | null; email: EmailProvider };
 export type SendConfig = { baseUrl: string; postalAddress: string };
 
 // Checked before anything is claimed, so a missing setting can never mark requests failed.
@@ -75,8 +77,14 @@ export function sendConfigFromEnv(env: Record<string, string | undefined> = proc
 
 // F-7-5: one bad row (e.g. a stored time zone Intl rejects) must not abort the run for every other tenant. It is
 // counted and logged by ID and error class only, then retried on the next run.
+// A pool timeout (isPoolUnavailable) is logged like any row failure (the row ID still reaches the operator, e.g. an
+// outcome that could not be written after a send) and then rethrown: the database is unreachable for every row, so the
+// run fails and the queue retries it (D-11) instead of waiting 10 s per remaining row. A row claimed before it (marked
+// sent) stays sent, so a retried run never sends it again.
 const rowError = (job: string, id: string) => (e: unknown) => {
-  console.error(`${job}: row failed id=${id} error=${e instanceof Error ? e.name : "unknown"}`);
+  const pool = isPoolUnavailable(e);
+  console.error(`${job}: row failed id=${id} error=${pool ? "pool_timeout" : e instanceof Error ? e.name : "unknown"}`);
+  if (pool) throw e;
   return "error" as const;
 };
 
@@ -297,7 +305,9 @@ export type SendResult = {
   retrying: number; // email send hit a retryable provider error; scheduled again for a later run (F-12-2)
   waiting: number; // business not live, or no texting number yet; left as is until it is or the row goes stale
   skipped: Partial<Record<SkipReason, number>>;
-  errors?: number; // rows that threw before a claim (e.g. a bad time zone); left scheduled for the next run
+  // Rows that threw before a claim (e.g. a bad time zone), left scheduled for the next run; or whose outcome could
+  // not be written after the provider call (O-46-1), left claimed (sent) and never sent again.
+  errors?: number;
 };
 
 type Claimed = {
@@ -332,7 +342,9 @@ export async function sendDueRequests(
     .where(and(eq(reviewRequests.status, "scheduled"), lte(reviewRequests.scheduledFor, now)))
     .orderBy(
       badZoneLast,
-      sql`case when ${businesses.status} = 'live' and (${reviewRequests.channel} = 'email' or ${locations.smsNumber} is not null) then 0 else 1 end`,
+      providers.sms
+        ? sql`case when ${businesses.status} = 'live' and (${reviewRequests.channel} = 'email' or ${locations.smsNumber} is not null) then 0 else 1 end`
+        : sql`case when ${businesses.status} = 'live' and ${reviewRequests.channel} = 'email' then 0 else 1 end`,
       asc(reviewRequests.scheduledFor),
     )
     .limit(BATCH);
@@ -383,7 +395,7 @@ export async function sendDueRequests(
       };
       if (tooLate(now.getTime())) return expire();
       if (b.status !== "live") return "waiting"; // onboarding, paused or offboarded: nothing goes out (FR-20)
-      if (rr.channel === "sms" && !l.smsNumber) return "waiting"; // 10DLC not approved yet
+      if (rr.channel === "sms" && (!l.smsNumber || !providers.sms)) return "waiting"; // 10DLC not approved, or no Twilio (D-12)
       const address = rr.channel === "sms" ? c.normalizedPhone : c.normalizedEmail;
       if (!address) return skip("no_consent"); // customer rows are never edited by imports, so not expected
       if (!inSendWindow(now, l.timezone)) {
@@ -392,6 +404,7 @@ export async function sendDueRequests(
         await tx.update(reviewRequests).set({ scheduledFor: next }).where(eq(reviewRequests.id, rr.id));
         return "deferred";
       }
+      if (rr.channel === "sms") await recordConsentEvidence(tx, b.name, visit.source, c, now);
       await tx
         .update(reviewRequests)
         .set({ status: "sent", sentAt: now, sendAttempts: rr.sendAttempts + 1 })
@@ -417,9 +430,86 @@ export async function sendDueRequests(
       result.skipped[step] = (result.skipped[step] ?? 0) + 1;
       continue;
     }
-    result[await deliver(providers, cfg, step, now, db)]++;
+    // O-46-1: a database error after the provider call (see recordOutcome) skips only this row; the rest of the
+    // batch still goes out. The row stays claimed (sent), so this message is never sent again; it is logged under its
+    // own tag because, unlike a row that failed before its claim, it needs the operator. Known gap (owner to decide,
+    // PR #94): the reminder query treats it as sent, so its reminder is still scheduled 3 days later.
+    const outcome = await deliver(providers, cfg, step, now, db).catch(rowError("send_due_requests_outcome", id));
+    if (outcome === "error") result.errors = (result.errors ?? 0) + 1;
+    else result[outcome]++;
   }
   return result;
+}
+
+// D-13: the consent behind a text is copied out of the customer row at claim time (the text may go out from here on),
+// so it can be shown for 4 years after the last text even once the customer or the business is deleted.
+async function recordConsentEvidence(
+  tx: Tx,
+  businessName: string,
+  source: (typeof visits.$inferSelect)["source"],
+  c: typeof customers.$inferSelect,
+  now: Date,
+) {
+  // The customers_consent check guarantees these are set whenever a phone is stored.
+  if (!c.normalizedPhone || !c.consentMethod || !c.consentWordingVersion || !c.consentAt || !c.consentEvidenceRef)
+    throw new Error("texted customer without a consent record");
+  await tx
+    .insert(consentEvidence)
+    .values({
+      businessId: c.businessId,
+      locationId: c.locationId,
+      businessName,
+      normalizedPhone: c.normalizedPhone,
+      consentMethod: c.consentMethod,
+      consentWordingVersion: c.consentWordingVersion,
+      consentAt: c.consentAt,
+      evidenceRef: c.consentEvidenceRef,
+      source,
+      firstTextAt: now,
+      lastTextAt: now,
+    })
+    .onConflictDoUpdate({
+      target: [consentEvidence.locationId, consentEvidence.normalizedPhone, consentEvidence.consentAt],
+      set: { lastTextAt: sql`greatest(${consentEvidence.lastTextAt}, excluded.last_text_at)` },
+    });
+}
+
+// O-46-1: what a send did (sent, failed, retry scheduled) is written after the provider call, in its own
+// transaction. A database blip there used to abort the whole run and leave a failed send recorded as sent, so a
+// refused text never fell back to email (FR-6). The write is retried a few times. Each try first checks, under the
+// row lock, that the outcome is not already recorded, so a try whose commit went through but whose reply was lost
+// is not applied twice (no second audit row, no second fallback).
+const OUTCOME_WRITE_RETRY_DELAYS_MS = [100, 500];
+async function recordOutcome(
+  db: Db,
+  requestId: string,
+  claimedAt: Date,
+  write: (tx: Tx) => Promise<void>,
+  applied: (tx: Tx) => Promise<boolean> = async () => false,
+) {
+  for (let i = 0; ; i++) {
+    try {
+      await db.transaction(async (tx) => {
+        const [row] = await tx
+          .select({ id: reviewRequests.id })
+          .from(reviewRequests)
+          .where(
+            and(
+              eq(reviewRequests.id, requestId),
+              eq(reviewRequests.status, "sent"),
+              eq(reviewRequests.sentAt, claimedAt),
+            ),
+          )
+          .for("update");
+        if (!row || (await applied(tx))) return; // already recorded by an earlier try
+        await write(tx);
+      });
+      return;
+    } catch (e) {
+      if (i >= OUTCOME_WRITE_RETRY_DELAYS_MS.length) throw e;
+      await new Promise((r) => setTimeout(r, OUTCOME_WRITE_RETRY_DELAYS_MS[i]));
+    }
+  }
 }
 
 type Failure = "provider_opted_out" | "provider_rejected" | "outcome_unknown" | "carrier_undelivered";
@@ -446,7 +536,7 @@ async function deliver(
   try {
     messageId =
       rr.channel === "sms"
-        ? await providers.sms.send(l.smsNumber!, s.address, smsBody(lang, attempt, s.businessName, link))
+        ? await providers.sms!.send(l.smsNumber!, s.address, smsBody(lang, attempt, s.businessName, link))
         : await providers.email.send({
             ...reviewEmail({
               lang,
@@ -489,7 +579,7 @@ async function deliver(
       const next = nextSendTime(new Date(now.getTime() + wait), l.timezone);
       const keyValid = !maybeSentAt || next.getTime() <= maybeSentAt.getTime() + EMAIL_RETRY_WINDOW_MS;
       if (next.getTime() <= s.staleAt && keyValid) {
-        await db.transaction(async (tx) => {
+        await recordOutcome(db, rr.id, now, async (tx) => {
           await tx
             .update(reviewRequests)
             .set({ status: "scheduled", sentAt: null, scheduledFor: next, maybeSentAt })
@@ -505,7 +595,7 @@ async function deliver(
         return "retrying";
       }
     }
-    await db.transaction(async (tx) => {
+    await recordOutcome(db, rr.id, now, async (tx) => {
       // FR-9 dates a request up to its last possible send (askedRecently). failRequest clears sent_at, and this send
       // ran after the row was due, so when it may have gone out its time is kept in scheduled_for (audit A-82-1).
       if (maybeSentAt)
@@ -536,11 +626,35 @@ async function deliver(
     });
     return "failed";
   }
-  await db
-    .update(reviewRequests)
-    .set({ providerMessageId: messageId || null })
-    .where(eq(reviewRequests.id, rr.id));
-  await audit(db, l.id, rr.id, "sent", `attempt=${rr.attempt};channel=${rr.channel}`);
+  // The row stays sent, so the "already recorded" check is the one sent audit row a row ever gets (an email retried
+  // through an outage gets it only for the send that went through).
+  await recordOutcome(
+    db,
+    rr.id,
+    now,
+    async (tx) => {
+      await tx
+        .update(reviewRequests)
+        .set({ providerMessageId: messageId || null })
+        .where(eq(reviewRequests.id, rr.id));
+      await audit(tx, l.id, rr.id, "sent", `attempt=${rr.attempt};channel=${rr.channel}`);
+    },
+    async (tx) =>
+      (
+        await tx
+          .select({ id: auditLog.id })
+          .from(auditLog)
+          .where(
+            and(
+              eq(auditLog.locationId, l.id),
+              eq(auditLog.entity, "review_request"),
+              eq(auditLog.entityId, rr.id),
+              eq(auditLog.action, "sent"),
+            ),
+          )
+          .limit(1)
+      ).length > 0,
+  );
   // A receipt can beat the line above that records the message ID (audit O-66-1); apply any that did. Never changes
   // the outcome of this send.
   if (messageId)

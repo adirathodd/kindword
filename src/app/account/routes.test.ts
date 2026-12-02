@@ -8,12 +8,14 @@ import { db } from "../../db/client";
 import * as s from "../../db/schema";
 import type { EmailMessage } from "../../email/provider";
 import * as inbox from "../inbox/route";
+import * as inboxSignOut from "../inbox/sign-out/route";
 import * as openInbox from "./inbox/[locationId]/route";
 import * as register from "./register/route";
 import * as resetReq from "./reset/route";
 import * as reset from "./reset/[token]/route";
 import * as home from "./route";
 import * as signIn from "./sign-in/route";
+import * as accountSignOut from "./sign-out/route";
 import * as verify from "./verify/[token]/route";
 
 const BASE = "https://reviews.example.test";
@@ -374,5 +376,120 @@ describe("opening the inbox", () => {
     expect((await openInbox.POST(post({}, { cookie: mine.cookie }), ctx("locationId", otherLoc.id))).status).toBe(404);
     expect((await openInbox.POST(post({}, { cookie: mine.cookie }), ctx("locationId", "nope"))).status).toBe(404);
     expect((await openInbox.POST(post({}), ctx("locationId", ownLoc.id))).status).toBe(303); // no session: sign in
+  });
+});
+
+// D-2 (FR-13): /account is the owner's entry URL.
+describe("/account entry point", () => {
+  const nav = (cookie: string, site = "same-origin", extra: Record<string, string> = {}) =>
+    new Request(`${BASE}/account`, {
+      headers: { cookie, "sec-fetch-site": site, "sec-fetch-mode": "navigate", "sec-fetch-dest": "document", ...extra },
+    });
+  const addLocations = (businessId: string, ...names: string[]) =>
+    db
+      .insert(s.locations)
+      .values(
+        names.map((name) => ({ businessId, name, timezone: "America/New_York", reviewLink: "https://g.page/r/a" })),
+      )
+      .returning();
+  const sessionsFor = (locationId: string) =>
+    db.select().from(s.ownerSessions).where(eq(s.ownerSessions.locationId, locationId));
+
+  it("takes a signed-in owner with one location straight to that location's inbox", async () => {
+    const mine = await verifiedAccount("one@acct.example.test");
+    const [loc] = await addLocations(mine.businessId, "Only");
+    for (const site of ["same-origin", "none"]) {
+      const res = await home.GET(nav(mine.cookie, site));
+      expect(res.status).toBe(303);
+      expect(res.headers.get("location")).toBe("/inbox");
+      const inboxRes = await inbox.GET(get(cookieOf(res)));
+      expect(inboxRes.status).toBe(200);
+    }
+    const sess = await sessionsFor(loc.id);
+    expect(sess.map((x) => x.accountId)).toEqual([mine.accountId, mine.accountId]);
+  });
+
+  it("never opens a session from a cross-site request, a prefetch or a request without fetch metadata", async () => {
+    const mine = await verifiedAccount("pre@acct.example.test");
+    const [loc] = await addLocations(mine.businessId, "Only");
+    for (const req of [
+      nav(mine.cookie, "cross-site"),
+      nav(mine.cookie, "same-site"),
+      nav(mine.cookie, "same-origin", { "sec-purpose": "prefetch" }),
+      nav(mine.cookie, "same-origin", { purpose: "prefetch" }),
+      nav(mine.cookie, "same-origin", { "sec-fetch-mode": "no-cors" }),
+      get(mine.cookie),
+    ]) {
+      const res = await home.GET(req);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("set-cookie")).toBeNull();
+      expect(await res.text()).toContain("Open inbox: Only"); // the one-button page instead
+    }
+    expect(await sessionsFor(loc.id)).toEqual([]);
+  });
+
+  it("keeps the location buttons for an owner with more than one location", async () => {
+    const mine = await verifiedAccount("two@acct.example.test");
+    const [a, b] = await addLocations(mine.businessId, "North", "South");
+    const res = await home.GET(nav(mine.cookie));
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain("Open inbox: North");
+    expect(body).toContain("Open inbox: South");
+    expect([...(await sessionsFor(a.id)), ...(await sessionsFor(b.id))]).toEqual([]);
+  });
+
+  it("shows an owner with no location yet the account page", async () => {
+    const mine = await verifiedAccount("none@acct.example.test");
+    const res = await home.GET(nav(mine.cookie));
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("Pat Plumbing");
+  });
+
+  // Audit A-78-1: a single-location owner never sees the account page (and its Sign out button) on their own
+  // navigation, so the inbox's Sign out must also end the account session on this device. Otherwise the next visit to
+  // /account (the landing page's "Sign in" link) silently opens a new inbox session.
+  it("signing out of an inbox opened from the account also signs the owner out of the account on this device", async () => {
+    const mine = await verifiedAccount("out@acct.example.test");
+    const [loc] = await addLocations(mine.businessId, "Only");
+    const inboxCookie = cookieOf(await home.GET(nav(mine.cookie)));
+    expect((await sessionsFor(loc.id))[0].openedFromAccount).toBe(true);
+    const out = await inboxSignOut.POST(post({}, { cookie: inboxCookie, "sec-fetch-site": "same-origin" }));
+    // 307 keeps the POST, so the browser posts the same-origin form on to /account/sign-out, which gets the account
+    // cookie (Path=/account) that /inbox/sign-out never sees.
+    expect(out.status).toBe(307);
+    expect(out.headers.get("location")).toBe("/account/sign-out");
+    expect(out.headers.get("set-cookie")).toMatch(/^owner_session=;.*Path=\/inbox; Expires=Thu, 01 Jan 1970/);
+    expect((await inbox.GET(get(inboxCookie))).status).not.toBe(200); // the inbox session is over
+    const done = await accountSignOut.POST(post({}, { cookie: mine.cookie, "sec-fetch-site": "same-origin" }));
+    expect(done.status).toBe(303);
+    expect(done.headers.get("location")).toBe("/account/sign-in");
+    // The next visit to /account asks the owner to sign in instead of opening the inbox again.
+    const again = await home.GET(nav(mine.cookie));
+    expect(again.status).toBe(303);
+    expect(again.headers.get("location")).toBe("/account/sign-in");
+    expect((await sessionsFor(loc.id)).length).toBe(1);
+  });
+
+  it("signing out of an inbox opened by an emailed link still ends there", async () => {
+    const mine = await verifiedAccount("linkout@acct.example.test");
+    const [loc] = await addLocations(mine.businessId, "Only");
+    const inboxCookie = cookieOf(await home.GET(nav(mine.cookie)));
+    // Same session, as if it came from an emailed link to the account's own address: still tied to the account (so a
+    // password reset ends it) but not opened from /account, so its Sign out ends only the inbox (A-78-1).
+    await db.update(s.ownerSessions).set({ openedFromAccount: false }).where(eq(s.ownerSessions.locationId, loc.id));
+    expect((await sessionsFor(loc.id))[0].accountId).toBe(mine.accountId);
+    const out = await inboxSignOut.POST(post({}, { cookie: inboxCookie, "sec-fetch-site": "same-origin" }));
+    expect(out.status).toBe(200);
+    expect(await out.text()).toContain("You are signed out.");
+  });
+
+  it("sends a signed-out owner to the sign-in screen, which offers an emailed link", async () => {
+    const res = await home.GET(nav(""));
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("/account/sign-in");
+    const page = await (await signIn.GET()).text();
+    expect(page).toContain('type="password"');
+    expect(page).toContain('href="/account/sign-in/link"');
   });
 });

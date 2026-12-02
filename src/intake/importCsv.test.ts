@@ -4,7 +4,7 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "../db/client";
 import * as s from "../db/schema";
-import { importCsv } from "./importCsv";
+import { importCsv, importRows } from "./importCsv";
 import { normalizePhone, parseTime } from "./normalize";
 
 const HEADER = "name,phone,email,visit_time,consent_method,consent_date,evidence_ref";
@@ -238,6 +238,120 @@ describe("importCsv", () => {
   });
 });
 
+// D-11: a pool timeout is passed on as is (it holds no row values), so the sheet-intake job sees the database is down
+// and fails the step instead of moving on to the next sheet. Any other row error is still reworded (it can echo values).
+describe("importCsv when the database pool times out", () => {
+  const ROW = `Pat Doe,201-555-0140,pat@example.test,2026-11-20 14:30,${CONSENT}`;
+  it("rethrows the pool timeout unchanged and stores nothing", async () => {
+    const poolTimeout = new Error("timeout exceeded when trying to connect");
+    const spy = vi.spyOn(db, "transaction").mockRejectedValue(poolTimeout as never);
+    try {
+      await expect(run(csv(ROW))).rejects.toBe(poolTimeout);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await customersOf()).toHaveLength(0);
+  });
+
+  it("still rewords any other row error to its code", async () => {
+    const pgError = Object.assign(new Error("duplicate key value (+12015550140)"), { code: "23505", constraint: "c" });
+    const spy = vi.spyOn(db, "transaction").mockRejectedValue(pgError as never);
+    try {
+      await expect(run(csv(ROW))).rejects.toThrow("importCsv: row 2 failed (23505 c)");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+// SPEC FR-20 and Security: nothing more is collected for an offboarded business. Onboarding (S-5, open) and paused
+// still import, as before.
+describe("importCsv for an offboarded business", () => {
+  const ROW = `Pat Doe,201-555-0130,pat@example.test,2026-11-20 14:30,${CONSENT}`;
+  const location = async () => (await db.select().from(s.locations).where(eq(s.locations.id, t.locationId)))[0];
+  const setStatus = async (status: (typeof s.businessStatus.enumValues)[number]) =>
+    db
+      .update(s.businesses)
+      .set({ status })
+      .where(eq(s.businesses.id, (await location()).businessId));
+
+  it("refuses the whole upload and stores nothing", async () => {
+    await setStatus("offboarded");
+    expect(await run(csv(ROW))).toEqual({ ok: false, error: "business_offboarded" });
+    expect(await customersOf()).toHaveLength(0);
+    expect(await visitsOf()).toHaveLength(0);
+  });
+
+  it("refuses before parsing, so a malformed file gives the same answer", async () => {
+    await setStatus("offboarded");
+    expect(await run("name,phone\nA,201-555-0131")).toEqual({ ok: false, error: "business_offboarded" });
+  });
+
+  it("still imports for live, paused and onboarding businesses", async () => {
+    for (const [i, status] of (["live", "paused", "onboarding"] as const).entries()) {
+      await setStatus(status);
+      const r = await run(csv(`P${i},201-555-014${i},p${i}@example.test,2026-11-20 14:30,${CONSENT}`));
+      expect(r).toEqual({ ok: true, rows: [{ row: 2, status: "inserted", reason: "ok" }] });
+    }
+    expect(await customersOf()).toHaveLength(3);
+  });
+
+  it("imports again once the business is switched back from offboarded", async () => {
+    await setStatus("offboarded");
+    expect(await run(csv(ROW))).toMatchObject({ ok: false });
+    await setStatus("live");
+    expect(await run(csv(ROW))).toEqual({ ok: true, rows: [{ row: 2, status: "inserted", reason: "ok" }] });
+  });
+
+  it("re-checks every row, so rows after an offboarding are rejected", async () => {
+    const loc = await location(); // taken while the business is still onboarding
+    await setStatus("offboarded");
+    const rows = [
+      { row: 2, raw: { ...rawOf(ROW) } },
+      { row: 3, raw: { ...rawOf(`Sam Roe,,sam@example.test,2026-11-20 15:00,,,`) } },
+    ];
+    expect(await importRows(loc, rows, t.ctx, "csv")).toEqual([
+      { row: 2, status: "rejected", reason: "business_offboarded" },
+      { row: 3, status: "rejected", reason: "business_offboarded" },
+    ]);
+    expect(await customersOf()).toHaveLength(0);
+  });
+
+  it("waits for an offboarding in progress and then stores nothing", async () => {
+    const other = await db.$client.connect();
+    try {
+      await other.query("begin");
+      await other.query("update businesses set status = 'offboarded' where id = $1", [(await location()).businessId]);
+      // The entry check sees the committed status (onboarding); the row's share lock waits for the update.
+      const pending = run(csv(ROW));
+      let settled = false;
+      void pending.then(() => (settled = true));
+      await new Promise((r) => setTimeout(r, 300));
+      expect(settled).toBe(false);
+      await other.query("commit");
+      expect(await pending).toEqual({
+        ok: true,
+        rows: [{ row: 2, status: "rejected", reason: "business_offboarded" }],
+      });
+    } finally {
+      await other.query("rollback"); // no-op after the commit; frees the row lock if an assertion failed first
+      other.release();
+    }
+    expect(await customersOf()).toHaveLength(0);
+  });
+
+  it("does not block an import for another business while one is offboarded", async () => {
+    await setStatus("offboarded");
+    const mine = t;
+    t = await makeTenant("Other Plumbing");
+    expect(await run(csv(ROW))).toEqual({ ok: true, rows: [{ row: 2, status: "inserted", reason: "ok" }] });
+    t = mine;
+    expect(await customersOf()).toHaveLength(0);
+  });
+});
+
+const rawOf = (line: string) => Object.fromEntries(HEADER.split(",").map((h, i) => [h, line.split(",")[i] ?? ""]));
+
 describe("normalizePhone", () => {
   it.each([
     ["(201) 555-0100", "+12015550100"],
@@ -260,9 +374,19 @@ describe("parseTime", () => {
     expect(parseTime("2026-12-01 09:00", ny)).toEqual(new Date("2026-12-01T14:00:00Z"));
     expect(parseTime("2026-11-01 01:30", ny)?.toISOString()).toMatch(/^2026-11-01T0[56]:30/); // ambiguous fall-back hour
   });
+  it("reads US M/D/YYYY dates as Google Sheets shows them, month first (FR-2a)", () => {
+    expect(parseTime("11/24/2026", ny)).toEqual(parseTime("2026-11-24", ny));
+    expect(parseTime("7/1/2026 9:00", ny)).toEqual(new Date("2026-07-01T13:00:00Z"));
+    expect(parseTime("11/24/2026 14:30:05", ny)).toEqual(parseTime("2026-11-24 14:30:05", ny));
+    expect(parseTime("3/4/2026", ny)).toEqual(parseTime("2026-03-04", ny)); // March 4, never April 3
+    expect(parseTime("13/1/2026", ny)).toBeNull(); // day-first dates are not guessed
+    expect(parseTime("2/30/2026", ny)).toBeNull();
+    expect(parseTime("11/24/26", ny)).toBeNull(); // two-digit years are ambiguous
+    expect(parseTime("11/24/2026 2:30 PM", ny)).toBeNull(); // 12-hour times are not read
+    expect(parseTime("11/24/2026 24:00", ny)).toBeNull();
+  });
   it("honors explicit offsets and rejects junk", () => {
     expect(parseTime("2026-11-20T14:30:00-05:00", ny)).toEqual(new Date("2026-11-20T19:30:00Z"));
-    expect(parseTime("11/20/2026", ny)).toBeNull();
     expect(parseTime("2026-11-20 24:00", ny)).toBeNull();
     expect(parseTime("2026-11-20T14:30:00.5Z", ny)).toEqual(new Date("2026-11-20T14:30:00.500Z"));
     // new Date() would roll these over instead of rejecting them

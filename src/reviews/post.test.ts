@@ -181,17 +181,15 @@ describe("postApprovedReplies", () => {
     expect((await auditOf(d.draftId)).filter((a) => a.action === "reply_posted")).toHaveLength(1);
   });
 
-  it("does not overwrite a reply the business already has on Google (D-6 default)", async () => {
+  it("never posts over a reply already on Google; the review poll closes or settles the draft (D-6)", async () => {
     const l = await location();
     const d = await draft(l, { hasReply: true });
     const poster = new FakePoster();
     const res = await run(poster);
     expect(poster.for(d.googleReviewId)).toEqual([]);
-    expect(await draftRow(d.draftId)).toMatchObject({ status: "failed", postedAt: null });
-    expect(res.failed).toContainEqual({ draftId: d.draftId, code: "already_replied" });
-    expect((await auditOf(d.draftId)).find((a) => a.action === "reply_post_failed")?.detail).toBe(
-      "code=already_replied",
-    );
+    expect(await draftRow(d.draftId)).toMatchObject({ status: "approved", postedAt: null });
+    expect(res.waiting).toContainEqual({ draftId: d.draftId, code: "has_reply" });
+    expect((await auditOf(d.draftId)).map((a) => a.action)).toEqual([]);
   });
 
   it("posts only for live businesses with a connected location, leaving other drafts approved", async () => {
@@ -269,7 +267,7 @@ describe("postApprovedReplies", () => {
     expect(res.waiting).toContainEqual({ draftId: d.draftId, code: "error" });
   });
 
-  it("finishes a post that reached Google but was never recorded, instead of calling it the owner's reply", async () => {
+  it("never posts a second time once Google shows a reply after an unrecorded post; the poll settles it", async () => {
     const l = await location();
     const d = await draft(l, { googleReviewId: `LOST${Date.now()}` });
     // Google stored the reply, but the answer never arrived (timeout).
@@ -278,13 +276,13 @@ describe("postApprovedReplies", () => {
     );
     await run(poster);
     expect((await draftRow(d.draftId)).status).toBe("approved");
-    // The next poll sees our reply on Google.
+    // The next poll sees a reply on Google: the poster leaves the draft to the poll (src/reviews/poll.ts).
     await db.update(s.reviews).set({ hasReply: true }).where(eq(s.reviews.id, d.reviewId));
     const res = await run(poster);
-    expect(await draftRow(d.draftId)).toMatchObject({ status: "posted", postedAt: NOW });
-    expect(res.failed.map((f) => f.draftId)).not.toContain(d.draftId);
-    expect(poster.for(d.googleReviewId)).toHaveLength(2); // the same text again: Google keeps one reply
-    expect((await auditOf(d.draftId)).filter((a) => a.action === "reply_post_attempt")).toHaveLength(2);
+    expect(await draftRow(d.draftId)).toMatchObject({ status: "approved", postedAt: null });
+    expect(res.waiting).toContainEqual({ draftId: d.draftId, code: "has_reply" });
+    expect(poster.for(d.googleReviewId)).toHaveLength(1);
+    expect((await auditOf(d.draftId)).filter((a) => a.action === "reply_post_attempt")).toHaveLength(1);
   });
 
   it("keeps a draft approved when Google answers 404 (lost access looks the same as a deleted review)", async () => {

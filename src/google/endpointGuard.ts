@@ -1,6 +1,6 @@
 // Repo-wide Google endpoint guard (SPEC Provider notes: Google OAuth: "one Google client module that exposes only
-// list reviews and post reply; no other endpoint is called anywhere; a test fails the build if another Google method
-// is called"). endpointGuard.test.ts runs it over every source file in the repo on each `npm test`, so CI's check job
+// list reviews and post reply; no other endpoint is called anywhere; a test fails the build if another Google host,
+// path or HTTP method is used", methods pinned 2026-11-29). endpointGuard.test.ts runs it over every source file in the repo on each `npm test`, so CI's check job
 // fails when a Google URL, OAuth scope, SDK package or endpoint path appears outside the allowlist below.
 // businessProfile.test.ts and googleSheets.test.ts already check, at run time, which URLs each module requests; this
 // guard covers the rest of the repo, where no such test exists.
@@ -12,6 +12,9 @@
 // - src/intake/googleSheets.ts (FR-2a, our own service account, not an owner's Business Profile grant): the token
 //   endpoint, the read-only Sheets scope and `${SHEETS_API}/{sheetId}/values/{range}` (values.get).
 // - public/landing/index.html: Google Fonts stylesheets, loaded by visitors' browsers with no credentials.
+// HTTP methods are pinned per module (O-86-1): GET list reviews, PUT post reply (FR-15, not built yet) and POST token
+// in businessProfile.ts; GET values.get and POST token in googleSheets.ts. A DELETE (Google's delete reply) or PATCH
+// fails the build, and so does a method that is not a string literal.
 // Not allowed yet: the OAuth consent screen and token revoke (accounts.google.com, oauth2.googleapis.com/revoke). The
 // Google-connect step and offboarding revoke add them here when they are built, so the change is visible in review.
 //
@@ -30,6 +33,9 @@ type ModuleRule = {
   // Endpoint base constants declared in this file, with the only path shapes they may be extended by. A shape is the
   // rest of a template literal that starts with `${BASE}`, with each `${...}` written as {}.
   bases?: Record<string, string[]>;
+  // HTTP methods this file may send. Every `method:` value must be one of these as a string literal, or the call
+  // helper's own default (`init.method ?? "GET"`).
+  methods?: string[];
 };
 
 const TOKEN = "https://oauth2.googleapis.com/token";
@@ -38,6 +44,7 @@ export const GOOGLE_ALLOWLIST: Record<string, ModuleRule> = {
   "src/google/businessProfile.ts": {
     constants: { TOKEN_URL: TOKEN, REVIEWS_API: "https://mybusiness.googleapis.com/v4" },
     bases: { REVIEWS_API: ["/{}/reviews?{}", "/{}/reviews/{}/reply"] },
+    methods: ["GET", "PUT", "POST"],
   },
   "src/intake/googleSheets.ts": {
     constants: {
@@ -46,6 +53,7 @@ export const GOOGLE_ALLOWLIST: Record<string, ModuleRule> = {
       SCOPE: "https://www.googleapis.com/auth/spreadsheets.readonly",
     },
     bases: { SHEETS_API: ["/{}/values/{}"] },
+    methods: ["GET", "POST"],
   },
   "public/landing/index.html": {
     patterns: [/"https:\/\/fonts\.googleapis\.com(?:\/css2\?[^"\s<>]*)?"/g],
@@ -115,6 +123,34 @@ function checkConstantUses(file: SourceFile, rule: ModuleRule, out: Violation[])
   }
 }
 
+function checkMethods(file: SourceFile, rule: ModuleRule, out: Violation[]) {
+  if (!rule.methods) return;
+  const code = withoutLineComments(file.text);
+  // A `method` key, quoted or not, with its value; or a bare `method` before `,`, `}` or a line end, which is the
+  // shorthand `{ method }` (audit F-119-1: both slipped past `method:`). `init.method` is a read, not a key. A bare
+  // `method` elsewhere in these two modules (a parameter, a destructured name) is reported as dynamic too.
+  // Audit F-123-1: a method can also be set after the object is built (`init.method = "DELETE"`, `o["method"] = ...`,
+  // `??=` and friends, not `==`) or with a computed key (`{ ["method"]: "DELETE" }`); both are checked the same way.
+  const keys = code.matchAll(/(?<![.\w$])(["'`]?)method\1\s*(?::\s*([^,}\n]+)|(?=[,}\n]))/g);
+  const writes = code.matchAll(
+    /(?:\.\s*method\b|\[\s*(["'`])method\1\s*\])\s*(?:\?\?|\|\||&&)?=(?![=>])\s*([^,;}\n]*)/g,
+  );
+  const computed = code.matchAll(/(?<=[{,]\s*)\[\s*(["'`])method\1\s*\]\s*:\s*([^,}\n]+)/g);
+  for (const m of [...keys, ...writes, ...computed].sort((a, b) => a.index - b.index)) {
+    const value = (m[2] ?? "").trim();
+    if (value === 'init.method ?? "GET"') continue;
+    const literal = /^["'`]([A-Za-z]+)["'`]$/.exec(value)?.[1];
+    if (literal && rule.methods.includes(literal)) continue;
+    // Quote only the method name, or "dynamic" for an expression.
+    out.push({
+      path: file.path,
+      line: lineOf(code, m.index),
+      rule: "google_method_not_allowed",
+      detail: literal ?? "dynamic",
+    });
+  }
+}
+
 function checkImports(file: SourceFile, out: Violation[]) {
   if (GOOGLE_ALLOWLIST[file.path]) return; // the endpoint modules themselves
   const code = withoutLineComments(file.text);
@@ -170,6 +206,7 @@ export function checkSourceFile(file: SourceFile): Violation[] {
     out.push({ path: file.path, line: lineOf(file.text, m.index), rule: "google_sdk", detail: m[1] });
 
   checkConstantUses(file, rule, out);
+  checkMethods(file, rule, out);
   checkImports(file, out);
   return out;
 }
@@ -192,6 +229,17 @@ export function checkManifest(path: string, text: string): Violation[] {
       if (GOOGLE_SDK.test(name)) out.push({ path, line: 1, rule: "google_sdk", detail: name });
   }
   return out;
+}
+
+// Folders the repo scan does not enter, by repo-relative path (forward slashes). Dependencies and git internals are
+// skipped wherever they are; build output, local tool state and the design-kit folder only at the repo root, so a
+// source folder that happens to share one of those names (src/app/design/, src/reports/coverage/) is still scanned
+// (audit A-86-1).
+const SKIP_ANY_DEPTH = new Set(["node_modules", ".git"]);
+const SKIP_AT_ROOT = new Set([".next", ".claude", ".vercel", ".taste-skill", "coverage", "design"]);
+export function skipDir(relDir: string) {
+  const parts = relDir.split("/");
+  return SKIP_ANY_DEPTH.has(parts[parts.length - 1]) || (parts.length === 1 && SKIP_AT_ROOT.has(parts[0]));
 }
 
 export const formatViolation = (v: Violation) => `${v.path}:${v.line} ${v.rule} ${v.detail}`;

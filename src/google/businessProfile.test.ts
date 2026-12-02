@@ -68,7 +68,8 @@ describe("parseReview", () => {
       reviewerName: "Pat Example",
       createdAt: new Date("2026-11-20T15:00:00Z"),
       hasReply: true,
-      repliedAt: null, // the reply carries no updateTime here
+      repliedAt: null,
+      replyComment: "Thanks!", // the reply carries no updateTime here
     });
     expect(
       parseReview(review("r5", { reviewReply: { comment: "Thanks!", updateTime: "2026-11-21T09:30:00Z" } }))?.repliedAt,

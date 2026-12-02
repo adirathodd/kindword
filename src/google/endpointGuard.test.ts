@@ -1,29 +1,32 @@
 // SPEC Provider notes (Google OAuth): "a test fails the build if another Google method is called". The first block
 // runs the guard over the whole repo; the rest prove the guard catches each way a new Google call could be added.
 // No network. Fixture strings only.
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { checkManifest, checkSourceFile, formatViolation, type Violation } from "./endpointGuard";
+import { checkManifest, checkSourceFile, formatViolation, skipDir, type Violation } from "./endpointGuard";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-const SKIP_DIRS = new Set(["node_modules", ".next", ".git", ".claude", ".vercel", "coverage", "design"]);
 const SOURCE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|html|css|json|ya?ml|sh)$/;
 // Test files hold fake URLs on purpose; the runtime tests next to each client check what it really requests.
 const TEST_FILE = /\.test\.(?:ts|tsx|mts|js|mjs)$/;
 
-function sourceFiles(dir: string, out: string[] = []) {
+const relTo = (root: string, full: string) => relative(root, full).split(sep).join("/");
+function sourceFiles(root: string, dir = root, out: string[] = []) {
   for (const name of readdirSync(dir)) {
     const full = join(dir, name);
-    if (statSync(full).isDirectory()) {
-      if (!SKIP_DIRS.has(name)) sourceFiles(full, out);
+    const st = statSync(full, { throwIfNoEntry: false });
+    if (!st) continue; // a dangling symlink (a local tool's lock file) points at nothing to scan
+    if (st.isDirectory()) {
+      if (!skipDir(relTo(root, full))) sourceFiles(root, full, out);
     } else if (SOURCE.test(name) && !TEST_FILE.test(name) && name !== "package-lock.json") out.push(full);
   }
   return out;
 }
 
-const rel = (full: string) => relative(ROOT, full).split(sep).join("/");
+const rel = (full: string) => relTo(ROOT, full);
 const repoPath = (p: string) => join(ROOT, p);
 const GUARD = "src/google/endpointGuard.ts";
 
@@ -35,6 +38,47 @@ describe("the repo calls no Google endpoint outside the allowlist", () => {
       .filter((f) => rel(f) !== GUARD) // the rules themselves; checked below to call and import nothing
       .flatMap((f) => checkSourceFile({ path: rel(f), text: readFileSync(f, "utf8") }));
     expect(violations.map(formatViolation)).toEqual([]);
+  });
+
+  // Audit A-86-1: the walk skipped every directory named design, coverage, .next, .vercel or .claude at any depth, so a
+  // Google call in, say, src/app/design/ (a plausible route) passed. Only the repo-root build and tool folders are
+  // skipped now; node_modules and .git anywhere.
+  it("scans source in nested folders that share a name with a skipped root folder", () => {
+    const root = mkdtempSync(join(tmpdir(), "endpoint-guard-"));
+    try {
+      const files = [
+        "src/app/design/page.tsx",
+        "src/reports/coverage/x.ts",
+        "src/lib/.next/x.ts",
+        "src/lib/.vercel/x.ts",
+        "src/lib/.claude/x.ts",
+        "design/x.ts",
+        "coverage/x.js",
+        ".next/server/x.js",
+        ".vercel/output/x.js",
+        ".claude/worktrees/a/src/x.ts",
+        "node_modules/a/x.js",
+        "src/lib/node_modules/a/x.js",
+        ".git/hooks/x.sh",
+      ];
+      for (const f of files) {
+        mkdirSync(join(root, f, ".."), { recursive: true });
+        writeFileSync(join(root, f), "");
+      }
+      expect(
+        sourceFiles(root)
+          .map((f) => relTo(root, f))
+          .sort(),
+      ).toEqual([
+        "src/app/design/page.tsx",
+        "src/lib/.claude/x.ts",
+        "src/lib/.next/x.ts",
+        "src/lib/.vercel/x.ts",
+        "src/reports/coverage/x.ts",
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("the guard module, which names the allowed hosts, makes no calls and imports nothing", () => {
@@ -91,7 +135,79 @@ const url = \`\${SHEETS_API}/\${sheetId}/values/\${encodeURIComponent(RANGE)}\` 
     expect(vs[0].line).toBe(6);
   });
 
-  it("rejects an unlisted suffix on an allowed path (paths only: the HTTP method is checked by the client's own test)", () => {
+  it("pins HTTP methods per module: DELETE, PATCH and computed methods fail (O-86-1)", () => {
+    const call = (m: string) => `await this.call(url, auth, { method: ${m} });`;
+    const ok = [
+      call('"PUT"'),
+      call('"POST"'),
+      call('"GET"'),
+      'const r = await fetch(url, { method: init.method ?? "GET" });',
+    ];
+    expect(checkSourceFile({ path: BP, text: bpModule(ok.join("\n")) })).toEqual([]);
+    expect(rules(checkSourceFile({ path: BP, text: bpModule(call('"DELETE"')) }))).toEqual([
+      "google_method_not_allowed DELETE",
+    ]);
+    expect(rules(checkSourceFile({ path: BP, text: bpModule(call("'patch'")) }))).toEqual([
+      "google_method_not_allowed patch",
+    ]);
+    expect(rules(checkSourceFile({ path: BP, text: bpModule(call("verb")) }))).toEqual([
+      "google_method_not_allowed dynamic",
+    ]);
+    // The Sheets reader only reads: a PUT there would write to the owner's sheet.
+    const sheets = checkSourceFile({ path: SHEETS, text: call('"PUT"') }).filter((v) => v.rule.includes("method"));
+    expect(rules(sheets)).toEqual(["google_method_not_allowed PUT"]);
+    // Audit F-119-1: a quoted key or the shorthand `{ method }` is still a method sent.
+    expect(
+      rules(checkSourceFile({ path: BP, text: bpModule(`await this.call(url, auth, { "method": "DELETE" });`) })),
+    ).toEqual(["google_method_not_allowed DELETE"]);
+    expect(
+      rules(checkSourceFile({ path: BP, text: bpModule(`await this.call(url, auth, { 'method': "GET" });`) })),
+    ).toEqual([]);
+    const shorthand = ['const method = "DELETE";', "await this.call(url, auth, { method });"].join("\n");
+    expect(rules(checkSourceFile({ path: BP, text: bpModule(shorthand) }))).toEqual([
+      "google_method_not_allowed dynamic",
+    ]);
+    const multiline = ["await this.call(url, auth, {", "  body,", "  method", "});"].join("\n");
+    expect(rules(checkSourceFile({ path: BP, text: bpModule(multiline) }))).toEqual([
+      "google_method_not_allowed dynamic",
+    ]);
+    expect(
+      rules(checkSourceFile({ path: BP, text: bpModule("await this.call(url, auth, { body, method, });") })),
+    ).toEqual(["google_method_not_allowed dynamic"]);
+    // Reading a method (init.method) or declaring its type (method?: string) is not sending one.
+    expect(
+      checkSourceFile({ path: BP, text: bpModule("type I = { method?: string };\nconst m = init.method;") }),
+    ).toEqual([]);
+    // Audit F-123-1: setting the method after the object is built, or with a computed key, is still a method sent.
+    const sent = (code: string) => rules(checkSourceFile({ path: BP, text: bpModule(code) }));
+    expect(sent('const init = { body };\ninit.method = "DELETE";\nawait this.call(url, auth, init);')).toEqual([
+      "google_method_not_allowed DELETE",
+    ]);
+    expect(sent('o["method"] = "DELETE";')).toEqual(["google_method_not_allowed DELETE"]);
+    expect(sent("init.method ??= verb;")).toEqual(["google_method_not_allowed dynamic"]);
+    expect(sent('await this.call(url, auth, { ["method"]: "DELETE" });')).toEqual(["google_method_not_allowed DELETE"]);
+    expect(sent("await this.call(url, auth, { body, [ 'method' ]: 'PATCH' });")).toEqual([
+      "google_method_not_allowed PATCH",
+    ]);
+    expect(
+      sent('init.method = "POST";\no["method"] = "GET";\nawait this.call(url, auth, { ["method"]: "PUT" });'),
+    ).toEqual([]);
+    // Comparing or reading a method is not setting one.
+    expect(
+      sent('if (init.method === "GET" || init.method == "PUT") x = init.method;\nconst v = ok ? init.method : "GET";'),
+    ).toEqual([]);
+    // A method named in a whole-line comment is not a call.
+    expect(checkSourceFile({ path: BP, text: bpModule('// e.g. { method: "DELETE" } is never sent') })).toEqual([]);
+  });
+
+  it("the real client modules send only their pinned methods", () => {
+    for (const path of [BP, SHEETS]) {
+      const vs = checkSourceFile({ path, text: readFileSync(repoPath(path), "utf8") });
+      expect(vs.filter((v) => v.rule === "google_method_not_allowed")).toEqual([]);
+    }
+  });
+
+  it("rejects an unlisted suffix on an allowed path", () => {
     const vs = checkSourceFile({
       path: BP,
       text: bpModule("const d = `${REVIEWS_API}/${l}/reviews/${r}/reply:delete`;"),

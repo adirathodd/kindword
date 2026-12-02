@@ -1,97 +1,96 @@
 {
-  "sync_id": "sync-2026-11-27-04",
-  "synced_at": "2026-11-27 ~11:45-12:30 UTC (scheduled rerun at the same SHA; sync-2026-11-27-03 was a Notion-only rerun)",
-  "repository": "adirathodd/review-automation (GitHub reports adirathodd/kindword)",
+  "sync_id": "sync-2026-12-01-01",
+  "synced_at": "2026-12-01 ~02:40-03:30 UTC (scheduled)",
+  "repository": "adirathodd/review-automation (GitHub API name: adirathodd/kindword)",
   "target_branch": "main",
-  "audited_sha": "9d771e167474cfb9c99f07ea8b2b349350c718d7",
+  "audited_sha": "9a6e4b1692a50852577f7b384d271fa09f7fa1c7",
   "main_moved_during_run": false,
   "previous_sync": {
-    "sync_id": "sync-2026-11-27-02",
-    "audited_sha": "9d771e167474cfb9c99f07ea8b2b349350c718d7",
+    "sync_id": "sync-2026-11-30-03",
+    "audited_sha": "f7692cc6c703f6e967a47ecba2cf87731cfa6bbb",
     "status": "complete_with_documented_discrepancies",
-    "pr": "#85 (open; this PR builds on it and supersedes it)"
+    "pr": "#146 (merged into #144's branch; #144 merged as 45e88c2)"
   },
-  "commits_reviewed": "No new commits on main since 9d771e1. Rechecked #82's code after audit-2026-11-27-02 rerun (open PR #87) reported A-82-1. Open PRs #49, #51, #78, #79, #84, #85, #86, #87, #88 not used as evidence of implementation; #87's new test was run against main's code only to confirm the gap",
+  "commits_reviewed": "f7692cc..9a6e4b1: #142 (46d5713, D-18 authorization_ref, migration 0023), #143 (decision items, merged via #146 and #144), #144 + #146 (45e88c2, SPEC sync), #145 (4073df7, audit record), #136 (9a6e4b1, F-133-1 fix). Open PRs (#147 audit record, #49, #51) not used as evidence of implementation; #147 (audit-2026-12-01-01, no findings, O-142-1, O-144-1) used as a cross-check",
   "sources_of_truth": {
-    "spec": "docs/SPEC.md and the Claude Doc https://claude.ai/artifact/2MP1j84JD2TXC7B8SwriPs, always kept in sync (owner decision D-1, 2026-11-24)",
+    "spec": "docs/SPEC.md and the Claude Doc https://claude.ai/artifact/2MP1j84JD2TXC7B8SwriPs, always kept in sync (D-1)",
     "status_and_priorities": "Notion: Kindword (v1.0), https://app.notion.com/p/420000200ba98170a686ee8e3cb40d3d",
     "sync_log": "Notion: SPEC sync log, https://app.notion.com/p/421000200ba9812c94dccabe099500f0",
-    "doc_status": "Read via the Artifact tool: it is a Claude Docs document; no Claude Docs connector in this session, so its text could not be read or written. Edits the Doc still needs: docs/sync/proposed-spec-changes.md"
+    "doc_status": "No Claude Docs connector in this session; edits the Doc still needs: docs/sync/proposed-spec-changes.md"
   },
-  "evidence": "Code read on main: src/requests/requests.ts deliver() failure path (maybeSentAt kept from the first send, failRequest clears sent_at, scheduled_for left at the retry's due time) and askedRecently lastContact. #87's test 'counts an email whose last retry had an unknown outcome until 90 days after that retry went out' run against main's requests.ts fails (scheduledFor 17:15, retry went out 17:29). Node 22.23.5 + Postgres 16: 702/719 vitest pass; the 17 failures are all crypto.argon2 tests that need Node 24 (runtime, password, account routes, sign-in link); sync-2026-11-27-03 recorded 719/719 on Node 24 at this SHA. Prettier and eslint clean",
-  "requirements_reviewed": "FR-9 (status row, A-82-1); other rows unchanged since sync-2026-11-27-02 (no code changes)",
+  "evidence": "Code read on main 9a6e4b1: drizzle/0023 (authorization_ref column, check and AFTER trigger), src/accounts/accounts.ts linkBusinessToAccount (requires cleanAuthorizationRef, audit 'authorization_ref=recorded'), src/optout/confirmations.ts recordConfirmationText (also called before each job send), src/optout/optout.ts (webhook calls it in the opt-out transaction), src/retention/consent.ts (keeps an sms_opt_ins row 4 years + 5 minutes after a customer_sms opt-out at that location). Tests on 9a6e4b1 with local Postgres 16 and Node 22.23: 844/885 pass; the 41 failures are the known Node-version ones (Argon2 needs Node 24.7+: password, account routes, businesses, sign-in link, runtime). src/optout and src/retention: 100/100. Audit #147 records 885/885 on Node 24. format:check passes on this branch",
+  "requirements_reviewed": "All Implementation status rows re-read; Retention (Security), FR-11, FR-25 and the account_businesses data-model row changed or re-checked against the new commits; all others unchanged at 9a6e4b1 (no code in their areas changed since f7692cc)",
   "requirements": {
     "implemented": [
       "FR-3",
       "FR-6",
       "FR-7",
       "FR-8",
+      "FR-9",
       "FR-10",
       "FR-12",
       "FR-14",
       "FR-16",
       "FR-22",
-      "Retention (Security)"
+      "Google least privilege (Provider notes)"
     ],
-    "partial": ["FR-2", "FR-2a", "FR-5", "FR-11", "FR-13", "FR-17", "FR-19", "FR-20", "FR-23", "FR-24"],
-    "not_implemented": ["FR-1", "FR-15", "FR-18", "FR-25"],
+    "partial": ["FR-2", "FR-2a", "FR-5", "FR-11", "FR-13", "FR-17", "FR-19", "FR-20", "FR-23", "FR-24", "FR-25"],
+    "not_implemented": ["FR-1", "FR-15", "FR-18"],
     "later": ["FR-4", "FR-21"],
-    "noncompliant": [
-      "FR-13: D-2 entry point decided (#73) but not built: no Sign in link on /, /account does not go straight to a single location's inbox",
-      "FR-24: imports not refused for onboarding businesses (S-5)",
-      "FR-9: last email retry with an unknown outcome dated by its due time, not when it went out (A-82-1, fix in open #87)"
-    ],
+    "noncompliant": [],
     "status_changes_since_last_sync": {
-      "FR-9": "Implemented -> Implemented, one failure-path gap (noncompliant) (A-82-1)"
-    }
+      "Retention (Security)": "Implemented with two gaps, noncompliant (F-133-1 residual) -> Implemented (not live-tested), fixed by #136",
+      "FR-25": "Partial, noncompliant in one case (F-140-1) -> Partial; owner accepted F-140-1 for now (option c, #146/#144); D-18 authorization_ref built (#142). Remaining: operator linking UI (FR-1), drop owner_accounts.business_id later"
+    },
+    "bugs_on_main": [],
+    "copy_mismatches": [
+      "FR-23: Kindword terms 'Your account' says nothing is imported until live; contradicts S-5 and D-7 (DRAFT wording)"
+    ]
   },
   "spec_changes": [
-    "Header: last synced against 9d771e1",
-    "Implementation status intro: on main at 9d771e1 (closes audit O-82-1)",
-    "FR-9 row: the 'still counts if later skipped' clause is met by the maybe_sent_at condition (#71) but no test pins it",
-    "FR-9 status row: noncompliant failure-path gap A-82-1 (fix in #87); T-82-1 test in #88"
+    "Header line and Implementation status first sentence -> 9a6e4b1",
+    "Flow 3 step 5: owner's 2026-11-30 narrower re-draft rule (already decided, recorded under Decisions needed by #143)",
+    "FR-11 row: owner confirmation is now on main (#143)",
+    "Retention (Security) row: back to Implemented (not live-tested); Noncompliant sentences replaced by what #136 built",
+    "Data model account_businesses: nickname in owner emails decided (official names), not open (audit O-144-1)"
   ],
-  "doc_edits_pending": "docs/sync/proposed-spec-changes.md (sync-2026-11-27-02 edits plus this sync's FR-9 row); no Claude Docs connector in this session",
-  "notion_changes": "see the SPEC sync log entry sync-2026-11-27-04 (new to-do for A-82-1)",
-  "open_documentation_prs": ["this PR (sync-2026-11-27-04, includes #85's commit; close #85 if this merges)"],
+  "doc_edits_pending": "docs/sync/proposed-spec-changes.md",
+  "notion_changes": "See the SPEC sync log entry sync-2026-12-01-01",
+  "open_documentation_prs": ["this PR (sync-2026-12-01-01)", "#147 (audit record audit-2026-12-01-01)"],
   "open_decisions": [
-    "D-3 password change (FR-24)",
-    "D-4 breached-password check outage (FR-24)",
-    "D-5 SIGNUP_OPEN in SPEC",
-    "A-1/A-2 sheet row IDs",
-    "FR-7 request languages",
-    "FR-5 reminder staleness",
-    "D-6 drafts for reviews answered on Google",
-    "D-7 owner emails and review reads during onboarding (with A-6)",
-    "D-8 waitlist scope and retention",
-    "S-5 import while onboarding",
-    "A-6 emailed link before verification",
-    "Sheet template dates and tab (O-37-1)",
-    "D-9 job scheduler in the Stack line",
-    "D-12 email sends without Twilio",
-    "D-13 consent evidence retention (lawyer)",
+    "Employer check",
+    "Report data (ask Google)",
+    "NY sales tax",
     "Google-connect location ID lookup (Notion)",
-    "Bounce and complaint handling (Notion; the undelivered-text part is done by #80, D-19)",
-    "D-14 to D-18 (FR-25, #73; D-18 a lawyer should check)"
+    "Bounce and complaint handling (Notion)",
+    "Lawyer checks on D-13 (confirmation as a text) and D-18 (what the authorization must say)",
+    "O-139-1: should a review that hit MAX_DRAFT_FAILURES be re-drafted when its Google reply is removed? (not decided; low)"
   ],
   "open_observations": [
     "O-1 no E.164 check on locations.sms_number",
     "O-2 sheet_sources attestation FK not tenant-scoped",
-    "O-46-1 failure-path transaction error aborts the batch",
-    "O-40-1 audit_log NOT EXISTS without an index",
     "O-53-2 clicks can exceed sends",
-    "O-72-1 a review request sent just after an opt-out can count as the confirmation (lost, never doubled)",
-    "O-72-2 clock skew over 1 s in the confirmation lookup",
-    "O-59-1 purgeOffboardedBusinesses has no per-business catch",
-    "O-80-1 a clock running ahead can make /api/status/jobs report a job late for up to an hour (false alarm only)",
-    "O-80-2 simultaneous delivered and undelivered receipts for one SID could both apply (not seen with real Twilio)",
-    "T-82-1 no test pins that a possibly-sent request still counts for FR-9 after it is skipped"
+    "O-72-1, O-72-2, O-80-1, O-80-2, O-78-1, O-102-1, O-102-2, O-126-1 unchanged",
+    "O-113-1 (for #49): a posted draft whose post result is lost could be closed as answered_on_google",
+    "Reply posting loop (#49) needs the pool-timeout rethrow",
+    "Method pinning is per module, not per path",
+    "O-134-1 (low): #134 moves last_text_at when the confirmation becomes due, before it is sent; if ours later expires unsent, the record is kept slightly longer (documented in code, errs toward keeping evidence)",
+    "O-139-1 (audit #145): a review that hit MAX_DRAFT_FAILURES is not re-drafted when the Google reply is removed",
+    "O-140-1 (audit #145): once a disabled login is moved to a business, that business's owner emails and sign-in links stop",
+    "O-142-1 (audit #147): a new column is listed in every Drizzle INSERT, so code live before its migration fails with 42703; window for 0023 has closed. For future additive columns, tolerate 42703 or migrate first",
+    "O-144-1 (audit #147): SPEC drift fixed by this sync"
   ],
   "owner_actions": [
-    "Point an uptime monitor outside Vercel at GET /api/status/jobs (#62); until then the Stack 'daily check that jobs ran' has no watcher",
-    "Resend webhook for email.delivered (RESEND_WEBHOOK_SECRET, #66)"
+    "Review and merge this PR, then merge #147 (audit record)",
+    "Copy the pending edits in docs/sync/proposed-spec-changes.md into the Claude Doc",
+    "Lawyer: D-13 and D-18 wording",
+    "Point an uptime monitor at GET /api/status/jobs (#62)",
+    "Resend webhook for email.delivered (#66)",
+    "Correct the Kindword terms 'Your account' sentence (FR-23)",
+    "Open PRs #49 (FR-15) and #51 (FR-1) are from 2026-11-26 and unmerged"
   ],
-  "cross_check": "audit-2026-11-27-02 rerun (open PR #87) found A-82-1; confirmed independently here by reading main and running #87's test against main's code",
+  "cross_check": "audit-2026-12-01-01 (#147, open) covers f7692cc..9a6e4b1: no findings; agrees with this sync. Its O-144-1 drift is fixed here",
   "status": "complete_with_documented_discrepancies",
-  "next_sync_starts_after": "9d771e167474cfb9c99f07ea8b2b349350c718d7"
+  "next_sync_starts_after": "9a6e4b1692a50852577f7b384d271fa09f7fa1c7",
+  "decisions_recorded": []
 }

@@ -39,6 +39,9 @@ export type GoogleReview = {
   // When the business's reply was last updated on Google (reviewReply.updateTime); null without a reply. Used only in
   // memory by the monthly report's response time (src/reports/monthly.ts), never stored.
   repliedAt?: Date | null;
+  // The business's reply text on Google; null without a reply. Used only in memory by the review poll to tell a reply
+  // we posted (FR-15) from one the owner wrote (D-6), never stored.
+  replyComment?: string | null;
 };
 
 export type ReviewSourceLocation = { googleLocationId: string; refreshToken: string };
@@ -113,6 +116,7 @@ export function parseReview(raw: unknown): GoogleReview | null {
     createdAt,
     hasReply,
     repliedAt: hasReply ? parseTime(reply!.updateTime) : null,
+    replyComment: hasReply ? str(reply!.comment) : null,
   };
 }
 

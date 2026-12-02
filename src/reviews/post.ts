@@ -9,10 +9,10 @@
 //   unposted before Google is called, so overlapping runs never post the same draft twice. Google keeps one reply per
 //   review and a repeated post replaces it with the same text. Before each call a reply_post_attempt audit row is
 //   committed on its own, so if Google stored the reply but we never marked the draft posted (a crash, a timeout, a
-//   database error), the next run sees the attempt, posts the same text again and marks the draft posted.
-// - A review that already has a reply on Google (has_reply) and no attempt of ours is not posted: posting would replace
-//   a reply the owner wrote on Google themselves. The draft is marked failed (already_replied). This is the default
-//   until the owner decides SPEC D-6.
+//   database error), the next review poll sees our text on Google and the attempt, and marks the draft posted.
+// - A review that already has a reply on Google (has_reply) is never posted to: posting could replace a reply the
+//   owner wrote on Google themselves (D-6). The review poll (src/reviews/poll.ts) settles such a draft: posted when
+//   Google's reply is this draft's text and an attempt of ours is recorded, answered_on_google otherwise.
 // - Failures: Google refusing this reply for good (rejected, invalid_reply, invalid_review) marks the draft failed.
 //   Anything a later run or a reconnect can fix (timeouts, 5xx, revoked access, no access, a 404, a token we cannot
 //   read, a database error) leaves it approved for the next run; a revoked grant also marks the token refresh_failed,
@@ -156,21 +156,9 @@ export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): P
           return { kind: "failed", code } as const;
         };
 
-        if (row.hasReply) {
-          // Ours, if an earlier run reached Google and could not record it; otherwise the owner's own reply.
-          const [attempt] = await tx
-            .select({ id: auditLog.id })
-            .from(auditLog)
-            .where(
-              and(
-                eq(auditLog.entity, "reply_draft"),
-                eq(auditLog.entityId, d.draftId),
-                eq(auditLog.action, "reply_post_attempt"),
-              ),
-            )
-            .limit(1);
-          if (!attempt) return fail("already_replied");
-        }
+        // A reply is already on Google: never post over it (D-6). The review poll settles the draft: posted when the
+        // reply is ours (an earlier run reached Google but could not record it), answered_on_google otherwise.
+        if (row.hasReply) return { kind: "waiting", code: "has_reply" };
 
         // Committed on its own connection before Google is called, so it survives a rollback of this transaction.
         await audit(db, "reply_post_attempt", null);

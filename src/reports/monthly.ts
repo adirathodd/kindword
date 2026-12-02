@@ -30,6 +30,7 @@ import { escapeHtml as e } from "../inbox/auth";
 import { DELIVERED_ACTION } from "../requests/delivery";
 import { DIGEST_HOUR, inboxUrl, lockLocation, recipients, type Recipient } from "../notifications/ownerEmails";
 import { recordOwnerEmailFailure, utcMonth } from "../notifications/sendFailures";
+import { isPoolUnavailable } from "../db/client";
 
 const ACTOR = "system:monthly_report";
 const SENT_ACTION = "monthly_report_sent";
@@ -205,7 +206,8 @@ export async function ownFigures(db: Pick<Db, "select">, locationId: string, sta
           lt(auditLog.at, end),
         ),
       ),
-    // Posts also come from the audit log (src/reviews/post.ts writes one reply_posted row per draft), so a post early
+    // Posts also come from the audit log (src/reviews/post.ts, or src/reviews/poll.ts for a post it settles, writes one
+    // reply_posted row per draft), so a post early
     // in the month still counts after its draft is purged (audit O-53-1).
     db
       .select({ n: countDistinct(auditLog.entityId) })
@@ -404,6 +406,7 @@ export async function sendMonthlyReports(
       });
       if (sent) result.sent++;
     } catch (err) {
+      if (isPoolUnavailable(err)) throw err; // database unreachable for every location: fail the run (D-11 retry)
       // The email provider refused or timed out, or the time zone is bad: no send recorded, so the next run tries
       // again under the same idempotency key. No details logged (they may hold the address); the failure record for
       // operator alerts holds the location, the month and an error code only.
