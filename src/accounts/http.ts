@@ -18,7 +18,7 @@ import {
   switcher,
   type FieldOpts,
 } from "../ui/components";
-import { html } from "../ui/page";
+import { html, messagePage } from "../ui/page";
 import { readCookie } from "../web/request";
 import { ResendEmail, resendConfigFromEnv } from "../email/resend";
 import { MIN_PASSWORD, PwnedPasswords } from "./password";
@@ -85,9 +85,13 @@ const newPw = (error: string | null) =>
   });
 const alt = altLinks;
 
-export const notAllowed = () => html(403, "Not allowed", "<p>Please use the form on our site.</p>");
+export const notAllowed = () =>
+  messagePage(403, "Not allowed", "That form has to be sent from our own site. Go back and try again.");
 export const tooMany = () =>
-  html(429, "Too many attempts", "<p>Too many attempts. Wait 15 minutes and try again.</p>", { "Retry-After": "900" });
+  messagePage(429, "Too many attempts", "Too many attempts. Wait 15 minutes and try again.", {
+    headers: { "Retry-After": "900" },
+    back: ["/account/sign-in", "Back to sign in"],
+  });
 
 // Which sign-up field an error from signUp() belongs to; anything else shows above the form.
 const signUpField = (msg: string) =>
@@ -335,4 +339,7 @@ export const settingsPage = (
   );
 };
 
-export const businessNotFound = () => html(404, "Not found", "<p>That business is not on your account.</p>");
+export const businessNotFound = () =>
+  messagePage(404, "Not found", "That business or location is not on your account.", {
+    action: ["/account", "Open your inbox"],
+  });

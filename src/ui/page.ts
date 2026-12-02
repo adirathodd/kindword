@@ -1,6 +1,7 @@
 // The page shell every server-rendered page uses (owner inbox, owner account, operator, legal and SMS pages): the
-// security headers, the one stylesheet (src/ui/styles.ts) and three layouts. Pages are plain HTML with no scripts,
-// and every value is escaped.
+// security headers, the one stylesheet (src/ui/styles.ts), three layouts and the message page. Pages are plain HTML
+// that works with no script (top-bar pages add public/owner/app.js), and every value is escaped.
+import { altLinks } from "./components";
 import { escapeHtml as e } from "./escape";
 import { PAGE_CSS } from "./styles";
 
@@ -47,3 +48,29 @@ export const html = (
 
 export const redirect = (location: string, extra: Record<string, string> = {}) =>
   new Response(null, { status: 303, headers: { "Cache-Control": "no-store", Location: location, ...extra } });
+
+// A short message on the branded sign-in card, for every "you can't be here" moment: signed out, not allowed, not
+// found, too many tries, a used link. What happened in one sentence, then the way on: an optional primary action
+// (a plain path) and other ways in.
+export const messagePage = (
+  status: number,
+  title: string,
+  text: string,
+  o: {
+    action?: [string, string];
+    links?: [string, string][];
+    back?: [string, string];
+    headers?: Record<string, string>;
+  } = {},
+) =>
+  html(
+    status,
+    title,
+    `<p class="lede">${e(text)}</p>${
+      o.action
+        ? `<form method="get" action="${e(o.action[0])}"><button type="submit" class="primary">${e(o.action[1])}</button></form>`
+        : ""
+    }${o.links?.length ? altLinks(o.links) : ""}`,
+    o.headers ?? {},
+    { back: o.back ?? ["/", "Back to Kindword"] },
+  );

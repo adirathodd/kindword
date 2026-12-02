@@ -2,9 +2,9 @@
 // must belong to the session's location; the location never comes from the request.
 import { getOwnerSession, inboxBaseUrl } from "../../../../inbox/auth";
 import { decide, type Decision } from "../../../../inbox/inbox";
-import { SESSION_COOKIE, signedOutPage } from "../../../../inbox/http";
+import { SESSION_COOKIE, notAllowedPage, signedOutPage } from "../../../../inbox/http";
 import { UUID_RE, readCookie, sameOrigin } from "../../../../web/request";
-import { html, redirect } from "../../../../ui/page";
+import { messagePage, redirect } from "../../../../ui/page";
 
 // The inbox sends the reply box with Approve: what is in it is approved (an edit when it changed, see decide).
 function parse(form: FormData): Decision | null {
@@ -27,11 +27,19 @@ function parse(form: FormData): Decision | null {
 }
 
 export async function POST(req: Request, ctx: RouteContext<"/inbox/drafts/[id]">) {
-  if (!sameOrigin(req, inboxBaseUrl())) return html(403, "Not allowed", "<p>Please use your inbox page.</p>");
+  if (!sameOrigin(req, inboxBaseUrl())) return notAllowedPage("Please use your inbox page.");
   const session = await getOwnerSession(readCookie(req, SESSION_COOKIE));
   if (!session) return signedOutPage();
   const decision = parse(await req.formData().catch(() => new FormData()));
-  if (!decision) return html(400, "Something went wrong", '<p><a href="/inbox">Back to your inbox</a></p>');
+  if (!decision)
+    return messagePage(
+      400,
+      "Something went wrong",
+      "That action did not come through. Go back to your inbox and try again.",
+      {
+        action: ["/inbox", "Back to your inbox"],
+      },
+    );
   const { id } = await ctx.params;
   const result = await decide(session, id, decision);
   // Done: /inbox opens the next waiting draft. Not done: the same draft stays open.

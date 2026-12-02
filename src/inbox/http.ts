@@ -1,9 +1,19 @@
 // HTTP pieces of the owner inbox (SPEC FR-13, FR-14): the session cookie and the inbox pages. The page shell, the
 // stylesheet and the components are shared (src/ui); request helpers live in src/web/request.ts. Review text is
 // untrusted and always escaped.
-import { appBar, careNote, chip, notice as noticeLine, stars, switcher, tabs, type NavItem } from "../ui/components";
+import {
+  altLinks,
+  appBar,
+  careNote,
+  chip,
+  notice as noticeLine,
+  stars,
+  switcher,
+  tabs,
+  type NavItem,
+} from "../ui/components";
 import { escapeHtml as e } from "../ui/escape";
-import { html } from "../ui/page";
+import { html, messagePage } from "../ui/page";
 import { cookieHeader } from "../web/request";
 import { MAX_REPLY_CHARS, type Inbox, type InboxContext, type InboxItem } from "./inbox";
 
@@ -219,12 +229,22 @@ export const otherLocationPage = (locationId: string) =>
   html(
     200,
     "This email is for another location",
-    `<p>You are signed in to the reply inbox of a different location.</p><form method="post" action="/account/inbox/${e(locationId)}"><button type="submit" class="primary">Open this location's inbox</button></form><p>This needs you to be signed in to your account. <a href="/account/sign-in">Sign in to your account</a>, or <a href="/inbox">go back to the inbox you are signed in to</a>.</p>`,
+    `<p class="lede">You are signed in to the reply inbox of a different location. Opening this one needs you to be signed in to your account.</p><form method="post" action="/account/inbox/${e(locationId)}"><button type="submit" class="primary">Open this location's inbox</button></form>${altLinks(
+      [
+        ["/account/sign-in", "Sign in to your account"],
+        ["/inbox", "Go back to the inbox you are signed in to"],
+      ],
+    )}`,
+    {},
+    { back: ["/inbox", "Back to your inbox"] },
   );
 
+// Every inbox request without a valid session: the inbox page, a draft decision (also from the page-swap script).
 export const signedOutPage = () =>
-  html(
-    401,
-    "Sign in to see your replies",
-    '<p>Your sign-in has ended. <a href="/account/sign-in">Sign in to your account</a>, or <a href="/account/sign-in/link">get a sign-in link by email</a>.</p>',
-  );
+  messagePage(401, "Sign in to see your replies", "Your sign-in has ended. Sign in again to see your review replies.", {
+    action: ["/account/sign-in", "Sign in"],
+    links: [["/account/sign-in/link", "Email me a sign-in link"]],
+  });
+
+export const notAllowedPage = (text: string) =>
+  messagePage(403, "Not allowed", text, { back: ["/inbox", "Back to your inbox"] });
