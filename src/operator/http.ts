@@ -6,6 +6,7 @@ import { notAllowed } from "../accounts/http";
 import { cookieHeader, html, readCookie, redirect, sameOrigin } from "../inbox/http";
 import { getOperatorSession, operatorConfigFromEnv, type OperatorSession } from "./auth";
 import { LANGUAGES, VERTICALS, type BusinessInput, type Fields, type LocationInput } from "./businesses";
+import { statusSection, type StatusErrors } from "./statusSection";
 
 export const OPERATOR_COOKIE = "operator_session";
 export const operatorCookie = (secret: string, expiresAt: Date, baseUrl: string) =>
@@ -334,6 +335,8 @@ export const businessPage = (
     newLocationErrors?: Errors<LocationInput>;
     editing?: { id: string; values: LocValues; errors: Errors<LocationInput> };
     link?: { values: LinkValues; errors: LinkErrors };
+    statusErrors?: StatusErrors;
+    status?: number;
   } = {},
 ) => {
   if (b.status === "offboarded") return page(200, biz.name || "Business", readOnlyBusiness(b, biz));
@@ -349,7 +352,7 @@ export const businessPage = (
     })
     .join("");
   return page(
-    fieldErrors || opts.link ? 400 : 200,
+    opts.status ?? (fieldErrors || opts.link || opts.statusErrors ? 400 : 200),
     biz.name || "Business",
     `${opts.notice ? `<p class="notice" role="status">${e(opts.notice)}</p>` : ""}${
       fieldErrors ? formError(FIX) : ""
@@ -362,6 +365,9 @@ export const businessPage = (
       "new",
       opts.newLocation ?? locValues(),
       opts.newLocationErrors,
-    )}<button type="submit">Add location</button></form>${loginsSection(b, opts.link)}`,
+    )}<button type="submit">Add location</button></form>${loginsSection(b, opts.link)}${statusSection(
+      b,
+      opts.statusErrors,
+    )}`,
   );
 };
