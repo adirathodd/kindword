@@ -23,6 +23,7 @@ async function load(ctx: Ctx) {
     businessId: b.id,
     businessName: b.name,
     location: { id: location.id, name: location.name },
+    status: b.status,
     attestations: b.attestations,
   };
   return { b, data };

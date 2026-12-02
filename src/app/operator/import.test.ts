@@ -140,6 +140,12 @@ describe("consent attestation and CSV upload", () => {
     const empty = await (await upload.GET(get(cookie), ctx({ id, locationId }))).text();
     expect(empty).toContain("consent attestation on the business page first");
     expect(empty).not.toContain('type="file"');
+    // A stale or scripted post with no attestation on file is refused (400), and nothing is imported.
+    const stale = await upload.POST(
+      multipart(uploadForm("00000000-0000-4000-8000-000000000abc", HEADER), { cookie }),
+      ctx({ id, locationId }),
+    );
+    expect(stale.status).toBe(400);
 
     // The business page links to the upload page and has the attestation form.
     const bizPage = await (await business.GET(get(cookie), ctx({ id }))).text();
@@ -168,7 +174,10 @@ describe("consent attestation and CSV upload", () => {
 
     const form = await (await upload.GET(get(cookie), ctx({ id, locationId }))).text();
     expect(form).toContain('enctype="multipart/form-data"');
-    expect(form).toContain(`<option value="${att.id}" selected>2026-11-20 · ATT-&lt;7&gt;</option>`);
+    expect(form).toContain(
+      `<option value="">Choose…</option><option value="${att.id}">2026-11-20 · ATT-&lt;7&gt;</option>`,
+    );
+    expect(form).toContain("Nothing is sent until the business is live.");
 
     const day = recent();
     const csv = [

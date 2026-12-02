@@ -22,7 +22,11 @@ export async function POST(req: Request, ctx: RouteContext<"/operator/businesses
     const input = parseAttestationInput(f);
     if (!input.ok)
       return businessPage(b, bizValues(b), { attestation: { values: attestationValues(f), errors: input.errors } });
-    if (!(await addAttestation(session, id, input.value))) return notFound();
+    if (!(await addAttestation(session, id, input.value))) {
+      // Offboarded (or deleted) between the read above and the locked insert.
+      const now = await getBusiness(id);
+      return now ? offboardedPage(now, bizValues(now)) : notFound();
+    }
     return seeOther(`/operator/businesses/${id}?saved=attestation`);
   });
 }

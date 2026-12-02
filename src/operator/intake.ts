@@ -10,7 +10,8 @@ import { importCsv, type ImportResult, type RowResult } from "../intake/importCs
 import type { OperatorSession } from "./auth";
 import type { Fields } from "./businesses";
 
-export const MAX_CSV_BYTES = 1_000_000; // about 10,000 rows; well under Vercel's 4.5 MB request limit
+// About 2,500 rows. Each row is its own transaction, so this keeps one upload well inside the function time limit.
+export const MAX_CSV_BYTES = 250_000;
 const MAX_REF = 200;
 const MAX_LIST = 1000;
 const MAX_WORDING = 100;
@@ -138,7 +139,8 @@ export async function parseUploadForm(
   const file = fd.get("file");
   let csv = "";
   if (!file || typeof file === "string" || file.size === 0) errors.file = "Choose a CSV file that has rows in it.";
-  else if (file.size > MAX_CSV_BYTES) errors.file = "Keep the file under 1 MB. Split a longer list into several files.";
+  else if (file.size > MAX_CSV_BYTES)
+    errors.file = "Keep the file under 250 KB (about 2,500 rows). Split a longer list into several files.";
   else {
     csv = (await file.text()).replace(/^﻿/, "");
     if (!csv.trim()) errors.file = "Choose a CSV file that has rows in it.";
@@ -185,7 +187,18 @@ export async function uploadCsv(
     // importCsv's row errors carry only the row number and a Postgres code (no row values).
     const m = /row (\d+) failed/.exec(e instanceof Error ? e.message : "");
     if (!m) throw e;
-    return { ok: false, error: "row_failed", row: Number(m[1]) };
+    const row = Number(m[1]);
+    // Rows before this one are stored, so the upload is audited even though it stopped.
+    await db.insert(auditLog).values({
+      locationId,
+      entity: "location",
+      entityId: locationId,
+      action: "csv_import_stopped",
+      actor: actor(session),
+      detail: `attestation=${input.attestationId} row=${row}`,
+      at: opts.now ?? new Date(),
+    });
+    return { ok: false, error: "row_failed", row };
   }
   if (result.ok) {
     const c = countRows(result.rows);

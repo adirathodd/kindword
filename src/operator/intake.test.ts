@@ -206,6 +206,44 @@ describe("uploadCsv", () => {
     expect(await db.select().from(s.visits).where(eq(s.visits.locationId, locationId))).toHaveLength(2);
   });
 
+  it("reports a row that fails in the database with its number, keeps earlier rows and audits the stop", async () => {
+    const { businessId, locationId } = await create();
+    const attestationId = await attested(businessId);
+    const day = recent();
+    let calls = 0;
+    // The second row's transaction fails the way a constraint error would; everything else is the real database.
+    const failing = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === "transaction")
+          return (fn: Parameters<typeof db.transaction>[0]) =>
+            ++calls === 2
+              ? Promise.reject(Object.assign(new Error("boom"), { code: "23514" }))
+              : target.transaction(fn);
+        const v = Reflect.get(target, prop, receiver);
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    });
+    const r = await uploadCsv(
+      SESSION,
+      businessId,
+      locationId,
+      {
+        attestationId,
+        consentWordingVersion: "v1",
+        csv: csvOf(`A,,a@example.test,${day},,,`, `B,,b@example.test,${day},,,`, `C,,c@example.test,${day},,,`),
+      },
+      {},
+      failing,
+    );
+    expect(r).toEqual({ ok: false, error: "row_failed", row: 3 });
+    expect(await db.select().from(s.customers).where(eq(s.customers.locationId, locationId))).toHaveLength(1);
+    const [audit] = await db
+      .select()
+      .from(s.auditLog)
+      .where(and(eq(s.auditLog.entityId, locationId), eq(s.auditLog.action, "csv_import_stopped")));
+    expect(audit.detail).toBe(`attestation=${attestationId} row=3`);
+  });
+
   it("refuses a location of another business, and reports file-level problems without importing", async () => {
     const a = await create("Intake Test A");
     const b = await create("Intake Test B");

@@ -455,6 +455,7 @@ export type ImportPageData = {
   businessId: string;
   businessName: string;
   location: { id: string; name: string };
+  status: string;
   attestations: Attestation[];
 };
 
@@ -470,27 +471,32 @@ export const importPage = (
   opts: { values?: UploadValues; errors?: UploadErrors; status?: number } = {},
 ) => {
   const errors = opts.errors ?? {};
-  const values = opts.values ?? { attestationId: d.attestations[0]?.id ?? "", consentWordingVersion: "" };
+  const values = opts.values ?? { attestationId: "", consentWordingVersion: "" };
+  const hasErrors = Object.keys(errors).length > 0;
+  const status = opts.status ?? (hasErrors ? 400 : 200);
   const intro = `${backToBusiness(d)}<p>Columns, in any order: ${COLUMNS.map((c) => `<code>${e(c)}</code>`).join(
     ", ",
-  )}. Dates as YYYY-MM-DD or M/D/YYYY, in this location's time zone. A phone number is kept only with its own consent record (consent_method, consent_date and evidence_ref); otherwise the row is kept for email only, or rejected if it has no email. Uploading the same file again adds nothing twice. Nothing is sent until the business is live.</p>`;
+  )}. Dates as YYYY-MM-DD or M/D/YYYY, in this location's time zone. A phone number is kept only with its own consent record (consent_method, consent_date and evidence_ref); otherwise the row is kept for email only, or rejected if it has no email. Uploading the same file again adds nothing twice.${
+    d.status === "live"
+      ? " This business is live: review requests for these visits go out on schedule."
+      : " Nothing is sent until the business is live."
+  }</p>`;
   if (!d.attestations.length)
     return page(
-      opts.status ?? 200,
+      status,
       importTitle(d),
       `${intro}<p class="empty">Record the owner's consent attestation on the business page first. Each upload names the attestation that covers its list.</p>`,
     );
-  const options = d.attestations
+  const options = `<option value="">Choose…</option>${d.attestations
     .map(
       (a) =>
         `<option value="${e(a.id)}"${a.id === values.attestationId ? " selected" : ""}>${e(
           `${ymd(a.signedAt)} · ${a.documentRef}`,
         )}</option>`,
     )
-    .join("");
-  const hasErrors = Object.keys(errors).length > 0;
+    .join("")}`;
   return page(
-    opts.status ?? (hasErrors ? 400 : 200),
+    status,
     importTitle(d),
     `${intro}${formError(errors.form ?? (hasErrors ? FIX : null))}<form method="post" enctype="multipart/form-data" action="/operator/businesses/${e(
       d.businessId,
@@ -508,7 +514,7 @@ export const importPage = (
         error: errors.consentWordingVersion,
       },
     )}${field("up-file", "CSV file", (a) => `<input type="file" name="file" accept=".csv,text/csv"${a} required>`, {
-      hint: `Up to ${MAX_CSV_BYTES / 1_000_000} MB.`,
+      hint: `Up to ${MAX_CSV_BYTES / 1000} KB (about 2,500 rows).`,
       error: errors.file,
     })}<button type="submit" class="primary">Upload</button></form>`,
   );
