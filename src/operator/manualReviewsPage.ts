@@ -124,7 +124,11 @@ export function manualReviewPage(
       opts.formError ? alert(FORM_ERRORS[opts.formError]) : ""
     }<p>Use this while the location is not connected to Google. Copy one new review from the business's Google profile. It gets a reply draft for the owner to approve, just like a review read from Google, and a review of 2 stars or lower also gets the owner's immediate email.</p><p class="meta">Add only reviews the business has not replied to. The review and its draft are deleted 30 days after you add it.</p>${
       t.status === "paused"
-        ? '<p class="meta">This business is paused: a review added now gets its reply draft only after the business is resumed.</p>'
+        ? '<p class="meta">This business is paused: a review added now gets its reply draft only after the business is resumed. The owner&#39;s email for a review of 2 stars or lower still goes out.</p>'
+        : ""
+    }${
+      t.googleLinked
+        ? '<p class="meta">This location was connected to Google, but the connection is not working now. Once it is reconnected, Google&#39;s copy of a review added here is read again and gets a second draft: reject the duplicate in the inbox then.</p>'
         : ""
     }${reviewForm(t, opts.values ?? emptyManualReview, errors)}`,
     {},

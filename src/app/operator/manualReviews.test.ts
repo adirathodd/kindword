@@ -204,6 +204,15 @@ describe("manual review paste routes", () => {
     expect(polledBody).not.toContain('name="rating"');
     expect((await reviewsRoute.POST(post(form(), { cookie }), ctx(polled))).status).toBe(409);
     expect(await reviewsAt(polled.locationId)).toEqual([]);
+
+    // A failed connection: pasting is open again, with a warning about the second draft after reconnecting.
+    await db
+      .update(s.oauthTokens)
+      .set({ status: "refresh_failed" })
+      .where(eq(s.oauthTokens.locationId, polled.locationId));
+    const failedBody = await (await reviewsRoute.GET(get(cookie), ctx(polled))).text();
+    expect(failedBody).toContain('name="rating"');
+    expect(failedBody).toContain("gets a second draft");
   });
 
   it("does not find a location through another business", async () => {

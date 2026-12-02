@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { db } from "../db/client";
 import * as s from "../db/schema";
 import type { DraftModel } from "../ai/provider";
+import type { EmailMessage, EmailProvider } from "../email/provider";
+import { sendLowRatingAlerts } from "../notifications/ownerEmails";
 import { draftPendingReviews } from "../reviews/draft";
 import { purgeExpiredReviews } from "../reviews/purge";
 import {
@@ -37,10 +39,14 @@ const good = (over: Record<string, string> = {}) =>
     ...over,
   });
 
-async function setup(status: "onboarding" | "live" | "paused" | "offboarded" = "live", name = "Manual Paste Test Co") {
+async function setup(
+  status: "onboarding" | "live" | "paused" | "offboarded" = "live",
+  name = "Manual Paste Test Co",
+  ownerEmail: string | null = null,
+) {
   const [b] = await db
     .insert(s.businesses)
-    .values({ name, vertical: "plumbing", status })
+    .values({ name, vertical: "plumbing", status, ownerEmail })
     .returning({ id: s.businesses.id });
   businessIds.push(b.id);
   const [l] = await db
@@ -128,9 +134,28 @@ describe("manualReviewId", () => {
     expect(id.startsWith(MANUAL_REVIEW_PREFIX)).toBe(true);
     expect(id).toMatch(/^manual:[0-9a-f]{64}$/);
     expect(manualReviewId(loc, input())).toBe(id);
-    for (const over of [{ rating: 5 }, { reviewerName: null }, { text: "Other" }, { postedOn: null }])
+    for (const over of [{ rating: 5 }, { reviewerName: null }, { text: "Other" }])
       expect(manualReviewId(loc, input(over))).not.toBe(id);
     expect(manualReviewId("00000000-0000-4000-8000-000000000002", input())).not.toBe(id);
+  });
+
+  it("matches a re-paste with other spacing, name case or a date added later", () => {
+    const loc = "00000000-0000-4000-8000-000000000001";
+    const id = manualReviewId(loc, input());
+    for (const over of [
+      { text: "Fast  and\ntidy   work." },
+      { reviewerName: "PAT Q." },
+      { postedOn: null },
+      { postedOn: new Date("2026-11-29T12:00:00Z") },
+    ])
+      expect(manualReviewId(loc, input(over))).toBe(id);
+  });
+
+  it("tells apart two star-only reviews with the same rating and name by their date", () => {
+    const loc = "00000000-0000-4000-8000-000000000001";
+    const a = manualReviewId(loc, input({ text: null }));
+    expect(manualReviewId(loc, input({ text: null, postedOn: new Date("2026-11-01T12:00:00Z") }))).not.toBe(a);
+    expect(manualReviewId(loc, input({ text: "  " }))).toBe(a);
   });
 });
 
@@ -207,13 +232,19 @@ describe("pasteReview", () => {
       ok: false,
       reason: "polled",
     });
-    expect((await manualReviewTarget(polled.businessId, polled.locationId))?.polled).toBe(true);
+    expect(await manualReviewTarget(polled.businessId, polled.locationId)).toMatchObject({
+      polled: true,
+      googleLinked: false,
+    });
 
     await db
       .update(s.oauthTokens)
       .set({ status: "refresh_failed" })
       .where(eq(s.oauthTokens.locationId, polled.locationId));
-    expect((await manualReviewTarget(polled.businessId, polled.locationId))?.polled).toBe(false);
+    expect(await manualReviewTarget(polled.businessId, polled.locationId)).toMatchObject({
+      polled: false,
+      googleLinked: true, // the page warns about a second draft after reconnecting
+    });
     expect((await pasteReview(SESSION, polled.businessId, polled.locationId, input(), { now: NOW })).ok).toBe(true);
 
     const noGoogleId = await setup();
@@ -275,13 +306,48 @@ describe("a pasted review downstream", () => {
     expect(drafts).toEqual([{ reviewId: a.reviewId, status: "awaiting_owner" }]);
   });
 
+  it("is drafted once the paused business is resumed", async () => {
+    const { businessId, locationId } = await setup("paused");
+    const r = await pasteReview(SESSION, businessId, locationId, input(), { now: NOW });
+    expect(r).toMatchObject({ ok: true, paused: true });
+    if (!r.ok) return;
+    await draftPendingReviews(model, { now: NOW, locationId });
+    expect(await db.select().from(s.replyDrafts).where(eq(s.replyDrafts.reviewId, r.reviewId))).toHaveLength(0);
+    await db.update(s.businesses).set({ status: "live" }).where(eq(s.businesses.id, businessId));
+    await draftPendingReviews(model, { now: NOW, locationId });
+    expect(await db.select().from(s.replyDrafts).where(eq(s.replyDrafts.reviewId, r.reviewId))).toHaveLength(1);
+  });
+
+  it("gets the owner's immediate email when it has 2 stars or fewer, with no review text or name", async () => {
+    const { businessId, locationId } = await setup("live", "Manual Paste Test Low", "owner-paste@example.test");
+    const r = await pasteReview(
+      SESSION,
+      businessId,
+      locationId,
+      input({ rating: 1, text: "Never again.", reviewerName: "Quinlan Z." }),
+      {
+        now: NOW,
+      },
+    );
+    if (!r.ok) throw new Error("paste failed");
+    const sent: EmailMessage[] = [];
+    const email: EmailProvider = { send: async (m: EmailMessage) => void sent.push(m) };
+    await sendLowRatingAlerts({ email, baseUrl: "https://app.example.test", now: NOW });
+    const mine = sent.filter((m) => m.idempotencyKey?.includes(locationId));
+    expect(mine).toHaveLength(1);
+    expect(mine[0].to).toBe("owner-paste@example.test");
+    expect(JSON.stringify(mine[0])).not.toMatch(/Never again|Quinlan/);
+  });
+
   it("is purged with its drafts 30 days after it was pasted", async () => {
     const { businessId, locationId } = await setup();
-    const r = await pasteReview(SESSION, businessId, locationId, input(), {
-      now: new Date(NOW.getTime() - 31 * 86_400_000),
-    });
+    const pastedAt = new Date(NOW.getTime() - 31 * 86_400_000);
+    const r = await pasteReview(SESSION, businessId, locationId, input(), { now: pastedAt });
     if (!r.ok) throw new Error("paste failed");
+    await draftPendingReviews(model, { now: pastedAt, locationId });
+    expect(await db.select().from(s.replyDrafts).where(eq(s.replyDrafts.reviewId, r.reviewId))).toHaveLength(1);
     await purgeExpiredReviews({ now: NOW });
     expect(await db.select().from(s.reviews).where(eq(s.reviews.id, r.reviewId))).toHaveLength(0);
+    expect(await db.select().from(s.replyDrafts).where(eq(s.replyDrafts.reviewId, r.reviewId))).toHaveLength(0);
   });
 });

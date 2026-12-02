@@ -73,11 +73,15 @@ export function parseManualReview(f: Fields, now: Date = new Date()): Parsed {
   return { ok: true, value: { rating, reviewerName, text, postedOn } };
 }
 
-// Same review, same ID: the location and every field the operator copied, so a second paste is a no-op.
+// Same review, same ID, so a second paste is a no-op: the location, rating, reviewer name (case-insensitive) and the
+// text with its whitespace collapsed, so a re-paste with other line breaks or spacing still matches. The date counts
+// only for a review with no text: it is optional and often missing on the first paste, but it tells apart two
+// star-only reviews with the same rating and name.
 export function manualReviewId(locationId: string, r: ManualReviewInput) {
-  const day = r.postedOn ? r.postedOn.toISOString().slice(0, 10) : "";
+  const text = oneLine(r.text ?? "");
+  const day = !text && r.postedOn ? r.postedOn.toISOString().slice(0, 10) : "";
   const h = createHash("sha256")
-    .update(JSON.stringify([locationId, r.rating, r.reviewerName ?? "", r.text ?? "", day]))
+    .update(JSON.stringify([locationId, r.rating, (r.reviewerName ?? "").toLowerCase(), text, day]))
     .digest("hex");
   return MANUAL_REVIEW_PREFIX + h;
 }
@@ -89,6 +93,9 @@ export type ManualReviewTarget = {
   locationId: string;
   locationName: string;
   polled: boolean; // the poll reads this location, so pasting is refused
+  // Not polled now, but tied to Google (a Google location ID or a token that failed or was revoked): once reconnected,
+  // the poll reads its reviews again, so the page warns that a pasted one will then get a second draft.
+  googleLinked: boolean;
 };
 
 // A location the poll reads: the same test as pollReviews' targets (Google location ID and an active, unrevoked token).
@@ -121,16 +128,25 @@ export async function manualReviewTarget(
       status: businesses.status,
       locationId: locations.id,
       locationName: locations.name,
+      googleLocationId: locations.googleLocationId,
     })
     .from(locations)
     .innerJoin(businesses, eq(businesses.id, locations.businessId))
     .where(and(eq(locations.id, locationId), eq(locations.businessId, businessId)));
   if (!t) return null;
-  return { ...t, polled: (await polledLocation(db, locationId)).length > 0 };
+  const { googleLocationId, ...rest } = t;
+  const polled = (await polledLocation(db, locationId)).length > 0;
+  const token = await db
+    .select({ id: oauthTokens.id })
+    .from(oauthTokens)
+    .where(eq(oauthTokens.locationId, locationId))
+    .limit(1);
+  return { ...rest, polled, googleLinked: !polled && (googleLocationId !== null || token.length > 0) };
 }
 
 export type PasteResult =
-  { ok: true; reviewId: string } | { ok: false; reason: "not_found" | "offboarded" | "polled" | "duplicate" };
+  | { ok: true; reviewId: string; paused: boolean } // paused: drafting waits until the business is resumed
+  | { ok: false; reason: "not_found" | "offboarded" | "polled" | "duplicate" };
 
 export async function pasteReview(
   session: OperatorSession,
@@ -178,6 +194,6 @@ export async function pasteReview(
       detail: "source=manual",
       at: now,
     });
-    return { ok: true, reviewId: added.id } as const;
+    return { ok: true, reviewId: added.id, paused: biz.status === "paused" } as const;
   });
 }

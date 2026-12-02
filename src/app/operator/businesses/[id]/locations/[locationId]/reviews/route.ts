@@ -34,7 +34,7 @@ export async function POST(req: Request, ctx: Ctx) {
     const r = await pasteReview(session, id, locationId, input.value);
     if (r.ok)
       return redirect(
-        `/operator/businesses/${id}/locations/${locationId}/reviews?saved=${t.status === "paused" ? "reviewPaused" : "review"}`,
+        `/operator/businesses/${id}/locations/${locationId}/reviews?saved=${r.paused ? "reviewPaused" : "review"}`,
       );
     if (r.reason === "not_found") return notFound();
     // Re-read: the business may have been offboarded or connected since the first check.
