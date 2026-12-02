@@ -22,6 +22,7 @@ export async function POST(req: Request) {
     { config },
   );
   if (r.ok) return redirect("/operator", { "Set-Cookie": operatorCookie(r.secret, r.expiresAt, baseUrl) });
+  if (r.reason === "disabled") return signInPage({ disabled: true });
   if (r.reason === "limited")
     return signInPage({ email: f.get("email"), error: "Too many attempts. Try again in 15 minutes.", status: 429 });
   return signInPage({

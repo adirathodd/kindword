@@ -9,6 +9,7 @@ import * as s from "../../db/schema";
 import { TOTP_PERIOD_S, generateTotpSecret, totpCode } from "../../operator/totp";
 import * as location from "./businesses/[id]/locations/[locationId]/route";
 import * as locations from "./businesses/[id]/locations/route";
+import * as logins from "./businesses/[id]/logins/route";
 import * as business from "./businesses/[id]/route";
 import * as newBusiness from "./businesses/new/route";
 import * as home from "./route";
@@ -117,6 +118,13 @@ describe("operator sign-in", () => {
     expect(cross.status).toBe(403);
   });
 
+  it("uses the brand's sign-in layout: the wordmark, a back link and one card", async () => {
+    const body = await (await signIn.GET()).text();
+    expect(body).toContain('<body class="auth">');
+    expect(body).toContain('class="wordmark"');
+    expect(body).toContain('<div class="panel"><a class="back" href="/">');
+  });
+
   it("signs out", async () => {
     const cookie = await signedIn();
     expect((await home.GET(get(cookie))).status).toBe(200);
@@ -143,6 +151,7 @@ describe("access control", () => {
         await business.POST(post(bizForm(), { cookie }), ctx({ id })),
         await locations.POST(post({}, { cookie }), ctx({ id })),
         await location.POST(post({}, { cookie }), ctx({ id, locationId: id })),
+        await logins.POST(post({}, { cookie }), ctx({ id })),
       ];
       for (const r of responses) {
         expect(r.status, cookie).toBe(303);
@@ -196,6 +205,10 @@ describe("businesses and locations", () => {
     expect(body).toContain("Google review link");
     expect(body).toContain("Choose English, Spanish or both.");
     expect(body).toContain('value="Route Test Bad"'); // keeps what was typed
+    // BRAND.md: the error sits under its field, in the error style, tied to the field
+    expect(body).toContain('aria-invalid="true" autofocus');
+    expect(body).toContain('<p class="field-error" id="l-reviewLink-error">');
+    expect(body).toContain('<p class="field-error" id="b-languages-error">');
     expect(await db.select().from(s.businesses).where(eq(s.businesses.name, "Route Test Bad"))).toEqual([]);
   });
 
@@ -248,5 +261,64 @@ describe("businesses and locations", () => {
     const cookie = await signedIn();
     for (const id of ["00000000-0000-4000-8000-00000000beef", "nope"])
       expect((await business.GET(get(cookie), ctx({ id }))).status).toBe(404);
+  });
+});
+
+describe("owner logins and offboarded businesses", () => {
+  it("links a business in onboarding to an existing login, with an authorization reference", async () => {
+    const cookie = await signedIn();
+    const own = await created(cookie, { name: "Route Test Own" });
+    const email = `owner.${Date.now()}@route-test.example.test`;
+    await db.insert(s.ownerAccounts).values({
+      businessId: own,
+      name: "Pat Owner",
+      email,
+      normalizedEmail: email,
+      passwordHash: "not-a-real-hash",
+      termsVersion: "test",
+      termsAcceptedAt: new Date(),
+    });
+    const id = await created(cookie, { name: "Route Test Second" });
+
+    const noRef = await logins.POST(post({ email, authorizationRef: "" }, { cookie }), ctx({ id }));
+    expect(noRef.status).toBe(400);
+    expect(await noRef.text()).toContain('id="link-authorizationRef-error"');
+    const unknown = await logins.POST(
+      post({ email: "nobody@route-test.example.test", authorizationRef: "Doc 9" }, { cookie }),
+      ctx({ id }),
+    );
+    expect(await unknown.text()).toContain("No Kindword login uses this email.");
+
+    const ok = await logins.POST(post({ email, authorizationRef: "Doc 9" }, { cookie }), ctx({ id }));
+    expect(ok.headers.get("location")).toBe(`/operator/businesses/${id}?saved=login`);
+    const page = await (await business.GET(get(cookie), ctx({ id }))).text();
+    expect(page).toContain(`<li>${email}</li>`);
+  });
+
+  it("shows an offboarded business read-only and refuses every form post (409)", async () => {
+    const cookie = await signedIn();
+    const id = await created(cookie, { name: "Route Test Gone" });
+    const [loc] = await db.select().from(s.locations).where(eq(s.locations.businessId, id));
+    await db.update(s.businesses).set({ status: "offboarded" }).where(eq(s.businesses.id, id));
+
+    const view = await (await business.GET(get(cookie), ctx({ id }))).text();
+    expect(view).toContain("read-only");
+    expect(view).not.toContain('<form method="post" action="/operator/businesses/');
+    const posts = [
+      await business.POST(post(bizForm({ name: "Route Test Revived" }), { cookie }), ctx({ id })),
+      await locations.POST(
+        post({ name: "New", reviewLink: "https://g.page/r/n/review", timezone: "America/New_York" }, { cookie }),
+        ctx({ id }),
+      ),
+      await location.POST(
+        post({ name: "Moved", reviewLink: "https://g.page/r/m/review", timezone: "America/New_York" }, { cookie }),
+        ctx({ id, locationId: loc.id }),
+      ),
+      await logins.POST(post({ email: "x@route-test.example.test", authorizationRef: "Doc" }, { cookie }), ctx({ id })),
+    ];
+    for (const r of posts) expect(r.status).toBe(409);
+    const [b] = await db.select().from(s.businesses).where(eq(s.businesses.id, id));
+    expect(b.name).toBe("Route Test Gone");
+    expect(await db.select().from(s.locations).where(eq(s.locations.businessId, id))).toHaveLength(1);
   });
 });

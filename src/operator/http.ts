@@ -31,8 +31,6 @@ export async function formFields(req: Request): Promise<Fields> {
   };
 }
 
-export const notFound = () => html(404, "Not found", '<p><a href="/operator">Back to businesses</a></p>');
-
 // Every operator page and form goes through this: a valid operator session, and for posts, a same-origin request.
 export async function requireOperator(
   req: Request,
@@ -45,35 +43,82 @@ export async function requireOperator(
 }
 
 // ---- pages ----------------------------------------------------------------------------------------------------
+// docs/BRAND.md: sign-in uses the narrow auth card; other pages are one column with a back link and Sign out on top,
+// errors under their field (error colours, aria-invalid, aria-describedby) and status as a chip.
 
-const err = (msg: string | null | undefined) => (msg ? `<p class="notice error" role="alert">${e(msg)}</p>` : "");
-const fieldErr = (msg: string | undefined) => (msg ? `<span class="meta" role="alert">${e(msg)}</span>` : "");
-const input = (name: string, label: string, value: string, extra = "", error?: string) =>
-  `<p><label class="stack">${e(label)}<input type="text" name="${name}" value="${e(value)}"${extra}>${fieldErr(error)}</label></p>`;
-const area = (name: string, label: string, value: string, hint: string, error?: string) =>
-  `<p><label class="stack">${e(label)}<span class="meta">${e(hint)}</span><textarea name="${name}">${e(value)}</textarea>${fieldErr(error)}</label></p>`;
-const nav = `<p class="meta"><a href="/operator">Businesses</a></p>`;
-const signOut = `<form method="post" action="/operator/sign-out"><button type="submit">Sign out</button></form>`;
+type FieldOpts = { error?: string | null; hint?: string };
+// One labelled control. id must be unique on the page; the control gets the id and the aria attributes.
+const field = (id: string, label: string, control: (attrs: string) => string, o: FieldOpts = {}) => {
+  const ids = [o.hint && `${id}-hint`, o.error && `${id}-error`].filter(Boolean).join(" ");
+  const attrs = ` id="${id}"${ids ? ` aria-describedby="${ids}"` : ""}${o.error ? ' aria-invalid="true" autofocus' : ""}`;
+  return `<div class="field"><label for="${id}">${e(label)}</label>${
+    o.hint ? `<p class="hint" id="${id}-hint">${e(o.hint)}</p>` : ""
+  }${control(attrs)}${o.error ? `<p class="field-error" id="${id}-error">${e(o.error)}</p>` : ""}</div>`;
+};
+const textInput =
+  (name: string, value: string, extra = "") =>
+  (attrs: string) =>
+    `<input type="text" name="${name}" value="${e(value)}"${extra}${attrs}>`;
+const textArea = (name: string, value: string, max: number) => (attrs: string) =>
+  `<textarea name="${name}" maxlength="${max}"${attrs}>${e(value)}</textarea>`;
+const formError = (msg: string | null | undefined) => (msg ? `<p class="form-error" role="alert">${e(msg)}</p>` : "");
+const FIX = "Fix the fields marked below.";
+
+const top = (back: boolean) =>
+  `<div class="top">${
+    back
+      ? '<a class="back" href="/operator"><span aria-hidden="true">&larr; </span>Back to businesses</a>'
+      : "<span></span>"
+  }<form method="post" action="/operator/sign-out"><button type="submit">Sign out</button></form></div>`;
+const page = (status: number, title: string, body: string, back = true) =>
+  html(status, title, body, {}, undefined, top(back));
+
+export const notFound = () => page(404, "Not found", '<p class="empty">There is no such business or location.</p>');
+
+const SIGN_IN_BACK: [string, string] = ["/", "Back to Kindword"];
+const signInField = (name: string, label: string, type: string, value: string | null, extra: string, desc: boolean) =>
+  `<div class="field"><label for="${name}">${e(label)}</label><input id="${name}" name="${name}" type="${type}"${
+    value === null ? "" : ` value="${e(value)}"`
+  }${extra} required${desc ? ' aria-describedby="form-error"' : ""}></div>`;
 
 export const signInPage = (
   opts: { error?: string | null; email?: string; status?: number; disabled?: boolean } = {},
 ) =>
   opts.disabled
-    ? html(503, "Operator sign-in is not set up", "<p>Operator sign-in is off until it is set up.</p>")
+    ? html(
+        503,
+        "Operator sign-in is not set up",
+        '<p class="lede">Operator sign-in is off until it is set up.</p>',
+        {},
+        { back: SIGN_IN_BACK },
+      )
     : html(
         opts.status ?? (opts.error ? 400 : 200),
         "Operator sign-in",
-        `${err(opts.error)}<form method="post" action="/operator/sign-in">${input(
+        `${opts.error ? `<p class="form-error" id="form-error" role="alert">${e(opts.error)}</p>` : ""}<form method="post" action="/operator/sign-in">${signInField(
           "email",
           "Email",
+          "email",
           opts.email ?? "",
           ' autocomplete="username" maxlength="254"',
-        )}<p><label class="stack">Password<input type="password" name="password" autocomplete="current-password" maxlength="1024" required></label></p>${input(
+          !!opts.error,
+        )}${signInField(
+          "password",
+          "Password",
+          "password",
+          null,
+          ' autocomplete="current-password" maxlength="1024"',
+          !!opts.error,
+        )}${signInField(
           "code",
           "Code from your authenticator app",
+          "text",
           "",
-          ' inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required',
-        )}<div class="row"><button type="submit" class="primary">Sign in</button></div></form>`,
+          ' inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"',
+          !!opts.error,
+        )}<button type="submit" class="primary">Sign in</button></form>`,
+        {},
+        { back: SIGN_IN_BACK },
       );
 
 const STATUS: Record<string, string> = {
@@ -82,12 +127,16 @@ const STATUS: Record<string, string> = {
   paused: "Paused",
   offboarded: "Offboarded",
 };
+const chip = (status: string) => `<span class="chip">${e(STATUS[status] ?? status)}</span>`;
 const verticalLabel = (id: string) => VERTICALS.find((v) => v.id === id)?.label ?? id;
+const languageLabels = (ids: string[]) => ids.map((id) => LANGUAGES.find((l) => l.id === id)?.label ?? id).join(", ");
+const emails = (list: string[], empty: string) =>
+  list.length ? `<ul>${list.map((m) => `<li>${e(m)}</li>`).join("")}</ul>` : `<p class="empty">${e(empty)}</p>`;
 
 export const businessListPage = (
   rows: { id: string; name: string; vertical: string; status: string; locations: number }[],
 ) =>
-  html(
+  page(
     200,
     "Businesses",
     `<p><a href="/operator/businesses/new">Add a business</a></p>${
@@ -95,15 +144,16 @@ export const businessListPage = (
         ? rows
             .map(
               (b) =>
-                `<article><a href="/operator/businesses/${e(b.id)}"><strong>${e(b.name)}</strong></a><p class="meta">${e(
-                  STATUS[b.status] ?? b.status,
+                `<article><a class="name" href="/operator/businesses/${e(b.id)}">${e(b.name)}</a><p class="meta">${chip(
+                  b.status,
                 )} · ${e(verticalLabel(b.vertical))} · ${b.locations === 1 ? "1 location" : `${b.locations} locations`}${
                   b.locations === 0 ? " (add one to finish setup)" : ""
                 }</p></article>`,
             )
             .join("")
         : '<p class="empty">No businesses yet.</p>'
-    }${signOut}`,
+    }`,
+    false,
   );
 
 type BizValues = { name: string; vertical: string; languages: string[]; toneNotes: string; approvedFacts: string };
@@ -131,39 +181,70 @@ export const locValues = (l?: Partial<LocationInput> | null, f?: Fields): LocVal
     ? { name: f.get("name"), reviewLink: f.get("reviewLink"), timezone: f.get("timezone") }
     : { name: l?.name ?? "", reviewLink: l?.reviewLink ?? "", timezone: l?.timezone ?? "America/New_York" };
 
+// US zones (NJ and NYC first); a zone already saved that is not listed stays selectable. The server accepts any IANA
+// zone (parseLocationInput).
+const TIME_ZONES: [string, string][] = [
+  ["America/New_York", "Eastern (New York)"],
+  ["America/Chicago", "Central (Chicago)"],
+  ["America/Denver", "Mountain (Denver)"],
+  ["America/Phoenix", "Mountain, no daylight saving (Phoenix)"],
+  ["America/Los_Angeles", "Pacific (Los Angeles)"],
+  ["America/Anchorage", "Alaska (Anchorage)"],
+  ["Pacific/Honolulu", "Hawaii (Honolulu)"],
+];
+const timeZoneSelect = (name: string, value: string) => (attrs: string) => {
+  const zones = value && !TIME_ZONES.some(([z]) => z === value) ? [[value, value], ...TIME_ZONES] : TIME_ZONES;
+  return `<select name="${name}"${attrs} required>${zones
+    .map(([z, label]) => `<option value="${e(z)}"${z === value ? " selected" : ""}>${e(label)}</option>`)
+    .join("")}</select>`;
+};
+
 function businessFields(v: BizValues, errors: Errors<BusinessInput> = {}) {
   const options = VERTICALS.map(
     (x) => `<option value="${x.id}"${x.id === v.vertical ? " selected" : ""}>${e(x.label)}</option>`,
   ).join("");
   const langs = LANGUAGES.map(
     (l) =>
-      `<label><input type="checkbox" name="languages" value="${l.id}"${v.languages.includes(l.id) ? " checked" : ""}> ${e(l.label)}</label>`,
+      `<label class="check"><input type="checkbox" name="languages" value="${l.id}"${
+        v.languages.includes(l.id) ? " checked" : ""
+      }${errors.languages ? ' aria-invalid="true" aria-describedby="b-languages-error"' : ""}> <span>${e(l.label)}</span></label>`,
   ).join("");
-  return `${input("name", "Business name", v.name, ' maxlength="120" required', errors.name)}<p><label class="stack">Type of home service<select name="vertical" required><option value="">Choose…</option>${options}</select>${fieldErr(
-    errors.vertical,
-  )}</label></p><fieldset><legend>Languages for requests and replies</legend>${langs}${fieldErr(errors.languages)}</fieldset>${area(
-    "toneNotes",
-    "Tone notes",
-    v.toneNotes,
-    "Formal or casual, words to avoid. The reply drafter follows these.",
-    errors.toneNotes,
-  )}${area(
-    "approvedFacts",
-    "Approved facts",
-    v.approvedFacts,
-    "The only business facts a reply may use, such as hours or the phone or email for taking a complaint offline.",
-    errors.approvedFacts,
-  )}`;
+  return `${field("b-name", "Business name", textInput("name", v.name, ' maxlength="120" required'), {
+    error: errors.name,
+  })}${field(
+    "b-vertical",
+    "Type of home service",
+    (a) => `<select name="vertical"${a} required><option value="">Choose…</option>${options}</select>`,
+    { error: errors.vertical },
+  )}<fieldset><legend>Languages for requests and replies</legend>${langs}${
+    errors.languages ? `<p class="field-error" id="b-languages-error">${e(errors.languages)}</p>` : ""
+  }</fieldset>${field("b-toneNotes", "Tone notes", textArea("toneNotes", v.toneNotes, 1000), {
+    hint: "Formal or casual, words to avoid. The reply drafter follows these.",
+    error: errors.toneNotes,
+  })}${field("b-approvedFacts", "Approved facts", textArea("approvedFacts", v.approvedFacts, 2000), {
+    hint: "The only business facts a reply may use, such as hours or the phone or email for taking a complaint offline.",
+    error: errors.approvedFacts,
+  })}`;
 }
 
-function locationFields(v: LocValues, errors: Errors<LocationInput> = {}, prefix = "") {
-  return `${input(`${prefix}name`, "Location name", v.name, ' maxlength="120" required', errors.name)}${input(
-    `${prefix}reviewLink`,
+// id: a prefix that keeps this form's field IDs unique on the page; prefix: the field-name prefix ("location." on the
+// new-business form).
+function locationFields(id: string, v: LocValues, errors: Errors<LocationInput> = {}, prefix = "") {
+  return `${field(`${id}-name`, "Location name", textInput(`${prefix}name`, v.name, ' maxlength="120" required'), {
+    error: errors.name,
+  })}${field(
+    `${id}-reviewLink`,
     "Google review link",
-    v.reviewLink,
-    ' inputmode="url" maxlength="500" required placeholder="https://g.page/r/.../review"',
-    errors.reviewLink,
-  )}${input(`${prefix}timezone`, "Time zone (IANA)", v.timezone, ' maxlength="64" required', errors.timezone)}`;
+    textInput(
+      `${prefix}reviewLink`,
+      v.reviewLink,
+      ' inputmode="url" maxlength="500" required placeholder="https://g.page/r/.../review"',
+    ),
+    { error: errors.reviewLink },
+  )}${field(`${id}-timezone`, "Time zone", timeZoneSelect(`${prefix}timezone`, v.timezone), {
+    hint: "Texts go out only between 9 a.m. and 8 p.m. in this time zone.",
+    error: errors.timezone,
+  })}`;
 }
 
 export const newBusinessPage = (
@@ -171,21 +252,80 @@ export const newBusinessPage = (
   loc: LocValues,
   errors: { business?: Errors<BusinessInput>; location?: Errors<LocationInput> } = {},
 ) =>
-  html(
+  page(
     errors.business || errors.location ? 400 : 200,
     "Add a business",
-    `${nav}${errors.business || errors.location ? err("Fix the fields marked below.") : ""}<form method="post" action="/operator/businesses/new">${businessFields(
+    `${errors.business || errors.location ? formError(FIX) : ""}<form method="post" action="/operator/businesses/new">${businessFields(
       biz,
       errors.business,
-    )}<h2>First location</h2>${locationFields(loc, errors.location, "location.")}<div class="row"><button type="submit" class="primary">Add business</button></div></form>`,
+    )}<h2>First location</h2>${locationFields("l", loc, errors.location, "location.")}<button type="submit" class="primary">Add business</button></form>`,
   );
 
+export type LinkValues = { email: string; authorizationRef: string };
+export type LinkErrors = { email?: string; authorizationRef?: string; form?: string };
+
+// Flow 1 step 1: link the business to an owner's existing login (D-14), with the authorization reference (D-18).
+function loginsSection(
+  b: { id: string; status: string; logins: string[] },
+  link: { values: LinkValues; errors: LinkErrors } = { values: { email: "", authorizationRef: "" }, errors: {} },
+) {
+  const list = emails(b.logins, "No owner login reaches this business yet.");
+  if (b.status !== "onboarding")
+    return `<h2>Owner logins</h2>${list}<p class="meta">A login can be linked only while the business is in onboarding.</p>`;
+  return `<h2>Owner logins</h2>${list}<h2>Link an existing login</h2>${formError(
+    link.errors.form,
+  )}<form method="post" action="/operator/businesses/${e(b.id)}/logins">${field(
+    "link-email",
+    "Login email",
+    (a) =>
+      `<input type="email" name="email" value="${e(link.values.email)}" maxlength="254" autocomplete="off" required${a}>`,
+    { hint: "The email the owner signs in to Kindword with.", error: link.errors.email },
+  )}${field(
+    "link-authorizationRef",
+    "Authorization reference",
+    textInput("authorizationRef", link.values.authorizationRef, ' maxlength="200" required'),
+    {
+      hint: "The ID of the signed document that names this person as an approver for this business.",
+      error: link.errors.authorizationRef,
+    },
+  )}<button type="submit">Link login</button></form>`;
+}
+
+export type BusinessView = {
+  id: string;
+  status: string;
+  logins: string[];
+  locations: { id: string; name: string; reviewLink: string; timezone: string }[];
+};
+
+// An offboarded business is read-only (owner 2026-12-01, D-22).
+function readOnlyBusiness(b: BusinessView, biz: BizValues) {
+  const row = (label: string, value: string) => `<dt>${e(label)}</dt><dd>${e(value || "None")}</dd>`;
+  return `<p>${chip(b.status)}</p><p>This business is offboarded, so it is read-only. Its data is deleted within 30 days of offboarding.</p><article><dl>${row(
+    "Type of home service",
+    verticalLabel(biz.vertical),
+  )}${row("Languages", languageLabels(biz.languages))}${row("Tone notes", biz.toneNotes)}${row(
+    "Approved facts",
+    biz.approvedFacts,
+  )}</dl></article><h2>Locations</h2>${
+    b.locations
+      .map(
+        (l) =>
+          `<article><dl>${row("Location name", l.name)}${row("Google review link", l.reviewLink)}${row(
+            "Time zone",
+            l.timezone,
+          )}</dl></article>`,
+      )
+      .join("") || '<p class="empty">No locations.</p>'
+  }<h2>Owner logins</h2>${emails(b.logins, "None.")}`;
+}
+
+// A form posted to an offboarded business: nothing changes, and the read-only page says why.
+export const offboardedPage = (b: BusinessView, biz: BizValues) =>
+  page(409, biz.name || "Business", readOnlyBusiness(b, biz));
+
 export const businessPage = (
-  b: {
-    id: string;
-    status: string;
-    locations: { id: string; name: string; reviewLink: string; timezone: string }[];
-  },
+  b: BusinessView,
   biz: BizValues,
   opts: {
     notice?: string | null;
@@ -193,30 +333,35 @@ export const businessPage = (
     newLocation?: LocValues;
     newLocationErrors?: Errors<LocationInput>;
     editing?: { id: string; values: LocValues; errors: Errors<LocationInput> };
+    link?: { values: LinkValues; errors: LinkErrors };
   } = {},
 ) => {
-  const hasErrors = !!(opts.businessErrors || opts.newLocationErrors || opts.editing);
+  if (b.status === "offboarded") return page(200, biz.name || "Business", readOnlyBusiness(b, biz));
+  const fieldErrors = !!(opts.businessErrors || opts.newLocationErrors || opts.editing);
   const locs = b.locations
-    .map((l) => {
+    .map((l, i) => {
       const editing = opts.editing?.id === l.id ? opts.editing : null;
       return `<article><form method="post" action="/operator/businesses/${e(b.id)}/locations/${e(l.id)}">${locationFields(
+        `loc${i}`,
         editing?.values ?? locValues(l),
         editing?.errors,
-      )}<div class="row"><button type="submit">Save location</button></div></form></article>`;
+      )}<button type="submit">Save location</button></form></article>`;
     })
     .join("");
-  return html(
-    hasErrors ? 400 : 200,
+  return page(
+    fieldErrors || opts.link ? 400 : 200,
     biz.name || "Business",
-    `${nav}${opts.notice ? `<p class="notice" role="status">${e(opts.notice)}</p>` : ""}${
-      hasErrors ? err("Fix the fields marked below.") : ""
-    }<p class="meta">Status: ${e(STATUS[b.status] ?? b.status)}</p><form method="post" action="/operator/businesses/${e(
-      b.id,
-    )}">${businessFields(biz, opts.businessErrors)}<div class="row"><button type="submit" class="primary">Save business</button></div></form><h2>Locations</h2>${
+    `${opts.notice ? `<p class="notice" role="status">${e(opts.notice)}</p>` : ""}${
+      fieldErrors ? formError(FIX) : ""
+    }<p>${chip(b.status)}</p><form method="post" action="/operator/businesses/${e(b.id)}">${businessFields(
+      biz,
+      opts.businessErrors,
+    )}<button type="submit" class="primary">Save business</button></form><h2>Locations</h2>${
       locs || '<p class="empty">No locations yet. Add one to finish setup.</p>'
     }<h2>Add a location</h2><form method="post" action="/operator/businesses/${e(b.id)}/locations">${locationFields(
+      "new",
       opts.newLocation ?? locValues(),
       opts.newLocationErrors,
-    )}<div class="row"><button type="submit">Add location</button></div></form>`,
+    )}<button type="submit">Add location</button></form>${loginsSection(b, opts.link)}`,
   );
 };

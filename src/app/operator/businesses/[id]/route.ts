@@ -1,7 +1,14 @@
 // One business (SPEC FR-1): edit its details, its locations, and add locations (a self-serve sign-up has none).
 import { redirect } from "../../../../inbox/http";
 import { getBusiness, parseBusinessInput, updateBusiness } from "../../../../operator/businesses";
-import { bizValues, businessPage, formFields, notFound, requireOperator } from "../../../../operator/http";
+import {
+  bizValues,
+  businessPage,
+  formFields,
+  notFound,
+  offboardedPage,
+  requireOperator,
+} from "../../../../operator/http";
 import { savedNotice } from "../../../../operator/fields";
 
 export async function GET(req: Request, ctx: RouteContext<"/operator/businesses/[id]">) {
@@ -18,6 +25,7 @@ export async function POST(req: Request, ctx: RouteContext<"/operator/businesses
     const { id } = await ctx.params;
     const b = await getBusiness(id);
     if (!b) return notFound();
+    if (b.status === "offboarded") return offboardedPage(b, bizValues(b));
     const f = await formFields(req);
     const input = parseBusinessInput(f);
     if (!input.ok) return businessPage(b, bizValues(null, f), { businessErrors: input.errors });

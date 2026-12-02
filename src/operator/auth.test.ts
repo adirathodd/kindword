@@ -144,3 +144,13 @@ describe("operator sessions", () => {
       expect(await getOperatorSession(bad, { now })).toBeNull();
   });
 });
+
+describe("before migration 0024 runs", () => {
+  it("finds no session instead of failing when operator_sessions does not exist yet", async () => {
+    const missing = Object.assign(new Error('relation "operator_sessions" does not exist'), { code: "42P01" });
+    const fake = {
+      select: () => ({ from: () => ({ where: () => Promise.reject(new Error("query failed", { cause: missing })) }) }),
+    } as unknown as typeof db;
+    expect(await getOperatorSession("a".repeat(43), {}, fake)).toBeNull();
+  });
+});

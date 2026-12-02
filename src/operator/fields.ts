@@ -12,5 +12,7 @@ const SAVED: Record<string, string> = {
   created: "Business added. It is in onboarding; nothing is sent until it is switched to live.",
   business: "Business saved.",
   location: "Location saved.",
+  login: "Login linked. The owner now sees this business when signed in.",
+  loginAlready: "That login already reaches this business.",
 };
 export const savedNotice = (key: string | null) => (key && Object.hasOwn(SAVED, key) ? SAVED[key] : null);

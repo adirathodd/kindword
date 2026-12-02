@@ -7,6 +7,7 @@ import {
   formFields,
   locValues,
   notFound,
+  offboardedPage,
   requireOperator,
 } from "../../../../../../operator/http";
 
@@ -15,6 +16,7 @@ export async function POST(req: Request, ctx: RouteContext<"/operator/businesses
     const { id, locationId } = await ctx.params;
     const b = await getBusiness(id);
     if (!b || !b.locations.some((l) => l.id === locationId)) return notFound();
+    if (b.status === "offboarded") return offboardedPage(b, bizValues(b));
     const f = await formFields(req);
     const input = parseLocationInput(f);
     if (!input.ok)

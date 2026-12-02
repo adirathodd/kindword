@@ -68,6 +68,9 @@ OPERATOR_EMAIL=${email}
 OPERATOR_PASSWORD_HASH=${hash}
 OPERATOR_TOTP_SECRET=${secret}
 
+In a local .env file, write each $ in the hash as \\$ instead (Next.js expands $ in .env files):
+OPERATOR_PASSWORD_HASH=${hash.replaceAll("$", "\\$")}
+
 Authenticator app: add an account with this setup key, or turn this link into a QR code on your own computer:
 ${uri}
 `);
