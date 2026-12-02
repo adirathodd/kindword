@@ -21,7 +21,7 @@
 // - Each run stops taking new drafts after POST_BUDGET_MS so a slow Google cannot run the job past its time limit.
 // Audit rows carry IDs and short codes only, never reply text, review text, names or tokens.
 import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
-import { db as defaultDb, type Db } from "../db/client";
+import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
 import { auditLog, businesses, locations, oauthTokens, replyDrafts, reviews } from "../db/schema";
 import { GoogleReviewsError, type ReplyPoster } from "../google/businessProfile";
 import { decryptRefreshToken } from "../google/tokenCrypto";
@@ -147,7 +147,9 @@ export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): P
               isNull(replyDrafts.postedAt),
             ),
           )
-          .for("update", { of: replyDrafts, skipLocked: true });
+          // The review row too: a poll that is recording a new Google reply on it holds that row, so this draft waits
+          // for the next run instead of posting over the owner's reply (D-6).
+          .for("update", { of: [replyDrafts, reviews], skipLocked: true });
         if (!row) return null;
 
         const fail = async (code: string) => {
@@ -189,7 +191,9 @@ export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): P
         await audit(tx, "reply_posted", null);
         return { kind: "posted" };
       });
-    } catch {
+    } catch (e) {
+      // No connection at all: stop the run rather than wait 10 seconds per remaining draft (src/db/client.ts).
+      if (isPoolUnavailable(e)) throw e;
       // A database error: this draft stays approved (its attempt row lets the next run finish it), the rest go on.
       outcome = { kind: "waiting", code: "error" };
     }

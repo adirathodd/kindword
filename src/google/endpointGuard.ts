@@ -12,7 +12,7 @@
 // - src/intake/googleSheets.ts (FR-2a, our own service account, not an owner's Business Profile grant): the token
 //   endpoint, the read-only Sheets scope and `${SHEETS_API}/{sheetId}/values/{range}` (values.get).
 // - public/landing/index.html: Google Fonts stylesheets, loaded by visitors' browsers with no credentials.
-// HTTP methods are pinned per module (O-86-1): GET list reviews, PUT post reply (FR-15, not built yet) and POST token
+// HTTP methods are pinned per module (O-86-1): GET list reviews, PUT post reply (FR-15) and POST token
 // in businessProfile.ts; GET values.get and POST token in googleSheets.ts. A DELETE (Google's delete reply) or PATCH
 // fails the build, and so does a method that is not a string literal.
 // Not allowed yet: the OAuth consent screen and token revoke (accounts.google.com, oauth2.googleapis.com/revoke). The

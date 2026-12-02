@@ -267,6 +267,29 @@ describe("postApprovedReplies", () => {
     expect(res.waiting).toContainEqual({ draftId: d.draftId, code: "error" });
   });
 
+  it("skips a draft whose review a running poll is updating, so it never posts over a reply that poll just saw", async () => {
+    const l = await location();
+    const d = await draft(l);
+    const poster = new FakePoster();
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    // A concurrent poll records the owner's new Google reply and has not committed yet.
+    const poll = db.transaction(async (tx) => {
+      await tx.update(s.reviews).set({ hasReply: true }).where(eq(s.reviews.id, d.reviewId));
+      locked();
+      await held;
+    });
+    await isLocked;
+    const res = await run(poster);
+    release();
+    await poll;
+    expect(poster.for(d.googleReviewId)).toEqual([]);
+    expect(await draftRow(d.draftId)).toMatchObject({ status: "approved", postedAt: null });
+    expect(res.posted).toBe(0);
+  });
+
   it("never posts a second time once Google shows a reply after an unrecorded post; the poll settles it", async () => {
     const l = await location();
     const d = await draft(l, { googleReviewId: `LOST${Date.now()}` });
