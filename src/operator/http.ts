@@ -345,7 +345,9 @@ export const businessPage = (
         `loc${i}`,
         editing?.values ?? locValues(l),
         editing?.errors,
-      )}<button type="submit">Save location</button></form></article>`;
+      )}<button type="submit">Save location</button></form><p><a href="/operator/businesses/${e(b.id)}/locations/${e(
+        l.id,
+      )}/reviews">Add a review by hand</a></p></article>`;
     })
     .join("");
   return page(
