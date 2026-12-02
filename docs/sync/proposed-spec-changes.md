@@ -15,6 +15,7 @@ The Claude Doc (https://claude.ai/artifact/2MP1j84JD2TXC7B8SwriPs) was last brou
 | sync-2026-11-26-05 (SPEC sync at main 6a3b21d)          | FR-8, FR-13, FR-17, FR-19                                                                    |
 | D-19 carrier-failure fallback (audit-2026-11-26-04)     | FR-6, FR-17, FR-19                                                                           |
 | #51 (operator sign-in and business setup, FR-1)         | FR-1                                                                                         |
+| #49 (post approved replies, FR-15)                      | FR-11, FR-14, FR-15, FR-17, FR-19, Google least privilege (Provider notes)                   |
 
 sync-2026-11-26-02 also changed two lines outside the table: the header line ("Last synced against main f3d6d49") and a new item under **Decisions needed**, "Consent evidence retention (D-13, …)", added after D-12.
 
@@ -28,6 +29,8 @@ sync-2026-11-26-05 also moved the header line to 6a3b21d.
 
 sync-2026-11-27-01 (SPEC sync at main 113f99f) moved the header line to 113f99f and the first sentence under **Implementation status** to "Status of each requirement on main at 113f99f (2026-11-27)." No row changed.
 #51 also added "Operator access (D-22, …)" under **Decisions needed**, after the last D item.
+
+#49 also changed **Decisions needed**: it appended two sentences to the D-6 item's "Built:" line (our own unrecorded post is marked posted; the poster never posts to a review the last poll saw with a reply), and added "Written authorization to post (D-20, …)" and "Failed reply posts (D-21, …)" after "Operator access (D-22, …)".
 
 When a later PR changes `docs/SPEC.md`, make the same edit in the Doc, or list it here.
 
