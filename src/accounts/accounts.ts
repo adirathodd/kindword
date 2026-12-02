@@ -503,8 +503,12 @@ export type AccountBusiness = {
 };
 
 // Every business on the account with its locations, by the name the owner sees.
-export async function accountOverview(session: AccountSession, db: Db = defaultDb): Promise<AccountBusiness[]> {
-  const bs = await linkedBusinesses(session.accountId, db);
+export const accountOverview = (session: AccountSession, db: Db = defaultDb) =>
+  businessesForAccount(session.accountId, db);
+
+// The same, by login id: the inbox's business switcher uses the login its session was opened from.
+export async function businessesForAccount(accountId: string, db: Db = defaultDb): Promise<AccountBusiness[]> {
+  const bs = await linkedBusinesses(accountId, db);
   const locs = bs.length
     ? await db
         .select({ id: locations.id, name: locations.name, businessId: locations.businessId })
@@ -675,4 +679,13 @@ export async function openInbox(
     actor: `owner_account:${session.accountId}`,
   });
   return { secret, expiresAt };
+}
+
+// The login's email, for the owner's own Settings page.
+export async function accountEmail(accountId: string, db: Db = defaultDb) {
+  const [row] = await db
+    .select({ email: ownerAccounts.email })
+    .from(ownerAccounts)
+    .where(eq(ownerAccounts.id, accountId));
+  return row?.email ?? null;
 }

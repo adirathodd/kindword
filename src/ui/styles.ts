@@ -11,6 +11,7 @@ h2{font-size:1.1rem;font-weight:500;margin:2rem 0 .75rem}strong,b{font-weight:50
 :focus-visible{outline:2px solid var(--k-ink);outline-offset:2px}
 .meta{color:var(--k-muted);font-size:.9rem}.empty{color:var(--k-muted)}.lede{margin:0 0 1.5rem}.note{color:var(--k-muted);font-size:.875rem;margin:.75rem 0 0}
 .num{font:500 .8125rem/1 var(--k-mono)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 a.name{font-weight:500;text-decoration:none}a.name:hover{text-decoration:underline}
 dl{margin:0}dt{color:var(--k-muted);font-size:.875rem;margin:.75rem 0 0}dt:first-child{margin-top:0}dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}`;
 
@@ -69,7 +70,31 @@ const APP_BAR = `body.app main{max-width:80rem;padding:1.5rem 1.5rem 4rem}body.a
 .appbar-word{font-size:1.25rem;font-weight:500;letter-spacing:-0.03em;text-decoration:none}.appbar-where{font-weight:500}
 .appbar-nav{display:flex;gap:1.5rem;align-self:stretch}.appbar-nav a{display:inline-flex;align-items:center;gap:.375rem;font-weight:500;text-decoration:none;border-bottom:2px solid transparent}
 .appbar-nav a[aria-current=page]{border-bottom-color:var(--k-ink)}.appbar-grow{flex:1 1 auto}.appbar form{margin:0}.appbar button{padding:.4rem .875rem;font-size:.875rem}
-@media (max-width:56rem){body.app main{padding:1rem 1rem 0}.appbar-in{padding:.5rem 1rem;min-height:0}.appbar-nav{display:none}}`;
+@media (max-width:56rem){body.app main{padding:1rem 1rem 0}.appbar-in{padding:.5rem 1rem;min-height:0}.appbar-nav{order:5;flex:1 1 100%;min-height:2.75rem}.appbar-grow{display:none}.appbar-where,.switcher{flex:1 1 0;min-width:0}.switcher summary,.appbar-where{max-width:100%;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}`;
+
+// The business and location switcher in the top bar: a disclosure that opens a list grouped by business.
+const SWITCHER = `.switcher{position:relative}.switcher summary{list-style:none;display:inline-flex;align-items:center;gap:.5rem;min-height:2.5rem;padding:0 .625rem;border-radius:var(--k-radius-md);font-weight:500;cursor:pointer}
+.switcher summary::-webkit-details-marker{display:none}.switcher summary svg{flex:none}.switcher-now{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.switcher summary:hover,.switcher[open] summary{background:var(--k-surface)}
+.switcher-pop{position:absolute;top:calc(100% + .375rem);left:0;z-index:2;min-width:18rem;max-width:calc(100vw - 2rem);box-sizing:border-box;background:var(--k-card);border:1px solid var(--k-line);border-radius:var(--k-radius-lg);padding:.5rem;box-shadow:0 .5rem 1.5rem var(--k-line)}
+.switcher-grp{margin:.5rem .625rem .25rem;font-size:.8125rem;font-weight:500;color:var(--k-muted)}.switcher-grp:first-child{margin-top:.25rem}
+.switcher form{margin:0}.switcher-opt{display:flex;align-items:center;gap:.625rem;width:100%;min-height:2.75rem;box-sizing:border-box;padding:0 .625rem;border:0;border-radius:var(--k-radius-md);background:none;font:inherit;font-weight:400;color:var(--k-ink);text-align:left;text-decoration:none;cursor:pointer}
+button.switcher-opt:hover,a.switcher-opt:hover{background:var(--k-surface);transform:none}.switcher-opt[aria-current=true]{background:var(--k-surface);font-weight:500;cursor:default}
+.switcher-name{flex:1 1 auto}.switcher-foot{margin-top:.375rem;border-top:1px solid var(--k-line);border-radius:0;padding-top:.375rem}`;
+
+// A side menu (Settings): labelled groups of links; the current one has a grey fill.
+const SIDENAV = `.sidenav-grp{margin:0 .75rem .5rem;font-size:.8125rem;font-weight:500;color:var(--k-muted)}.sidenav ul{list-style:none;margin:0 0 1.25rem;padding:0}
+.sidenav a{display:flex;align-items:center;min-height:2.5rem;padding:0 .75rem;border-radius:var(--k-radius-md);text-decoration:none}.sidenav a:hover{background:var(--k-surface)}
+.sidenav a[aria-current=page]{background:var(--k-surface);font-weight:500}`;
+
+// Account pages in the app layout: the business page's location list and Settings (side menu beside the section).
+const ACCOUNT = `.acct{max-width:44rem}.acct h1{font-size:1.75rem;letter-spacing:-0.03em;margin:0 0 .25rem}.acct .lede{color:var(--k-muted)}
+.acct-locs{list-style:none;margin:0;padding:0;display:grid;gap:.75rem}.acct-loc{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem 1rem;background:var(--k-card);border:1px solid var(--k-line);border-radius:var(--k-radius-lg);padding:1rem 1.25rem}
+.acct-loc h2{margin:0;font-size:1.0625rem;flex:1 1 auto}.acct-loc form{margin:0}
+.settings{display:flex;flex-wrap:wrap;gap:2.5rem;align-items:flex-start}.settings .sidenav{flex:1 1 12rem;max-width:14rem;margin-left:-.75rem}
+.settings-main{flex:999 1 30rem;min-width:0;max-width:44rem}.settings-main h1{font-size:1.75rem;letter-spacing:-0.03em;margin:0 0 .25rem}.settings-main .lede{color:var(--k-muted)}
+.settings-main section{background:var(--k-card);border:1px solid var(--k-line);border-radius:var(--k-radius-lg);padding:1.5rem;margin:0 0 1rem}.settings-main section h2{margin:0 0 .25rem;font-size:1.125rem}
+.settings-main section form{margin:1rem 0 0}.settings-main .field{margin:0 0 1rem}
+@media (max-width:56rem){.settings{gap:1rem}.settings .sidenav{max-width:none;flex-basis:100%;margin-left:0}.settings .sidenav ul{display:flex;flex-wrap:wrap;gap:.25rem}}`;
 
 // In-page tabs: a segmented control of links.
 const TABS = `.tabs{display:flex;gap:.25rem;padding:.25rem;background:var(--k-surface);border-radius:var(--k-radius-md)}
@@ -120,5 +145,8 @@ export const PAGE_CSS = [
   AUTH,
   APP_BAR,
   TABS,
+  SWITCHER,
+  SIDENAV,
+  ACCOUNT,
   INBOX,
 ].join("\n");

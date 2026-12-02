@@ -79,11 +79,18 @@ export const topLine = (left: string, signOutAction: string) =>
 
 export type NavItem = { href: string; label: string; count?: number; current?: boolean };
 
-// The app layout's top bar (see Layout.header in page.ts): wordmark, where (business and location), main sections,
-// then trailing HTML (such as a link back to the account) and Sign out.
-export const appBar = (o: { home: string; where?: string; nav: NavItem[]; trailing?: string; signOut: string }) =>
+// The app layout's top bar (see Layout.header in page.ts): wordmark, then a switcher() or plain text for where the
+// owner is (business and location), the main sections, trailing HTML and Sign out.
+export const appBar = (o: {
+  home: string;
+  where?: string;
+  switcher?: string;
+  nav: NavItem[];
+  trailing?: string;
+  signOut: string;
+}) =>
   `<header class="appbar"><div class="appbar-in"><a class="appbar-word" href="${e(o.home)}">Kindword</a>${
-    o.where ? `<span class="appbar-where">${e(o.where)}</span>` : ""
+    o.switcher ?? (o.where ? `<span class="appbar-where">${e(o.where)}</span>` : "")
   }<nav class="appbar-nav" aria-label="Main">${o.nav
     .map(
       (n) =>
@@ -99,6 +106,43 @@ export const tabs = (label: string, items: NavItem[]) =>
         `<a href="${e(t.href)}"${t.current ? ' aria-current="page"' : ""}>${e(t.label)}${
           t.count === undefined ? "" : ` <span class="num">${t.count}</span>`
         }</a>`,
+    )
+    .join("")}</nav>`;
+
+const CHEVRON =
+  '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+// One choice in a switcher: a link (href), or a form post (action) when the switch must not be a GET, such as
+// opening another location's inbox session. The current one is shown, not linked.
+export type SwitchItem = { label: string; href?: string; action?: string; count?: number; current?: boolean };
+export type SwitchGroup = { label: string; items: SwitchItem[] };
+
+const switchItem = (i: SwitchItem) => {
+  const inner = `<span class="switcher-name">${e(i.label)}</span>${i.count ? badge(i.count) : ""}`;
+  if (i.current)
+    return `<span class="switcher-opt" aria-current="true">${inner}<span class="sr"> (current)</span></span>`;
+  if (i.action)
+    return `<form method="post" action="${e(i.action)}"><button type="submit" class="switcher-opt">${inner}</button></form>`;
+  return `<a class="switcher-opt" href="${e(i.href ?? "#")}">${inner}</a>`;
+};
+
+// The business and location switcher in the top bar: a disclosure (no script) showing where the owner is, opening a
+// list grouped by business. footer: a last link, such as all businesses.
+export const switcher = (current: string, groups: SwitchGroup[], footer?: [string, string]) =>
+  `<details class="switcher"><summary><span class="sr">Switch business or location. Now: </span><span class="switcher-now">${e(current)}</span>${CHEVRON}</summary><div class="switcher-pop">${groups
+    .map((g) => `<p class="switcher-grp">${e(g.label)}</p>${g.items.map(switchItem).join("")}`)
+    .join("")}${
+    footer ? `<a class="switcher-opt switcher-foot" href="${e(footer[0])}">${e(footer[1])}</a>` : ""
+  }</div></details>`;
+
+// A side menu (Settings): labelled groups of links, the current one filled.
+export const sideNav = (label: string, groups: { label: string; items: NavItem[] }[]) =>
+  `<nav class="sidenav" aria-label="${e(label)}">${groups
+    .map(
+      (g) =>
+        `<p class="sidenav-grp">${e(g.label)}</p><ul>${g.items
+          .map((i) => `<li><a href="${e(i.href)}"${i.current ? ' aria-current="page"' : ""}>${e(i.label)}</a></li>`)
+          .join("")}</ul>`,
     )
     .join("")}</nav>`;
 

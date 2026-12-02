@@ -44,6 +44,8 @@ One source: `src/ui/brand.ts`. `src/app/globals.css` and the landing page's `:ro
 - **Cards:** white on the background with a `line` border and `radiusLg`; never a box inside a box inside a box.
 - **Chips:** small rounded labels for status ("Draft", "Posted", "Needs you", "Opted out").
 - **App window:** the inbox mock: list of reviews on the left, the open draft with Approve, Edit and Reject on the right, and the reply checks under it.
+- **Owner top bar:** wordmark, the business switcher (a menu of the owner's businesses and locations with waiting counts), the sections (Replies, Settings; a section joins only once its page exists) and Sign out. Settings has its own side menu.
+- All owner-page components live in `src/ui/components.ts` with their CSS in `src/ui/styles.ts`; pages build from them and never restyle one locally.
 - **Focus:** a 2px teal outline on every focusable element, shown at once.
 - **Sign-in pages** (sign-up, sign-in, sign-in link, reset): one narrow card under the wordmark, a "Back to …" text link at the top, fields with `muted` borders (3:1 against white), errors under the field they belong to, and other ways in as tonal secondary buttons under the primary.
 
