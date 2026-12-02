@@ -1,6 +1,12 @@
 // Operator edits one location of a business (SPEC FR-1). A location of another business is not found.
 import { redirect } from "../../../../../../inbox/http";
-import { getBusiness, parseLocationInput, updateLocation } from "../../../../../../operator/businesses";
+import {
+  TIME_ZONE_ERROR,
+  getBusiness,
+  isRefusedTimeZone,
+  parseLocationInput,
+  updateLocation,
+} from "../../../../../../operator/businesses";
 import {
   bizValues,
   businessPage,
@@ -23,7 +29,16 @@ export async function POST(req: Request, ctx: RouteContext<"/operator/businesses
       return businessPage(b, bizValues(b), {
         editing: { id: locationId, values: locValues(null, f), errors: input.errors },
       });
-    if (!(await updateLocation(session, id, locationId, input.value))) return notFound();
+    let saved;
+    try {
+      saved = await updateLocation(session, id, locationId, input.value);
+    } catch (e) {
+      if (!isRefusedTimeZone(e)) throw e;
+      return businessPage(b, bizValues(b), {
+        editing: { id: locationId, values: locValues(null, f), errors: { timezone: TIME_ZONE_ERROR } },
+      });
+    }
+    if (!saved) return notFound();
     return redirect(`/operator/businesses/${id}?saved=location`);
   });
 }
