@@ -96,7 +96,7 @@ const INBOX = `.ib-grid{display:grid;grid-template-columns:minmax(18rem,23.75rem
 .ib-body{padding:1.5rem 1.75rem 1.75rem;display:flex;flex-direction:column;gap:1.25rem}
 .ib-form{margin:0;display:flex;flex-direction:column;gap:1.25rem}.ib-form .label-row{margin:0 0 .5rem}.ib-form .hint{margin:0}
 .ib-form textarea{min-height:7rem;font-size:1.0625rem;line-height:1.6;padding:.875rem 1rem;resize:vertical}
-.ib-confirm{display:flex;gap:.625rem;align-items:flex-start;padding:.75rem .875rem;border:1px solid var(--k-line);border-radius:var(--k-radius-md);cursor:pointer}
+.ib-confirm{flex:1 1 100%;margin:0 0 .25rem;display:flex;gap:.625rem;align-items:flex-start;padding:.75rem .875rem;border:1px solid var(--k-line);border-radius:var(--k-radius-md);cursor:pointer}
 .ib-confirm input{width:1.25rem;height:1.25rem;margin:.1rem 0 0;flex:none;accent-color:var(--k-ink)}
 .ib-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}.ib-actions button{min-height:2.75rem;padding:.5rem 1.125rem}.ib-actions .primary{margin-right:auto}
 .ib-reply{margin:0;font-size:1.0625rem;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--k-surface);border-radius:var(--k-radius-md);padding:.875rem 1rem}

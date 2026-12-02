@@ -82,11 +82,12 @@ function openDraft(i: InboxItem, position: string, next: InboxItem | undefined) 
         }`,
       )
     : "";
-  return `<article class="ib-open" id="d-${i.draftId}">${reviewHead(i, position)}<div class="ib-body">${care}<form class="ib-form" method="post" action="/inbox/drafts/${i.draftId}"><div><div class="label-row"><label for="t-${i.draftId}">Suggested reply</label><span class="hint">You can edit it before approving</span></div><textarea id="t-${i.draftId}" name="text" required maxlength="${MAX_REPLY_CHARS}" rows="4">${e(i.draftText)}</textarea></div>${
+  // The confirmation box sits in the action bar, so on a phone it stays in view with the buttons pinned to the bottom.
+  return `<article class="ib-open" id="d-${i.draftId}">${reviewHead(i, position)}<div class="ib-body">${care}<form class="ib-form" method="post" action="/inbox/drafts/${i.draftId}"><div><div class="label-row"><label for="t-${i.draftId}">Suggested reply</label><span class="hint">You can edit it before approving</span></div><textarea id="t-${i.draftId}" name="text" required maxlength="${MAX_REPLY_CHARS}" rows="4">${e(i.draftText)}</textarea></div><div class="ib-actions">${
     held
       ? `<label class="ib-confirm"><input type="checkbox" name="confirm" value="yes" required> I have read this reply and want it posted as written.</label>`
       : ""
-  }<div class="ib-actions"><button type="submit" class="primary" name="action" value="${held ? "approve_anyway" : "approve"}">${
+  }<button type="submit" class="primary" name="action" value="${held ? "approve_anyway" : "approve"}">${
     held ? "Approve anyway and post to Google" : "Approve and post to Google"
   }</button><button type="submit" name="action" value="reject" formnovalidate>Reject, never post</button></div></form><p class="hint">Nothing posts until you approve. A rejected reply never posts.${
     next ? ` Next: ${who(next)}, ${next.rating} ${next.rating === 1 ? "star" : "stars"}.` : ""
