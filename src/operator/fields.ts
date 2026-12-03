@@ -18,5 +18,6 @@ const SAVED: Record<string, string> = {
   paused: "The business is paused. No review requests go out until you resume it.",
   offboarded:
     "The business is offboarded. Review requests and owner emails have stopped, and its data is deleted within 30 days.",
+  attestation: "Consent attestation recorded. Choose it when you upload this list.",
 };
 export const savedNotice = (key: string | null) => (key && Object.hasOwn(SAVED, key) ? SAVED[key] : null);
