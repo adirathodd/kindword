@@ -1,25 +1,25 @@
 {
-  "sync_id": "sync-2026-12-01-01",
-  "synced_at": "2026-12-01 ~02:40-03:30 UTC (scheduled)",
+  "sync_id": "sync-2026-12-02-01",
+  "synced_at": "2026-12-02 ~02:10-03:00 UTC (scheduled)",
   "repository": "adirathodd/review-automation (GitHub API name: adirathodd/kindword)",
   "target_branch": "main",
-  "audited_sha": "9a6e4b1692a50852577f7b384d271fa09f7fa1c7",
+  "audited_sha": "05e4210d42c12fa8020063b3e0faa081f6683287",
   "main_moved_during_run": false,
   "previous_sync": {
-    "sync_id": "sync-2026-11-30-03",
-    "audited_sha": "f7692cc6c703f6e967a47ecba2cf87731cfa6bbb",
+    "sync_id": "sync-2026-12-01-01",
+    "audited_sha": "9a6e4b1692a50852577f7b384d271fa09f7fa1c7",
     "status": "complete_with_documented_discrepancies",
-    "pr": "#146 (merged into #144's branch; #144 merged as 45e88c2)"
+    "pr": "#148 (merged as 5d0272b); reruns sync-2026-12-01-02 to -08 at the same SHA made no changes"
   },
-  "commits_reviewed": "f7692cc..9a6e4b1: #142 (46d5713, D-18 authorization_ref, migration 0023), #143 (decision items, merged via #146 and #144), #144 + #146 (45e88c2, SPEC sync), #145 (4073df7, audit record), #136 (9a6e4b1, F-133-1 fix). Open PRs (#147 audit record, #49, #51) not used as evidence of implementation; #147 (audit-2026-12-01-01, no findings, O-142-1, O-144-1) used as a cross-check",
+  "commits_reviewed": "9a6e4b1..05e4210: #147 (1dd5e1b, audit record), #148 (5d0272b, SPEC sync), #150 (1d7e80e, CLAUDE.md 42703 rule, no app code), #51 (05e4210, FR-1 operator sign-in and business/location setup, migration 0024). Open PRs #49, #149, #151, #152, #153, #154, #155, #156 not used as evidence of implementation; #153/#154 (audit-2026-12-02-01) used as a cross-check and both findings re-verified on main",
   "sources_of_truth": {
     "spec": "docs/SPEC.md and the Claude Doc https://claude.ai/artifact/2MP1j84JD2TXC7B8SwriPs, always kept in sync (D-1)",
     "status_and_priorities": "Notion: Kindword (v1.0), https://app.notion.com/p/420000200ba98170a686ee8e3cb40d3d",
     "sync_log": "Notion: SPEC sync log, https://app.notion.com/p/421000200ba9812c94dccabe099500f0",
     "doc_status": "No Claude Docs connector in this session; edits the Doc still needs: docs/sync/proposed-spec-changes.md"
   },
-  "evidence": "Code read on main 9a6e4b1: drizzle/0023 (authorization_ref column, check and AFTER trigger), src/accounts/accounts.ts linkBusinessToAccount (requires cleanAuthorizationRef, audit 'authorization_ref=recorded'), src/optout/confirmations.ts recordConfirmationText (also called before each job send), src/optout/optout.ts (webhook calls it in the opt-out transaction), src/retention/consent.ts (keeps an sms_opt_ins row 4 years + 5 minutes after a customer_sms opt-out at that location). Tests on 9a6e4b1 with local Postgres 16 and Node 22.23: 844/885 pass; the 41 failures are the known Node-version ones (Argon2 needs Node 24.7+: password, account routes, businesses, sign-in link, runtime). src/optout and src/retention: 100/100. Audit #147 records 885/885 on Node 24. format:check passes on this branch",
-  "requirements_reviewed": "All Implementation status rows re-read; Retention (Security), FR-11, FR-25 and the account_businesses data-model row changed or re-checked against the new commits; all others unchanged at 9a6e4b1 (no code in their areas changed since f7692cc)",
+  "evidence": "Code read on main 05e4210: src/operator/auth.ts (Argon2id password, TOTP, same answer for any wrong part, per-IP limit, totp_step unique so each code opens one session, 12-hour sessions, tolerates missing operator_sessions), src/operator/http.ts (requireOperator on every page, same-origin posts; 14 uses across src/app/operator routes), src/operator/businesses.ts (create in onboarding with first location, edit, add/edit locations, review-link host allow-list, IANA zone check, offboarded read-only, status never changed, linkExistingLogin -> linkBusinessToAccount). F-51-1 confirmed: MAX_NAME = 120 and maxlength=\"120\" in src/operator vs 200 in signUp (src/accounts/accounts.ts:187). F-51-2 confirmed: isTimeZone uses Intl only; migration 0014 trigger checks pg_timezone_names exactly, and the routes do not catch its check_violation. CI on 05e4210: check and migrate green. Tests not run locally (Node 22 here; Argon2 needs 24.7+); #153 records 929/929 on Node 24 with the fix",
+  "requirements_reviewed": "All Implementation status rows re-read; FR-1, FR-25, FR-13 (operator revoke wording), FR-2/FR-2a (no operator CSV or sheet surface on main), FR-18, FR-20 and the D-18 item checked against #51; all other rows unchanged at 05e4210 (no code in their areas changed since 9a6e4b1)",
   "requirements": {
     "implemented": [
       "FR-3",
@@ -35,28 +35,31 @@
       "Google least privilege (Provider notes)"
     ],
     "partial": ["FR-2", "FR-2a", "FR-5", "FR-11", "FR-13", "FR-17", "FR-19", "FR-20", "FR-23", "FR-24", "FR-25"],
-    "not_implemented": ["FR-1", "FR-15", "FR-18"],
+    "implemented_with_bugs": ["FR-1"],
+    "not_implemented": ["FR-15", "FR-18"],
     "later": ["FR-4", "FR-21"],
-    "noncompliant": [],
+    "noncompliant": ["FR-1 (F-51-1, F-51-2; fix #153 open)"],
     "status_changes_since_last_sync": {
-      "Retention (Security)": "Implemented with two gaps, noncompliant (F-133-1 residual) -> Implemented (not live-tested), fixed by #136",
-      "FR-25": "Partial, noncompliant in one case (F-140-1) -> Partial; owner accepted F-140-1 for now (option c, #146/#144); D-18 authorization_ref built (#142). Remaining: operator linking UI (FR-1), drop owner_accounts.business_id later"
+      "FR-1": "Not implemented -> Implemented with two bugs (#51; F-51-1, F-51-2, fix #153 open). Notion: In progress until #153 merges",
+      "FR-25": "Partial -> Partial; operator linking UI built (#51). Remaining: drop owner_accounts.business_id later"
     },
-    "bugs_on_main": [],
+    "bugs_on_main": [
+      "F-51-1 (low): signed-up business with a 121-200 character name cannot be saved in the operator area",
+      "F-51-2 (low): a time zone Intl accepts but Postgres refuses returns 500 instead of a field error"
+    ],
     "copy_mismatches": [
       "FR-23: Kindword terms 'Your account' says nothing is imported until live; contradicts S-5 and D-7 (DRAFT wording)"
     ]
   },
   "spec_changes": [
-    "Header line and Implementation status first sentence -> 9a6e4b1",
-    "Flow 3 step 5: owner's 2026-11-30 narrower re-draft rule (already decided, recorded under Decisions needed by #143)",
-    "FR-11 row: owner confirmation is now on main (#143)",
-    "Retention (Security) row: back to Implemented (not live-tested); Noncompliant sentences replaced by what #136 built",
-    "Data model account_businesses: nickname in owner emails decided (official names), not open (audit O-144-1)"
+    "Header line and Implementation status first sentence -> 05e4210 (2026-12-02)",
+    "FR-1 row: status Implemented with two bugs; F-51-1 and F-51-2 described",
+    "FR-25 row: #51 added; linkBusinessToAccount now called by the operator area; Missing keeps only dropping owner_accounts.business_id",
+    "Decisions needed, D-18 approver authorization item: the Flow 1 step is built (#51)"
   ],
   "doc_edits_pending": "docs/sync/proposed-spec-changes.md",
-  "notion_changes": "See the SPEC sync log entry sync-2026-12-01-01",
-  "open_documentation_prs": ["this PR (sync-2026-12-01-01)", "#147 (audit record audit-2026-12-01-01)"],
+  "notion_changes": "See the SPEC sync log entry sync-2026-12-02-01",
+  "open_documentation_prs": ["this PR (sync-2026-12-02-01)", "#154 (audit record audit-2026-12-02-01)"],
   "open_decisions": [
     "Employer check",
     "Report data (ask Google)",
@@ -64,7 +67,9 @@
     "Google-connect location ID lookup (Notion)",
     "Bounce and complaint handling (Notion)",
     "Lawyer checks on D-13 (confirmation as a text) and D-18 (what the authorization must say)",
-    "O-139-1: should a review that hit MAX_DRAFT_FAILURES be re-drafted when its Google reply is removed? (not decided; low)"
+    "O-139-1: should a review that hit MAX_DRAFT_FAILURES be re-drafted when its Google reply is removed? (not decided; low)",
+    "Operator access defaults (D-22, from #51)",
+    "CSV upload and consent attestation defaults (from open #155)"
   ],
   "open_observations": [
     "O-1 no E.164 check on locations.sms_number",
@@ -81,16 +86,18 @@
     "O-144-1 (audit #147): SPEC drift fixed by this sync"
   ],
   "owner_actions": [
-    "Review and merge this PR, then merge #147 (audit record)",
+    "Review and merge this PR",
+    "Review and merge #153 (F-51-1, F-51-2), then #154 (audit record)",
+    "Decide D-22 (operator access defaults)",
     "Copy the pending edits in docs/sync/proposed-spec-changes.md into the Claude Doc",
     "Lawyer: D-13 and D-18 wording",
     "Point an uptime monitor at GET /api/status/jobs (#62)",
     "Resend webhook for email.delivered (#66)",
     "Correct the Kindword terms 'Your account' sentence (FR-23)",
-    "Open PRs #49 (FR-15) and #51 (FR-1) are from 2026-11-26 and unmerged"
+    "Set OPERATOR_EMAIL, OPERATOR_PASSWORD_HASH and OPERATOR_TOTP_SECRET in Vercel Production (npm run operator:setup) to turn operator sign-in on"
   ],
-  "cross_check": "audit-2026-12-01-01 (#147, open) covers f7692cc..9a6e4b1: no findings; agrees with this sync. Its O-144-1 drift is fixed here",
+  "cross_check": "audit-2026-12-02-01 (#154, open) covers 9a6e4b1..05e4210: F-51-1 and F-51-2, both re-verified on main by this sync",
   "status": "complete_with_documented_discrepancies",
-  "next_sync_starts_after": "9a6e4b1692a50852577f7b384d271fa09f7fa1c7",
+  "next_sync_starts_after": "05e4210d42c12fa8020063b3e0faa081f6683287",
   "decisions_recorded": []
 }
