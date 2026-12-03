@@ -5,7 +5,14 @@ import { escapeHtml as e, inboxBaseUrl } from "../inbox/auth";
 import { notAllowed } from "../accounts/http";
 import { cookieHeader, html, readCookie, redirect, sameOrigin } from "../inbox/http";
 import { getOperatorSession, operatorConfigFromEnv, type OperatorSession } from "./auth";
-import { LANGUAGES, VERTICALS, type BusinessInput, type Fields, type LocationInput } from "./businesses";
+import {
+  LANGUAGES,
+  MAX_BUSINESS_NAME,
+  VERTICALS,
+  type BusinessInput,
+  type Fields,
+  type LocationInput,
+} from "./businesses";
 
 export const OPERATOR_COOKIE = "operator_session";
 export const operatorCookie = (secret: string, expiresAt: Date, baseUrl: string) =>
@@ -209,7 +216,7 @@ function businessFields(v: BizValues, errors: Errors<BusinessInput> = {}) {
         v.languages.includes(l.id) ? " checked" : ""
       }${errors.languages ? ' aria-invalid="true" aria-describedby="b-languages-error"' : ""}> <span>${e(l.label)}</span></label>`,
   ).join("");
-  return `${field("b-name", "Business name", textInput("name", v.name, ' maxlength="120" required'), {
+  return `${field("b-name", "Business name", textInput("name", v.name, ` maxlength="${MAX_BUSINESS_NAME}" required`), {
     error: errors.name,
   })}${field(
     "b-vertical",
