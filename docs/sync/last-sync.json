@@ -38,7 +38,12 @@
     "partial": ["FR-2", "FR-2a", "FR-5", "FR-11", "FR-13", "FR-17", "FR-19", "FR-20", "FR-23", "FR-24", "FR-25"],
     "not_implemented": ["FR-15", "FR-18"],
     "later": ["FR-4", "FR-21"],
-    "noncompliant": [],
+    "noncompliant": [
+      "FR-14 (F-156-2, fix #166 open)",
+      "FR-11 (F-159-1, review text can reach logs; fix #165 open)",
+      "FR-2 (F-155-1, fix #163 open)",
+      "FR-20 (F-158-1, fix #164 open)"
+    ],
     "status_changes_since_last_sync": {
       "FR-1": "Implemented with two bugs -> Implemented (#153 fixed F-51-1, F-51-2; #158 adds status changes). Notion: Done",
       "FR-2": "Partial -> Partial; operator CSV upload built (#155). Remaining: Sheet source setup (FR-2a), live check",
@@ -64,7 +69,11 @@
   ],
   "doc_edits_pending": "docs/sync/proposed-spec-changes.md (now also lists #155, #158, #159, #161, which changed SPEC.md without an entry)",
   "notion_changes": "See the SPEC sync log entry sync-2026-12-03-01",
-  "open_documentation_prs": ["this PR (sync-2026-12-03-01)"],
+  "open_documentation_prs": [
+    "this PR (sync-2026-12-03-01)",
+    "sync-2026-12-03-02 stacked PR into #162's branch",
+    "#167 (audit record audit-2026-12-03-01)"
+  ],
   "open_decisions": [
     "Employer check",
     "Report data (ask Google)",
@@ -97,6 +106,7 @@
     "O-152-1: #152 and #156 PR bodies record one local test failing on a dirty local database (src/db/schema.test.ts); CI green"
   ],
   "owner_actions": [
+    "Review and merge #163, #164, #165, #166 (audit fixes), then #167 (audit record)",
     "Review and merge this PR (confirm the FR-13/FR-25 wording for your 2026-12-01 decision)",
     "Decide D-22 and the #155, #158, #159, #161 defaults",
     "Copy the pending edits in docs/sync/proposed-spec-changes.md into the Claude Doc",
@@ -112,5 +122,26 @@
   "decisions_recorded": [
     "Owner 2026-12-01 (#156): /account opens the busiest inbox; top-bar switcher replaces the picker; Waiting/Done tabs; owner pages may load one same-origin script"
   ],
-  "reruns_at_same_sha": []
+  "reruns_at_same_sha": [
+    {
+      "sync_id": "sync-2026-12-03-02",
+      "synced_at": "2026-12-03 (scheduled rerun)",
+      "main_moved_during_run": false,
+      "trigger": "audit-2026-12-03-01 (record PR #167, open) reported four bugs on main 95d9394 after sync-2026-12-03-01 said none were known",
+      "checked": "git ls-remote main = 95d9394 at start and end. Each finding re-read on main: F-155-1 importCsv text transform keeps NUL (src/intake/importCsv.ts:57); F-156-2 public/owner/app.js:63 new FormData(form, submitter); F-158-1 send claim locks only review_requests (.for('update', { of: reviewRequests })) and checks b.status unlocked (src/requests/requests.ts:353-397); F-159-1 manual-paste POST route has no catch around pasteReview. Tests not run (fix PRs #163-#166 carry the regression tests). #162 clean, no reviews",
+      "status_changes": {
+        "FR-14": "Implemented -> Implemented, one bug (noncompliant; F-156-2, fix #166 open)",
+        "FR-2, FR-11, FR-20": "stay Partial; bug sentence added (F-155-1, F-159-1, F-158-1)"
+      },
+      "spec_changes": "FR-2, FR-11, FR-14, FR-20 Implementation status rows (bug sentences); proposed-spec-changes.md entry",
+      "notion_changes": "New Build and launch to-do 'Review and merge the audit-2026-12-03-01 fixes (#163-#166) and the audit record #167'; new Spec updates to-do for O-158-3 (retention of opt-outs, sms_opt_ins and attestations after offboarding vs offboard page copy); SPEC sync log entry",
+      "bugs_on_main": [
+        "F-155-1 (low, fix #163)",
+        "F-156-2 (medium, fix #166)",
+        "F-158-1 (low, fix #164)",
+        "F-159-1 (medium, hard constraint: review text in logs, fix #165)"
+      ],
+      "status": "complete_with_documented_discrepancies"
+    }
+  ]
 }
