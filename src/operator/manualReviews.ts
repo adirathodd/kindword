@@ -34,8 +34,11 @@ export type ManualReviewInput = {
 export type ManualReviewErrors = Partial<Record<"rating" | "reviewerName" | "text" | "postedOn" | "noReply", string>>;
 type Parsed = { ok: true; value: ManualReviewInput } | { ok: false; errors: ManualReviewErrors };
 
-const clean = (s: string) => s.replace(/\r\n?/g, "\n").trim();
-const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+// Control characters other than tab and line breaks are dropped: Postgres refuses a NUL in text, and the failed insert's
+// error would quote the review text and name (audit F-159-1).
+const controls = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
+const clean = (s: string) => controls(s.replace(/\r\n?/g, "\n")).trim();
+const oneLine = (s: string) => controls(s).replace(/\s+/g, " ").trim();
 const DAY_MS = 86_400_000;
 
 // YYYY-MM-DD or US M/D/YYYY (the same date forms as CSV and Sheet intake, FR-2a); a real calendar day only.

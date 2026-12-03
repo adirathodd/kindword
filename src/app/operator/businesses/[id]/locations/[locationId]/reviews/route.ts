@@ -16,6 +16,15 @@ export async function GET(req: Request, ctx: Ctx) {
   });
 }
 
+// The Postgres error code only (e.g. 22021), found on the error or its cause; never the message, which quotes values.
+function pgCode(e: unknown) {
+  for (let x: unknown = e, i = 0; x instanceof Error && i < 4; x = x.cause, i++) {
+    const code = (x as { code?: unknown }).code;
+    if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) return code;
+  }
+  return "unknown";
+}
+
 export async function POST(req: Request, ctx: Ctx) {
   return requireOperator(req, async (session) => {
     const { id, locationId } = await ctx.params;
@@ -31,7 +40,11 @@ export async function POST(req: Request, ctx: Ctx) {
     };
     const input = parseManualReview(f);
     if (!input.ok) return manualReviewPage(t, { values, errors: input.errors });
-    const r = await pasteReview(session, id, locationId, input.value);
+    // A database error quotes the query's values (review text, reviewer name); rethrow one that does not, so the
+    // runtime log never carries them (CLAUDE.md, audit F-159-1).
+    const r = await pasteReview(session, id, locationId, input.value).catch((e: unknown) => {
+      throw new Error(`manual review paste failed (${pgCode(e)})`);
+    });
     if (r.ok)
       return redirect(
         `/operator/businesses/${id}/locations/${locationId}/reviews?saved=${r.paused ? "reviewPaused" : "review"}`,
