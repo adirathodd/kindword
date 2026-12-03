@@ -1,7 +1,7 @@
 // The "Customer data" part of an offboarded business's read-only page (SPEC FR-20 deletion on request; moves in
 // ./customerData.ts). Same page rules as the rest of the operator area: no scripts, every value escaped, same-origin
 // form posts only, the error under its field with aria-invalid and aria-describedby.
-import { escapeHtml as e } from "../inbox/auth";
+import { escapeHtml as e } from "../ui/escape";
 
 export type CustomerDataView = { customers: number; error?: string };
 

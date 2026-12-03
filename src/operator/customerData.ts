@@ -17,7 +17,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, businesses, customers, locations } from "../db/schema";
-import { UUID_RE } from "../inbox/http";
+import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
 
 const BATCH = 500;
