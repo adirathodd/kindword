@@ -21,7 +21,7 @@ import { and, asc, eq, inArray, isNull, lte, ne, notExists, sql } from "drizzle-
 import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
 import { auditLog, businesses, locations, ownerAccounts, replyDrafts, reviews } from "../db/schema";
 import type { EmailMessage, EmailProvider } from "../email/provider";
-import { escapeHtml as e } from "../inbox/auth";
+import { escapeHtml as e } from "../ui/escape";
 import { OVERDUE_MS } from "../inbox/inbox";
 import { recordOwnerEmailFailure, utcDay } from "./sendFailures";
 

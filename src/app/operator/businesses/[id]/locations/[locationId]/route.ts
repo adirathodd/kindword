@@ -1,5 +1,5 @@
 // Operator edits one location of a business (SPEC FR-1). A location of another business is not found.
-import { redirect } from "../../../../../../inbox/http";
+import { redirect } from "../../../../../../ui/page";
 import { getBusiness, parseLocationInput, updateLocation } from "../../../../../../operator/businesses";
 import {
   bizValues,
@@ -10,6 +10,8 @@ import {
   offboardedPage,
   requireOperator,
 } from "../../../../../../operator/http";
+// Audit F-51-2: a time zone the database refuses is a field error, not a server error.
+import { TIME_ZONE_ERROR, isRefusedTimeZone } from "../../../../../../operator/businesses";
 
 export async function POST(req: Request, ctx: RouteContext<"/operator/businesses/[id]/locations/[locationId]">) {
   return requireOperator(req, async (session) => {
@@ -23,7 +25,16 @@ export async function POST(req: Request, ctx: RouteContext<"/operator/businesses
       return businessPage(b, bizValues(b), {
         editing: { id: locationId, values: locValues(null, f), errors: input.errors },
       });
-    if (!(await updateLocation(session, id, locationId, input.value))) return notFound();
+    let saved;
+    try {
+      saved = await updateLocation(session, id, locationId, input.value);
+    } catch (e) {
+      if (!isRefusedTimeZone(e)) throw e;
+      return businessPage(b, bizValues(b), {
+        editing: { id: locationId, values: locValues(null, f), errors: { timezone: TIME_ZONE_ERROR } },
+      });
+    }
+    if (!saved) return notFound();
     return redirect(`/operator/businesses/${id}?saved=location`);
   });
 }
