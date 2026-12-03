@@ -139,6 +139,11 @@ describe("inbox page", () => {
     expect(page).not.toContain("<script>");
     expect(page).not.toContain("Beta only review");
     expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    // Scripts only from our own origin: the one page-swap file, never inline (review text is untrusted).
+    const csp = res.headers.get("content-security-policy")!;
+    expect(csp).toContain("script-src 'self';");
+    expect(csp.split(";").find((d) => d.trim().startsWith("script-src"))).not.toContain("unsafe");
+    expect(page.match(/<script\b[^>]*>/g)).toEqual(['<script src="/owner/app.js" defer>']);
     expect(res.headers.get("cache-control")).toBe("no-store");
     // Not no-referrer: that makes browsers send "Origin: null" on our own form posts, which sameOrigin refuses.
     expect(res.headers.get("referrer-policy")).toBe("same-origin");
@@ -198,8 +203,9 @@ describe("inbox page", () => {
   it("shows an empty state on each tab", async () => {
     const cookie = await cookieFor(A);
     expect(await (await getInbox(cookie)).text()).toContain("No replies waiting for you");
-    expect(await (await getInbox(cookie, "?tab=approved")).text()).toContain("No approved replies waiting to post");
-    expect(await (await getInbox(cookie, "?tab=posted")).text()).toContain("No replies posted in the last 30 days");
+    expect(await (await getInbox(cookie, "?tab=done")).text()).toContain("Nothing approved in the last 30 days");
+    // Old links to the Approved and Posted tabs land on Done.
+    expect(await (await getInbox(cookie, "?tab=posted")).text()).toContain("Done in the last 30 days (0)");
   });
 
   it("opens flagged drafts first, opens the draft named by ?d=, and ignores a bad or foreign ?d=", async () => {
@@ -226,7 +232,7 @@ describe("inbox page", () => {
 });
 
 describe("draft decisions", () => {
-  it("approves, then shows the reply under approved with a notice", async () => {
+  it("approves, then shows the reply under Done with a notice", async () => {
     const cookie = await cookieFor(A);
     const id = await draft(A);
     const res = await act(cookie, id, { action: "approve" });
@@ -236,9 +242,10 @@ describe("draft decisions", () => {
     const page = await (await getInbox(cookie, "?done=approved")).text();
     expect(page).toContain("Reply approved.");
     expect(page).toContain("Waiting for you (0)");
-    const approved = await (await getInbox(cookie, "?tab=approved")).text();
-    expect(approved).toContain("Approved, waiting to post (1)");
-    expect(approved).toContain(`id="d-${id}"`);
+    const done = await (await getInbox(cookie, "?tab=done")).text();
+    expect(done).toContain("Done in the last 30 days (1)");
+    expect(done).toContain(`id="d-${id}"`);
+    expect(done).toContain("Posting soon");
   });
 
   it("approves the text in the reply box: unchanged is a plain approval, changed is an edit", async () => {

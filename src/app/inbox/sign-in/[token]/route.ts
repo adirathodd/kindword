@@ -2,14 +2,19 @@
 // single-use token; POST uses it, sets the 30-day session cookie and opens the inbox.
 import { inboxBaseUrl, looksLikeSecret, redeemSignInToken } from "../../../../inbox/auth";
 import { sessionCookie } from "../../../../inbox/http";
-import { html, redirect } from "../../../../ui/page";
+import { html, messagePage, redirect } from "../../../../ui/page";
 import { sameOrigin } from "../../../../web/request";
 
+const BACK: [string, string] = ["/account/sign-in", "Back to sign in"];
 const invalid = () =>
-  html(
+  messagePage(
     400,
     "Link not valid",
-    '<p>This sign-in link has expired or was already used. Open the newest link we emailed you, or <a href="/account/sign-in/link">get a new link</a>.</p>',
+    "This sign-in link has expired or was already used. Open the newest link we emailed you.",
+    {
+      links: [["/account/sign-in/link", "Get a new link"]],
+      back: BACK,
+    },
   );
 
 export async function GET(_req: Request, ctx: RouteContext<"/inbox/sign-in/[token]">) {
@@ -18,13 +23,16 @@ export async function GET(_req: Request, ctx: RouteContext<"/inbox/sign-in/[toke
   return html(
     200,
     "Sign in",
-    `<p>Open your review reply inbox. You will stay signed in on this device for 30 days.</p><form method="post"><button type="submit" class="primary">Sign in</button></form>`,
+    `<p class="lede">Open your review reply inbox. You will stay signed in on this device for 30 days.</p><form method="post"><button type="submit" class="primary">Sign in</button></form>`,
+    {},
+    { back: BACK },
   );
 }
 
 export async function POST(req: Request, ctx: RouteContext<"/inbox/sign-in/[token]">) {
   const baseUrl = inboxBaseUrl();
-  if (!sameOrigin(req, baseUrl)) return html(403, "Not allowed", "<p>Please use the link from your email.</p>");
+  if (!sameOrigin(req, baseUrl))
+    return messagePage(403, "Not allowed", "Please use the link from your email.", { back: BACK });
   const { token } = await ctx.params;
   const result = await redeemSignInToken(token);
   if (!result) return invalid();

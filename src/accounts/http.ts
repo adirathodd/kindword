@@ -18,7 +18,7 @@ import {
   switcher,
   type FieldOpts,
 } from "../ui/components";
-import { html } from "../ui/page";
+import { html, messagePage } from "../ui/page";
 import { readCookie } from "../web/request";
 import { ResendEmail, resendConfigFromEnv } from "../email/resend";
 import { MIN_PASSWORD, PwnedPasswords } from "./password";
@@ -85,9 +85,13 @@ const newPw = (error: string | null) =>
   });
 const alt = altLinks;
 
-export const notAllowed = () => html(403, "Not allowed", "<p>Please use the form on our site.</p>");
+export const notAllowed = () =>
+  messagePage(403, "Not allowed", "That form has to be sent from our own site. Go back and try again.");
 export const tooMany = () =>
-  html(429, "Too many attempts", "<p>Too many attempts. Wait 15 minutes and try again.</p>", { "Retry-After": "900" });
+  messagePage(429, "Too many attempts", "Too many attempts. Wait 15 minutes and try again.", {
+    headers: { "Retry-After": "900" },
+    back: ["/account/sign-in", "Back to sign in"],
+  });
 
 // Which sign-up field an error from signUp() belongs to; anything else shows above the form.
 const signUpField = (msg: string) =>
@@ -220,86 +224,65 @@ const STATUS_CHIP: Record<string, string> = {
 };
 
 // ---- account pages in the app layout ------------------------------------------------------------------------------
-// The top bar on every signed-in account page: the business switcher (with more than one business), then Replies
-// (the business page, which opens each location's inbox) and Settings for the business the owner is on.
+// Signing in goes straight to a reply inbox (src/app/account/route.ts), and the top bar's business switcher does all
+// switching, so the account itself has few pages: Settings, a page for a business with no location yet, and a
+// one-button fallback for opening an inbox when the browser did not make a real navigation.
 
 type Section = "replies" | "settings";
 const settingsHref = (businessId: string, section?: "login") =>
   `/account/settings?business=${businessId}${section ? `&section=${section}` : ""}`;
 
-function accountBar(bs: AccountBusiness[], b?: AccountBusiness, section?: Section) {
+// The top bar: the switcher (with more than one business; on Settings it switches the business Settings shows), then
+// Replies (opens the business's inbox) and Settings.
+function accountBar(bs: AccountBusiness[], b: AccountBusiness, section: Section) {
   return appBar({
     home: "/account",
-    where: b?.label,
+    where: b.label,
     switcher:
-      b && bs.length > 1
-        ? switcher(
-            b.label,
-            [
-              {
-                label: "Your businesses",
-                items: bs.map((x) => ({ label: x.label, href: `/account?business=${x.id}`, current: x.id === b.id })),
-              },
-            ],
-            ["/account", "All your businesses"],
-          )
+      bs.length > 1
+        ? switcher(b.label, [
+            {
+              label: "Your businesses",
+              items: bs.map((x) => ({
+                label: x.label,
+                href: section === "settings" ? settingsHref(x.id) : `/account?business=${x.id}`,
+                current: x.id === b.id,
+              })),
+            },
+          ])
         : undefined,
-    nav: b
-      ? [
-          { href: `/account?business=${b.id}`, label: "Replies", current: section === "replies" },
-          { href: settingsHref(b.id), label: "Settings", current: section === "settings" },
-        ]
-      : [],
+    nav: [
+      { href: `/account?business=${b.id}`, label: "Replies", current: section === "replies" },
+      { href: settingsHref(b.id), label: "Settings", current: section === "settings" },
+    ],
     signOut: "/account/sign-out",
   });
 }
 
-// FR-25 picker, step 1: an account with more than one business chooses one (by nickname, else the official name).
-// A plain GET form, so the choice works without scripts; the business page checks the business is on the account.
-export const businessListPage = (bs: AccountBusiness[]) =>
+// A business with no location yet has no inbox: its status, and where its inbox will be.
+export const noLocationsPage = (b: AccountBusiness, bs: AccountBusiness[]) =>
   html(
-    200,
-    "Your businesses",
-    `<div class="acct"><h1>Your businesses</h1><p class="lede">Choose a business to open its review reply inbox.</p>${bs
-      .map(
-        (b) =>
-          `<article><h2>${e(b.label)}</h2>${b.nickname ? `<p class="meta">${e(b.name)}</p>` : ""}<p class="meta">${e(
-            STATUS[b.status] ?? "",
-          )}</p><form method="get" action="/account"><input type="hidden" name="business" value="${e(b.id)}"><button type="submit" class="primary">Choose ${e(b.label)}</button></form></article>`,
-      )
-      .join("")}</div>`,
-    {},
-    { header: accountBar(bs) },
-  );
-
-// FR-25 picker, step 2 (and the whole account page for a single business): the business's status and each location
-// (branch) with its waiting count and a button to open its inbox. The official name is what customers and Google
-// see; the nickname (Settings) only shows on the owner's own pages.
-export const businessPage = (b: AccountBusiness, bs: AccountBusiness[], counts: Map<string, number> = new Map()) => {
-  const one = b.locations.length === 1;
-  return html(
     200,
     b.label,
     `<div class="acct"><h1>${e(b.label)}</h1>${b.nickname ? `<p class="meta">${e(b.name)}</p>` : ""}<p class="lede">${e(
       STATUS[b.status] ?? "",
-    )}</p>${
-      b.locations.length
-        ? `<h2>Review reply inbox</h2><ul class="acct-locs">${b.locations
-            .map((l) => {
-              const n = counts.get(l.id) ?? 0;
-              return `<li class="acct-loc"><h2>${e(l.name)}</h2><span class="meta">${
-                n ? `${n} waiting for you` : "Nothing waiting"
-              }</span><form method="post" action="/account/inbox/${e(l.id)}"><button type="submit"${
-                one ? ' class="primary"' : ""
-              }>Open inbox: ${e(l.name)}</button></form></li>`;
-            })
-            .join("")}</ul>`
-        : ""
-    }</div>`,
+    )}</p><p>Your review reply inbox opens here once your first location is set up.</p></div>`,
     {},
     { header: accountBar(bs, b, "replies") },
   );
-};
+
+// Opening an inbox makes a session, so a GET does it only for a real navigation (src/app/account/route.ts). Anything
+// else, such as a browser that sends no fetch metadata, gets this button, which POSTs as before.
+export const openInboxPage = (b: AccountBusiness, loc: { id: string; name: string }, bs: AccountBusiness[]) =>
+  html(
+    200,
+    b.label,
+    `<div class="acct"><h1>${e(b.label)}</h1><p class="lede">${e(STATUS[b.status] ?? "")}</p><form method="post" action="/account/inbox/${e(
+      loc.id,
+    )}"><button type="submit" class="primary">Open inbox: ${e(loc.name)}</button></form></div>`,
+    {},
+    { header: accountBar(bs, b, "replies") },
+  );
 
 const SETTINGS_NOTICES: Record<string, string> = {
   nickname: "Name saved.",
@@ -356,4 +339,7 @@ export const settingsPage = (
   );
 };
 
-export const businessNotFound = () => html(404, "Not found", "<p>That business is not on your account.</p>");
+export const businessNotFound = () =>
+  messagePage(404, "Not found", "That business or location is not on your account.", {
+    action: ["/account", "Open your inbox"],
+  });

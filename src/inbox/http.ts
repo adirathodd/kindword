@@ -1,9 +1,19 @@
 // HTTP pieces of the owner inbox (SPEC FR-13, FR-14): the session cookie and the inbox pages. The page shell, the
 // stylesheet and the components are shared (src/ui); request helpers live in src/web/request.ts. Review text is
 // untrusted and always escaped.
-import { appBar, careNote, chip, notice as noticeLine, stars, switcher, tabs, type NavItem } from "../ui/components";
+import {
+  altLinks,
+  appBar,
+  careNote,
+  chip,
+  notice as noticeLine,
+  stars,
+  switcher,
+  tabs,
+  type NavItem,
+} from "../ui/components";
 import { escapeHtml as e } from "../ui/escape";
-import { html } from "../ui/page";
+import { html, messagePage } from "../ui/page";
 import { cookieHeader } from "../web/request";
 import { MAX_REPLY_CHARS, type Inbox, type InboxContext, type InboxItem } from "./inbox";
 
@@ -40,14 +50,19 @@ const who = (i: InboxItem) => e(i.reviewerName ?? "A customer");
 // docs/BRAND.md, Layout: the review list beside the open draft on a wide screen; on a phone the open draft first and
 // the list under it. Its CSS is the INBOX block of src/ui/styles.ts.
 
-export type InboxTab = "waiting" | "approved" | "posted";
+// Two tabs: Waiting (drafts for the owner) and Done (approved, waiting to post, and posted in the last 30 days).
+export type InboxTab = "waiting" | "done";
 export type InboxView = { tab: InboxTab; draftId: string | null };
 
 const TABS: [InboxTab, string, string][] = [
   ["waiting", "Waiting", "/inbox"],
-  ["approved", "Approved", "/inbox?tab=approved"],
-  ["posted", "Posted", "/inbox?tab=posted"],
+  ["done", "Done", "/inbox?tab=done"],
 ];
+
+// Done, newest first: approved replies by approval time, posted ones by posting time.
+const doneAt = (i: InboxItem) => (i.status === "posted" ? i.postedAt : i.approvedAt)?.getTime() ?? 0;
+const doneOrder = (inbox: Inbox) => [...inbox.approved, ...inbox.posted].sort((a, b) => doneAt(b) - doneAt(a));
+const doneChip = (i: InboxItem) => (i.status === "posted" ? chip("Posted", "ok") : chip("Posting soon"));
 
 // Flagged and overdue drafts first, then oldest first (listInbox already returns oldest first).
 const urgent = (i: InboxItem) => i.status === "held" || i.overdue;
@@ -55,9 +70,12 @@ export const waitingOrder = (items: InboxItem[]) => [...items.filter(urgent), ..
 
 function row(i: InboxItem, tab: InboxTab, open: boolean) {
   const href = `/inbox?${tab === "waiting" ? "" : `tab=${tab}&amp;`}d=${i.draftId}`;
-  const when = tab === "waiting" ? (i.reviewPostedAt ?? i.createdAt) : tab === "approved" ? i.approvedAt : i.postedAt;
+  const when =
+    tab === "waiting" ? (i.reviewPostedAt ?? i.createdAt) : i.status === "posted" ? i.postedAt : i.approvedAt;
   const chips =
-    (i.status === "held" ? chip("Needs extra care", "care") : "") + (i.overdue ? chip("Overdue", "late") : "");
+    tab === "done"
+      ? doneChip(i)
+      : (i.status === "held" ? chip("Needs extra care", "care") : "") + (i.overdue ? chip("Overdue", "late") : "");
   return `<li><a class="ib-row" href="${href}"${open ? ' aria-current="true"' : ""}><span class="ib-row-top">${stars(i.rating)}<span class="ib-who">${who(i)}</span><span class="ib-date">${date(when)}</span></span><span class="ib-snip">${
     i.reviewText ? e(i.reviewText) : "Rating only, no text"
   }</span>${chips ? `<span class="ib-chips">${chips}</span>` : ""}</a></li>`;
@@ -94,21 +112,21 @@ function openDraft(i: InboxItem, position: string, next: InboxItem | undefined) 
   }</p></div></article>`;
 }
 
-const doneDraft = (i: InboxItem, when: string) =>
-  `<article class="ib-open" id="d-${i.draftId}">${reviewHead(i, "")}<div class="ib-body"><p class="hint">${when}</p><p class="ib-reply">${e(
-    i.finalText ?? i.draftText,
-  )}</p></div></article>`;
+const doneDraft = (i: InboxItem) =>
+  `<article class="ib-open" id="d-${i.draftId}">${reviewHead(i, "")}<div class="ib-body"><p class="hint">${
+    i.status === "posted"
+      ? `Posted to Google ${date(i.postedAt)}`
+      : `Approved ${date(i.approvedAt)}. Posting to Google soon.`
+  }</p><p class="ib-reply">${e(i.finalText ?? i.draftText)}</p></div></article>`;
 
 const EMPTY: Record<InboxTab, [string, string]> = {
   waiting: ["No replies waiting for you.", "We will email you when a new one is ready."],
-  approved: ["No approved replies waiting to post.", "Replies you approve wait here until they post."],
-  posted: ["No replies posted in the last 30 days.", "Posted replies stay here for 30 days."],
+  done: ["Nothing approved in the last 30 days.", "Replies you approve show here until 30 days after they post."],
 };
 
 const LIST_NAMES: Record<InboxTab, string> = {
   waiting: "Waiting for you",
-  approved: "Approved, waiting to post",
-  posted: "Posted in the last 30 days",
+  done: "Done in the last 30 days",
 };
 
 const NOTICES: Record<string, [string, boolean]> = {
@@ -149,7 +167,7 @@ export function inboxPage(
 ) {
   const n = notice && Object.hasOwn(NOTICES, notice) ? NOTICES[notice] : undefined; // not inherited keys (?done=constructor)
   const waiting = waitingOrder(inbox.pending);
-  const lists: Record<InboxTab, InboxItem[]> = { waiting, approved: inbox.approved, posted: inbox.posted };
+  const lists: Record<InboxTab, InboxItem[]> = { waiting, done: doneOrder(inbox) };
   const items = lists[view.tab];
   const index = Math.max(
     0,
@@ -167,12 +185,7 @@ export function inboxPage(
     ? `<section class="ib-open ib-none" aria-label="Open draft"><p><strong>${EMPTY[view.tab][0]}</strong></p><p class="hint">${EMPTY[view.tab][1]}</p></section>`
     : view.tab === "waiting"
       ? openDraft(open, `${index + 1} of ${items.length}`, items[index + 1] ?? (index > 0 ? items[0] : undefined))
-      : doneDraft(
-          open,
-          view.tab === "approved"
-            ? `Approved ${date(open.approvedAt)}, waiting to post`
-            : `Posted ${date(open.postedAt)}`,
-        );
+      : doneDraft(open);
   const rows = items.length
     ? `<ul>${items.map((i) => row(i, view.tab, i === open)).join("")}</ul>`
     : `<p class="ib-empty-rows">${EMPTY[view.tab][0]}</p>`;
@@ -184,16 +197,12 @@ export function inboxPage(
   }));
 
   // FR-25: which business and location this is, by the owner's own name for it (the nickname, else the official
-  // name); an inbox opened from the account links back to the business and location picker.
-  // Settings and the switcher need the login, so an inbox opened from an emailed link without one shows neither.
+  // name). Settings and the switcher need the login, so an inbox opened from an emailed link without one shows neither.
   const where = ctx ? `${ctx.label} · ${ctx.locationName}` : undefined;
   const header = appBar({
     home: "/inbox",
     where,
-    switcher:
-      ctx?.fromAccount && where
-        ? switcher(where, sw ? switchGroups(sw) : [], ["/account", "All your businesses"])
-        : undefined,
+    switcher: ctx?.fromAccount && where ? switcher(where, sw ? switchGroups(sw) : []) : undefined,
     nav: [
       { href: "/inbox", label: "Replies", count: waiting.length, current: true },
       ...(ctx?.fromAccount ? [{ href: `/account/settings?business=${ctx.businessId}`, label: "Settings" }] : []),
@@ -220,12 +229,22 @@ export const otherLocationPage = (locationId: string) =>
   html(
     200,
     "This email is for another location",
-    `<p>You are signed in to the reply inbox of a different location.</p><form method="post" action="/account/inbox/${e(locationId)}"><button type="submit" class="primary">Open this location's inbox</button></form><p>This needs you to be signed in to your account. <a href="/account/sign-in">Sign in to your account</a>, or <a href="/inbox">go back to the inbox you are signed in to</a>.</p>`,
+    `<p class="lede">You are signed in to the reply inbox of a different location. Opening this one needs you to be signed in to your account.</p><form method="post" action="/account/inbox/${e(locationId)}"><button type="submit" class="primary">Open this location's inbox</button></form>${altLinks(
+      [
+        ["/account/sign-in", "Sign in to your account"],
+        ["/inbox", "Go back to the inbox you are signed in to"],
+      ],
+    )}`,
+    {},
+    { back: ["/inbox", "Back to your inbox"] },
   );
 
+// Every inbox request without a valid session: the inbox page, a draft decision (also from the page-swap script).
 export const signedOutPage = () =>
-  html(
-    401,
-    "Sign in to see your replies",
-    '<p>Your sign-in has ended. <a href="/account/sign-in">Sign in to your account</a>, or <a href="/account/sign-in/link">get a sign-in link by email</a>.</p>',
-  );
+  messagePage(401, "Sign in to see your replies", "Your sign-in has ended. Sign in again to see your review replies.", {
+    action: ["/account/sign-in", "Sign in"],
+    links: [["/account/sign-in/link", "Email me a sign-in link"]],
+  });
+
+export const notAllowedPage = (text: string) =>
+  messagePage(403, "Not allowed", text, { back: ["/inbox", "Back to your inbox"] });
