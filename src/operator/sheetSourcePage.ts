@@ -14,6 +14,7 @@ export const SHEET_COLUMNS = [...COLUMNS, "row_id"];
 // The confirmation after a redirect; fixed messages only, never echoed input.
 const SAVED: Record<string, string> = {
   created: "Sheet saved. It is read every 15 minutes from now on.",
+  createdNotSetUp: "Sheet saved. It is read once reading sheets is set up on this server.",
   updated: "Sheet saved. The next read uses these settings.",
   unchanged: "Nothing changed.",
 };
@@ -67,7 +68,7 @@ function intro(t: SheetTarget, serviceAccount: string | null) {
     (c) => `<code>${e(c)}</code>`,
   ).join(
     ", ",
-  )}. Each <code>row_id</code> must be unique and never reused: a row whose ID was already read is skipped. Dates as YYYY-MM-DD or M/D/YYYY, in this location's time zone. A phone number is kept only with its own consent record; otherwise the row is kept for email only, or rejected if it has no email.${
+  )}. Each <code>row_id</code> must be unique and never reused: a row whose ID was already read for this location is skipped, even from an earlier sheet. Dates as YYYY-MM-DD or M/D/YYYY, in this location's time zone. A phone number is kept only with its own consent record; otherwise the row is kept for email only, or rejected if it has no email.${
     t.status === "live"
       ? " This business is live: review requests for new rows go out on schedule."
       : " Nothing is sent until the business is live."
@@ -124,7 +125,7 @@ function form(t: SheetTarget, attestations: Attestation[], v: SheetValues, error
 function readNow(t: SheetTarget) {
   const s = t.source;
   if (!s || !s.attestationId || !s.consentWordingVersion) return "";
-  return `<h2>Read it now</h2><p>Reads the sheet once, now, and lists each row's result. The 15-minute reads go on as before.</p><form method="post" action="/operator/businesses/${e(
+  return `<h2>One-off read</h2><p>Reads the sheet once, now, and lists each row's result. The 15-minute reads go on as before.</p><form method="post" action="/operator/businesses/${e(
     t.businessId,
   )}/locations/${e(t.location.id)}/sheet/read"><button type="submit">Read the sheet now</button></form>`;
 }

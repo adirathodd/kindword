@@ -305,4 +305,20 @@ describe("readSheetNow", () => {
     });
     expect(readRows).not.toHaveBeenCalled();
   });
+
+  it("leaves a new sheet's cleared marker alone when the operator switches sheets during a read", async () => {
+    const b = await create();
+    await saveSheetSource(SESSION, b.businessId, b.locationId, input(b.attestationId));
+    const reader: SheetReader = {
+      readRows: async () => {
+        // The operator saves another sheet while the old one is being read.
+        await saveSheetSource(SESSION, b.businessId, b.locationId, input(b.attestationId, { sheetId: OTHER_SHEET }));
+        return [HEADER, row("1", "201-555-0130", "pat30@example.test")];
+      },
+    };
+    const r = await readSheetNow(SESSION, b.businessId, b.locationId, reader);
+    expect(r.ok).toBe(true);
+    const [src] = await db.select().from(s.sheetSources).where(eq(s.sheetSources.locationId, b.locationId));
+    expect(src).toMatchObject({ sheetId: OTHER_SHEET, lastRowId: null, lastReadAt: null });
+  });
 });

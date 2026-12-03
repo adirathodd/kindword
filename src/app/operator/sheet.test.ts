@@ -204,7 +204,11 @@ describe("Google Sheet setup and read now", () => {
     const same = await sheet.POST(post(sheetForm(att.id), { cookie }), ctx(p));
     expect(same.headers.get("location")).toContain("saved=unchanged");
 
-    // Not set up on this server: the read says so and imports nothing.
+    // Not set up on this server: the confirmation and the read say so, and nothing is imported.
+    fake.email = null;
+    const notSetUp = await (await sheet.GET(get(cookie, `/x?saved=created`), ctx(p))).text();
+    expect(notSetUp).toContain("It is read once reading sheets is set up on this server.");
+    expect(notSetUp).not.toContain("read every 15 minutes from now on");
     const off = await readNow.POST(post({}, { cookie }), ctx(p));
     expect(off.status).toBe(502);
     expect(await off.text()).toContain("Reading sheets is not set up on this server yet.");
@@ -265,5 +269,27 @@ describe("Google Sheet setup and read now", () => {
     expect((await readNow.POST(post({}, { cookie }), ctx(p))).status).toBe(409);
     expect(fake.reader.readRows).not.toHaveBeenCalled();
     expect(await db.select().from(s.sheetSources).where(eq(s.sheetSources.locationId, a.locationId))).toHaveLength(0);
+  });
+
+  it("says to save a sheet first, and labels a repeated row ID", async () => {
+    const cookie = await signedIn();
+    const a = await withAttestation(cookie);
+    const p = { id: a.id, locationId: a.locationId };
+    const first = await readNow.POST(post({}, { cookie }), ctx(p));
+    expect(first.status).toBe(409);
+    expect(await first.text()).toContain("Save the sheet first.");
+
+    expect((await sheet.POST(post(sheetForm(a.attestationId), { cookie }), ctx(p))).status).toBe(303);
+    const day = recent();
+    fake.reader = {
+      readRows: async () => [
+        HEADER,
+        ["r1", "Dee Example", "", "dee@example.test", day, "", "", ""],
+        ["r1", "Eve Example", "", "eve@example.test", day, "", "", ""],
+      ],
+    };
+    const body = await (await readNow.POST(post({}, { cookie }), ctx(p))).text();
+    expect(body).toContain("Skipped: the same row ID, phone number or email is on an earlier row of this sheet");
+    expect(body).toContain("1 row: 3");
   });
 });

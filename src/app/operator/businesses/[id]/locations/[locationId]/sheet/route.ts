@@ -21,10 +21,12 @@ export async function GET(req: Request, ctx: Ctx) {
     if (!found) return notFound();
     const { b, t } = found;
     if (b.status === "offboarded") return offboardedPage(b, bizValues(b));
+    const serviceAccount = serviceAccountEmail();
+    const saved = new URL(req.url).searchParams.get("saved");
     return sheetPage(t, b.attestations, {
-      serviceAccount: serviceAccountEmail(),
+      serviceAccount,
       values: sheetValues(null, t.source),
-      notice: sheetNotice(new URL(req.url).searchParams.get("saved")),
+      notice: sheetNotice(saved === "created" && !serviceAccount ? "createdNotSetUp" : saved),
     });
   });
 }

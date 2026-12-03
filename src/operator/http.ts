@@ -545,7 +545,9 @@ export const rowResultList = (rows: RowResult[], source: "file" | "sheet" = "fil
   const label = (reason: RowResult["reason"]) =>
     source === "file"
       ? ROW_LABELS[reason]
-      : ROW_LABELS[reason].replace("of this file", "of this sheet").replace("during the upload", "during the read");
+      : reason === "duplicate_in_file"
+        ? "Skipped: the same row ID, phone number or email is on an earlier row of this sheet"
+        : ROW_LABELS[reason].replace("during the upload", "during the read");
   const groups = new Map<RowResult["reason"], number[]>();
   for (const r of rows) groups.set(r.reason, [...(groups.get(r.reason) ?? []), r.row]);
   const order: RowResult["status"][] = ["rejected", "skipped", "inserted"];

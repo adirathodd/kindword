@@ -17,12 +17,15 @@ export async function POST(req: Request, ctx: Ctx) {
   return requireOperator(req, async (session) => {
     const { id, locationId } = await ctx.params;
     const b = await getBusiness(id);
-    if (!b || !(await sheetTarget(id, locationId))) return notFound();
+    const before = b && (await sheetTarget(id, locationId));
+    if (!b || !before) return notFound();
     if (b.status === "offboarded") return offboardedPage(b, bizValues(b));
     const reader = sheetReaderFromEnv();
-    const r = reader
-      ? await readSheetNow(session, id, locationId, reader)
-      : ({ ok: false, error: "sheets_error", code: "not_set_up" } as const);
+    const r = !before.source
+      ? ({ ok: false, error: "no_source" } as const)
+      : reader
+        ? await readSheetNow(session, id, locationId, reader)
+        : ({ ok: false, error: "sheets_error", code: "not_set_up" } as const);
     // Re-read for the page: the read may have moved last_read_at.
     const t = await sheetTarget(id, locationId);
     if (!t) return notFound();
