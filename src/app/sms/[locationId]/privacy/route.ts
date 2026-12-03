@@ -1,6 +1,6 @@
 // SMS privacy policy for one location's review-request texts (FR-23). Public and stable: the URL goes into its 10DLC campaign.
 import { smsPrivacyBody, loadProgram } from "../../../../compliance/compliance";
-import { html } from "../../../../inbox/http";
+import { html } from "../../../../ui/page";
 
 export async function GET(_req: Request, ctx: RouteContext<"/sms/[locationId]/privacy">) {
   const p = await loadProgram((await ctx.params).locationId);

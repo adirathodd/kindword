@@ -12,7 +12,7 @@ import {
   tooMany,
 } from "../../../accounts/http";
 import { inboxBaseUrl } from "../../../inbox/auth";
-import { sameOrigin } from "../../../inbox/http";
+import { sameOrigin } from "../../../web/request";
 
 export async function GET() {
   return signupOpen() ? signUpPage({ name: "", businessName: "", email: "" }) : signUpClosed();

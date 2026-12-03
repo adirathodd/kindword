@@ -1,11 +1,45 @@
 // HTTP pieces of the operator area (SPEC FR-1, Security): session cookie, form parsing, the guard every operator
 // route uses, and the server-rendered pages. Same page rules as the inbox (src/inbox/http.ts): no scripts, every value
-// escaped, same-origin form posts only. The cookie is SameSite=Strict and sent only to /operator.
-import { escapeHtml as e, inboxBaseUrl } from "../inbox/auth";
+// escaped, same-origin form posts only. The cookie is SameSite=Strict and sent only to /operator. Pages are built from
+// the shared components (src/ui/components.ts).
+import { inboxBaseUrl } from "../inbox/auth";
+import { escapeHtml as e } from "../ui/escape";
 import { notAllowed } from "../accounts/http";
-import { cookieHeader, html, readCookie, redirect, sameOrigin } from "../inbox/http";
+import { cookieHeader, readCookie, sameOrigin } from "../web/request";
+import {
+  backLink,
+  check,
+  chip,
+  field,
+  fieldError,
+  formError,
+  input,
+  notice,
+  textArea,
+  topLine,
+} from "../ui/components";
+import { html, redirect } from "../ui/page";
 import { getOperatorSession, operatorConfigFromEnv, type OperatorSession } from "./auth";
-import { LANGUAGES, VERTICALS, type BusinessInput, type Fields, type LocationInput } from "./businesses";
+import {
+  LANGUAGES,
+  MAX_BUSINESS_NAME,
+  VERTICALS,
+  type BusinessInput,
+  type Fields,
+  type LocationInput,
+} from "./businesses";
+import {
+  MAX_CSV_BYTES,
+  countRows,
+  type Attestation,
+  type AttestationErrors,
+  type AttestationValues,
+  type UploadErrors,
+  type UploadValues,
+} from "./intake";
+import { COLUMNS, type RowResult } from "../intake/importCsv";
+import { statusSection, type StatusErrors } from "./statusSection";
+import { customerDataSection, type CustomerDataView } from "./customerDataSection";
 
 export const OPERATOR_COOKIE = "operator_session";
 export const operatorCookie = (secret: string, expiresAt: Date, baseUrl: string) =>
@@ -46,40 +80,23 @@ export async function requireOperator(
 // docs/BRAND.md: sign-in uses the narrow auth card; other pages are one column with a back link and Sign out on top,
 // errors under their field (error colours, aria-invalid, aria-describedby) and status as a chip.
 
-type FieldOpts = { error?: string | null; hint?: string };
-// One labelled control. id must be unique on the page; the control gets the id and the aria attributes.
-const field = (id: string, label: string, control: (attrs: string) => string, o: FieldOpts = {}) => {
-  const ids = [o.hint && `${id}-hint`, o.error && `${id}-error`].filter(Boolean).join(" ");
-  const attrs = ` id="${id}"${ids ? ` aria-describedby="${ids}"` : ""}${o.error ? ' aria-invalid="true" autofocus' : ""}`;
-  return `<div class="field"><label for="${id}">${e(label)}</label>${
-    o.hint ? `<p class="hint" id="${id}-hint">${e(o.hint)}</p>` : ""
-  }${control(attrs)}${o.error ? `<p class="field-error" id="${id}-error">${e(o.error)}</p>` : ""}</div>`;
-};
-const textInput =
-  (name: string, value: string, extra = "") =>
-  (attrs: string) =>
-    `<input type="text" name="${name}" value="${e(value)}"${extra}${attrs}>`;
-const textArea = (name: string, value: string, max: number) => (attrs: string) =>
-  `<textarea name="${name}" maxlength="${max}"${attrs}>${e(value)}</textarea>`;
-const formError = (msg: string | null | undefined) => (msg ? `<p class="form-error" role="alert">${e(msg)}</p>` : "");
+const textInput = (name: string, value: string, extra = "") => input(name, "text", value, extra);
 const FIX = "Fix the fields marked below.";
 
-const top = (back: boolean) =>
-  `<div class="top">${
-    back
-      ? '<a class="back" href="/operator"><span aria-hidden="true">&larr; </span>Back to businesses</a>'
-      : "<span></span>"
-  }<form method="post" action="/operator/sign-out"><button type="submit">Sign out</button></form></div>`;
 const page = (status: number, title: string, body: string, back = true) =>
-  html(status, title, body, {}, undefined, top(back));
+  html(
+    status,
+    title,
+    body,
+    {},
+    { top: topLine(back ? backLink("/operator", "Back to businesses") : "", "/operator/sign-out") },
+  );
 
 export const notFound = () => page(404, "Not found", '<p class="empty">There is no such business or location.</p>');
 
 const SIGN_IN_BACK: [string, string] = ["/", "Back to Kindword"];
 const signInField = (name: string, label: string, type: string, value: string | null, extra: string, desc: boolean) =>
-  `<div class="field"><label for="${name}">${e(label)}</label><input id="${name}" name="${name}" type="${type}"${
-    value === null ? "" : ` value="${e(value)}"`
-  }${extra} required${desc ? ' aria-describedby="form-error"' : ""}></div>`;
+  field(name, label, input(name, type, value, `${extra} required${desc ? ' aria-describedby="form-error"' : ""}`));
 
 export const signInPage = (
   opts: { error?: string | null; email?: string; status?: number; disabled?: boolean } = {},
@@ -95,7 +112,7 @@ export const signInPage = (
     : html(
         opts.status ?? (opts.error ? 400 : 200),
         "Operator sign-in",
-        `${opts.error ? `<p class="form-error" id="form-error" role="alert">${e(opts.error)}</p>` : ""}<form method="post" action="/operator/sign-in">${signInField(
+        `${formError(opts.error, "form-error")}<form method="post" action="/operator/sign-in">${signInField(
           "email",
           "Email",
           "email",
@@ -127,7 +144,7 @@ const STATUS: Record<string, string> = {
   paused: "Paused",
   offboarded: "Offboarded",
 };
-const chip = (status: string) => `<span class="chip">${e(STATUS[status] ?? status)}</span>`;
+const statusChip = (status: string) => chip(STATUS[status] ?? status);
 const verticalLabel = (id: string) => VERTICALS.find((v) => v.id === id)?.label ?? id;
 const languageLabels = (ids: string[]) => ids.map((id) => LANGUAGES.find((l) => l.id === id)?.label ?? id).join(", ");
 const emails = (list: string[], empty: string) =>
@@ -144,9 +161,7 @@ export const businessListPage = (
         ? rows
             .map(
               (b) =>
-                `<article><a class="name" href="/operator/businesses/${e(b.id)}">${e(b.name)}</a><p class="meta">${chip(
-                  b.status,
-                )} · ${e(verticalLabel(b.vertical))} · ${b.locations === 1 ? "1 location" : `${b.locations} locations`}${
+                `<article><a class="name" href="/operator/businesses/${e(b.id)}">${e(b.name)}</a><p class="meta">${statusChip(b.status)} · ${e(verticalLabel(b.vertical))} · ${b.locations === 1 ? "1 location" : `${b.locations} locations`}${
                   b.locations === 0 ? " (add one to finish setup)" : ""
                 }</p></article>`,
             )
@@ -203,22 +218,25 @@ function businessFields(v: BizValues, errors: Errors<BusinessInput> = {}) {
   const options = VERTICALS.map(
     (x) => `<option value="${x.id}"${x.id === v.vertical ? " selected" : ""}>${e(x.label)}</option>`,
   ).join("");
-  const langs = LANGUAGES.map(
-    (l) =>
-      `<label class="check"><input type="checkbox" name="languages" value="${l.id}"${
-        v.languages.includes(l.id) ? " checked" : ""
-      }${errors.languages ? ' aria-invalid="true" aria-describedby="b-languages-error"' : ""}> <span>${e(l.label)}</span></label>`,
+  const langs = LANGUAGES.map((l) =>
+    check(
+      `<input type="checkbox" name="languages" value="${l.id}"${v.languages.includes(l.id) ? " checked" : ""}${
+        errors.languages ? ' aria-invalid="true" aria-describedby="b-languages-error"' : ""
+      }>`,
+      e(l.label),
+    ),
   ).join("");
-  return `${field("b-name", "Business name", textInput("name", v.name, ' maxlength="120" required'), {
+  return `${field("b-name", "Business name", textInput("name", v.name, ` maxlength="${MAX_BUSINESS_NAME}" required`), {
     error: errors.name,
   })}${field(
     "b-vertical",
     "Type of home service",
     (a) => `<select name="vertical"${a} required><option value="">Choose…</option>${options}</select>`,
     { error: errors.vertical },
-  )}<fieldset><legend>Languages for requests and replies</legend>${langs}${
-    errors.languages ? `<p class="field-error" id="b-languages-error">${e(errors.languages)}</p>` : ""
-  }</fieldset>${field("b-toneNotes", "Tone notes", textArea("toneNotes", v.toneNotes, 1000), {
+  )}<fieldset><legend>Languages for requests and replies</legend>${langs}${fieldError(
+    "b-languages-error",
+    errors.languages,
+  )}</fieldset>${field("b-toneNotes", "Tone notes", textArea("toneNotes", v.toneNotes, 1000), {
     hint: "Formal or casual, words to avoid. The reply drafter follows these.",
     error: errors.toneNotes,
   })}${field("b-approvedFacts", "Approved facts", textArea("approvedFacts", v.approvedFacts, 2000), {
@@ -296,12 +314,14 @@ export type BusinessView = {
   status: string;
   logins: string[];
   locations: { id: string; name: string; reviewLink: string; timezone: string }[];
+  attestations: Attestation[];
+  customerData?: CustomerDataView; // offboarded only: shown on the read-only page (FR-20 deletion on request)
 };
 
 // An offboarded business is read-only (owner 2026-12-01, D-22).
 function readOnlyBusiness(b: BusinessView, biz: BizValues) {
   const row = (label: string, value: string) => `<dt>${e(label)}</dt><dd>${e(value || "None")}</dd>`;
-  return `<p>${chip(b.status)}</p><p>This business is offboarded, so it is read-only. Its data is deleted within 30 days of offboarding.</p><article><dl>${row(
+  return `<p>${statusChip(b.status)}</p><p>This business is offboarded, so it is read-only. Its data is deleted within 30 days of offboarding.</p><article><dl>${row(
     "Type of home service",
     verticalLabel(biz.vertical),
   )}${row("Languages", languageLabels(biz.languages))}${row("Tone notes", biz.toneNotes)}${row(
@@ -317,7 +337,7 @@ function readOnlyBusiness(b: BusinessView, biz: BizValues) {
           )}</dl></article>`,
       )
       .join("") || '<p class="empty">No locations.</p>'
-  }<h2>Owner logins</h2>${emails(b.logins, "None.")}`;
+  }<h2>Owner logins</h2>${emails(b.logins, "None.")}${b.customerData ? customerDataSection(b.id, b.customerData) : ""}`;
 }
 
 // A form posted to an offboarded business: nothing changes, and the read-only page says why.
@@ -334,10 +354,14 @@ export const businessPage = (
     newLocationErrors?: Errors<LocationInput>;
     editing?: { id: string; values: LocValues; errors: Errors<LocationInput> };
     link?: { values: LinkValues; errors: LinkErrors };
+    statusErrors?: StatusErrors;
+    status?: number;
+    attestation?: { values: AttestationValues; errors: AttestationErrors };
   } = {},
 ) => {
-  if (b.status === "offboarded") return page(200, biz.name || "Business", readOnlyBusiness(b, biz));
-  const fieldErrors = !!(opts.businessErrors || opts.newLocationErrors || opts.editing);
+  const savedNotice = opts.notice ? notice(opts.notice) : "";
+  if (b.status === "offboarded") return page(200, biz.name || "Business", savedNotice + readOnlyBusiness(b, biz));
+  const fieldErrors = !!(opts.businessErrors || opts.newLocationErrors || opts.editing || opts.attestation);
   const locs = b.locations
     .map((l, i) => {
       const editing = opts.editing?.id === l.id ? opts.editing : null;
@@ -345,15 +369,20 @@ export const businessPage = (
         `loc${i}`,
         editing?.values ?? locValues(l),
         editing?.errors,
-      )}<button type="submit">Save location</button></form></article>`;
+      )}<button type="submit">Save location</button></form><p><a href="/operator/businesses/${e(b.id)}/locations/${e(
+        l.id,
+      )}/import">Upload customers from a CSV</a> · <a href="/operator/businesses/${e(b.id)}/locations/${e(
+        l.id,
+      )}/reviews">Add a review by hand</a></p></article>`;
     })
     .join("");
   return page(
-    fieldErrors || opts.link ? 400 : 200,
+    opts.status ?? (fieldErrors || opts.link || opts.statusErrors ? 400 : 200),
     biz.name || "Business",
-    `${opts.notice ? `<p class="notice" role="status">${e(opts.notice)}</p>` : ""}${
-      fieldErrors ? formError(FIX) : ""
-    }<p>${chip(b.status)}</p><form method="post" action="/operator/businesses/${e(b.id)}">${businessFields(
+    `${savedNotice}${fieldErrors ? formError(FIX) : ""}${
+      // A refused status change is reported at the top, where the page opens; the field error sits by the box.
+      opts.statusErrors ? formError(opts.statusErrors.form ?? opts.statusErrors.confirm) : ""
+    }<p>${statusChip(b.status)}</p><form method="post" action="/operator/businesses/${e(b.id)}">${businessFields(
       biz,
       opts.businessErrors,
     )}<button type="submit" class="primary">Save business</button></form><h2>Locations</h2>${
@@ -362,6 +391,179 @@ export const businessPage = (
       "new",
       opts.newLocation ?? locValues(),
       opts.newLocationErrors,
-    )}<button type="submit">Add location</button></form>${loginsSection(b, opts.link)}`,
+    )}<button type="submit">Add location</button></form>${loginsSection(b, opts.link)}${attestationsSection(
+      b,
+      opts.attestation,
+    )}${statusSection(b, opts.statusErrors)}`,
+  );
+};
+
+// ---- consent attestations and CSV upload (SPEC FR-2, FR-3, Flow 1 steps 2 and 4) --------------------------------
+
+const ymd = (d: Date) => d.toISOString().slice(0, 10);
+export const seeOther = (location: string) => redirect(location);
+
+// Flow 1 step 2: the owner's signed attestation describing how a list captured consent. A CSV upload names one.
+function attestationsSection(
+  b: { id: string; attestations: Attestation[] },
+  form: { values: AttestationValues; errors: AttestationErrors } = {
+    values: { signedAt: "", documentRef: "", listDescription: "" },
+    errors: {},
+  },
+) {
+  const list = b.attestations.length
+    ? b.attestations
+        .map(
+          (a) =>
+            `<article><dl><dt>Signed</dt><dd>${e(ymd(a.signedAt))}</dd><dt>Document reference</dt><dd>${e(
+              a.documentRef,
+            )}</dd><dt>List and how it captured consent</dt><dd>${e(a.listDescription)}</dd></dl></article>`,
+        )
+        .join("")
+    : '<p class="empty">None yet. Record one before uploading customers.</p>';
+  return `<h2>Consent attestations</h2>${list}<h2>Record a consent attestation</h2><form method="post" action="/operator/businesses/${e(
+    b.id,
+  )}/attestations">${field(
+    "att-signedAt",
+    "Date signed",
+    textInput(
+      "signedAt",
+      form.values.signedAt,
+      ' inputmode="numeric" maxlength="10" placeholder="YYYY-MM-DD" required',
+    ),
+    { error: form.errors.signedAt },
+  )}${field(
+    "att-documentRef",
+    "Document reference",
+    textInput("documentRef", form.values.documentRef, ' maxlength="200" required'),
+    { hint: "The ID of the signed attestation, so it can be found later.", error: form.errors.documentRef },
+  )}${field(
+    "att-listDescription",
+    "List and how it captured consent",
+    textArea("listDescription", form.values.listDescription, 1000),
+    {
+      hint: "Which customer list this covers, and whether consent came from a signed estimate, a booking form or a web form. An attestation alone is not a consent record: each phone number still needs its own.",
+      error: form.errors.listDescription,
+    },
+  )}<button type="submit">Record attestation</button></form>`;
+}
+
+const ROW_LABELS: Record<RowResult["reason"], string> = {
+  ok: "Added",
+  existing_customer: "Added a visit for a customer already on file",
+  phone_dropped_no_consent: "Added for email only: the phone number has no consent record, so it was not stored",
+  duplicate_in_file: "Skipped: the same phone number or email is on an earlier row of this file",
+  duplicate_visit: "Skipped: this visit is already on file",
+  attestation_invalid: "Rejected: the consent attestation does not belong to this business",
+  missing_row_id: "Rejected: no row ID",
+  invalid_phone: "Rejected: the phone number is not a valid US number",
+  invalid_email: "Rejected: the email address is not valid",
+  invalid_visit_time: "Rejected: the visit time is missing or not a date (use YYYY-MM-DD or M/D/YYYY)",
+  visit_past_retention: "Rejected: the visit is more than 12 months old",
+  no_contact: "Rejected: no phone number or email",
+  no_consent_no_email: "Rejected: the phone number has no consent record and there is no email",
+  contact_conflict: "Rejected: the phone number and email match a different customer already on file",
+  business_offboarded: "Rejected: the business was offboarded during the upload",
+};
+
+export type ImportPageData = {
+  businessId: string;
+  businessName: string;
+  location: { id: string; name: string };
+  status: string;
+  attestations: Attestation[];
+};
+
+const importTitle = (d: ImportPageData) => `Upload customers: ${d.location.name}`;
+const backToBusiness = (d: ImportPageData) =>
+  `<p><a class="back" href="/operator/businesses/${e(d.businessId)}"><span aria-hidden="true">&larr; </span>Back to ${e(
+    d.businessName,
+  )}</a></p>`;
+
+// The upload form. The file is never echoed back; the other two fields are.
+export const importPage = (
+  d: ImportPageData,
+  opts: { values?: UploadValues; errors?: UploadErrors; status?: number } = {},
+) => {
+  const errors = opts.errors ?? {};
+  const values = opts.values ?? { attestationId: "", consentWordingVersion: "" };
+  const hasErrors = Object.keys(errors).length > 0;
+  const status = opts.status ?? (hasErrors ? 400 : 200);
+  const intro = `${backToBusiness(d)}<p>Columns, in any order: ${COLUMNS.map((c) => `<code>${e(c)}</code>`).join(
+    ", ",
+  )}. Dates as YYYY-MM-DD or M/D/YYYY, in this location's time zone. A phone number is kept only with its own consent record (consent_method, consent_date and evidence_ref); otherwise the row is kept for email only, or rejected if it has no email. Uploading the same file again adds nothing twice.${
+    d.status === "live"
+      ? " This business is live: review requests for these visits go out on schedule."
+      : " Nothing is sent until the business is live."
+  }</p>`;
+  if (!d.attestations.length)
+    return page(
+      status,
+      importTitle(d),
+      `${intro}<p class="empty">Record the owner's consent attestation on the business page first. Each upload names the attestation that covers its list.</p>`,
+    );
+  const options = `<option value="">Choose…</option>${d.attestations
+    .map(
+      (a) =>
+        `<option value="${e(a.id)}"${a.id === values.attestationId ? " selected" : ""}>${e(
+          `${ymd(a.signedAt)} · ${a.documentRef}`,
+        )}</option>`,
+    )
+    .join("")}`;
+  return page(
+    status,
+    importTitle(d),
+    `${intro}${formError(errors.form ?? (hasErrors ? FIX : null))}<form method="post" enctype="multipart/form-data" action="/operator/businesses/${e(
+      d.businessId,
+    )}/locations/${e(d.location.id)}/import">${field(
+      "up-attestationId",
+      "Consent attestation",
+      (a) => `<select name="attestationId"${a} required>${options}</select>`,
+      { error: errors.attestationId },
+    )}${field(
+      "up-consentWordingVersion",
+      "Consent wording version",
+      textInput("consentWordingVersion", values.consentWordingVersion, ' maxlength="100" required'),
+      {
+        hint: "The version of the consent wording on the owner's estimate or form, stored with every phone number from this file.",
+        error: errors.consentWordingVersion,
+      },
+    )}${field("up-file", "CSV file", (a) => `<input type="file" name="file" accept=".csv,text/csv"${a} required>`, {
+      hint: `Up to ${MAX_CSV_BYTES / 1000} KB (about 2,500 rows).`,
+      error: errors.file,
+    })}<button type="submit" class="primary">Upload</button></form>`,
+  );
+};
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+// Row numbers and reasons only: no name, phone number or email from the file is shown.
+export const importResultPage = (d: ImportPageData, rows: RowResult[]) => {
+  const c = countRows(rows);
+  const groups = new Map<RowResult["reason"], number[]>();
+  for (const r of rows) groups.set(r.reason, [...(groups.get(r.reason) ?? []), r.row]);
+  const order: RowResult["status"][] = ["rejected", "skipped", "inserted"];
+  const list = order
+    .flatMap((status) =>
+      [...groups.entries()]
+        .filter(([reason]) => rows.find((r) => r.reason === reason)!.status === status)
+        .map(
+          ([reason, nums]) =>
+            `<article><p class="name">${e(ROW_LABELS[reason])}</p><p class="meta">${e(
+              plural(nums.length, "row", "rows"),
+            )}: ${e(nums.join(", "))}</p></article>`,
+        ),
+    )
+    .join("");
+  return page(
+    200,
+    importTitle(d),
+    `${backToBusiness(d)}${notice(
+      rows.length
+        ? `${plural(rows.length, "row", "rows")} read: ${c.inserted} added, ${c.skipped} skipped, ${c.rejected} rejected.`
+        : "The file has a header but no rows.",
+    )}${list}<p><a href="/operator/businesses/${e(d.businessId)}/locations/${e(
+      d.location.id,
+    )}/import">Upload another file</a></p>`,
   );
 };
