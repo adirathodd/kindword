@@ -58,9 +58,14 @@
     if (form.dataset.native) return; // a fallback resubmit: let the browser do it
     const url = new URL(form.getAttribute("action") || location.href, location.href);
     if (!local(url)) return;
-    ev.preventDefault();
+    // The clicked button's name and value (Approve or Reject) must reach the server. Browsers without ev.submitter
+    // (Safari before 15.4) cannot tell which button it was, so they submit natively; FormData's submitter argument is
+    // ignored by Safari before 16.4, Chrome before 112 and Firefox before 111, so the button is added by hand.
     const submitter = ev.submitter;
-    const data = new FormData(form, submitter || undefined);
+    if (!submitter) return;
+    ev.preventDefault();
+    const data = new FormData(form);
+    if (submitter.name) data.append(submitter.name, submitter.value);
     const get = (form.method || "get").toLowerCase() === "get";
     if (get) url.search = new URLSearchParams(data).toString();
     const init = get ? {} : { method: "POST", body: new URLSearchParams(data) };
