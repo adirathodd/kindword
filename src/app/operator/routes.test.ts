@@ -322,3 +322,71 @@ describe("owner logins and offboarded businesses", () => {
     expect(await db.select().from(s.locations).where(eq(s.locations.businessId, id))).toHaveLength(1);
   });
 });
+
+// Audit F-51-1 and F-51-2 (audit-2026-12-02-01).
+describe("audit fixes for #51", () => {
+  it("saves a self-serve business whose name is as long as sign-up allows (200), without renaming it", async () => {
+    const cookie = await signedIn();
+    // As signUp creates it: up to 200 characters, the default vertical, no location.
+    const name = `Route Test ${"Long Name ".repeat(19)}`.slice(0, 200);
+    expect(name).toHaveLength(200);
+    const [{ id }] = await db
+      .insert(s.businesses)
+      .values({ name, vertical: "home_services" })
+      .returning({ id: s.businesses.id });
+    const view = await (await business.GET(get(cookie), ctx({ id }))).text();
+    expect(view).toContain('maxlength="200"');
+
+    const res = await business.POST(
+      post(bizForm({ name, vertical: "home_services", toneNotes: "Formal." }), { cookie }),
+      ctx({ id }),
+    );
+    expect(res.status).toBe(303);
+    const [b] = await db.select().from(s.businesses).where(eq(s.businesses.id, id));
+    expect(b.name).toBe(name);
+    expect(b.toneNotes).toBe("Formal.");
+
+    const tooLong = await business.POST(post(bizForm({ name: `${name}x` }), { cookie }), ctx({ id }));
+    expect(tooLong.status).toBe(400);
+    expect(await tooLong.text()).toContain("Enter a name of up to 200 characters.");
+  });
+
+  it("shows a time zone the database refuses as a field error, not a server error, and saves nothing", async () => {
+    const cookie = await signedIn();
+    // Intl takes any letter case; the database trigger (migration 0014) takes only the exact Postgres name.
+    const refused = "america/new_york";
+
+    const before = (await db.select().from(s.businesses).where(like(s.businesses.name, "Route Test Zone%"))).length;
+    const add = await newBusiness.POST(
+      post(bizForm({ name: "Route Test Zone", "location.timezone": refused }), { cookie }),
+    );
+    expect(add.status).toBe(400);
+    const addPage = await add.text();
+    expect(addPage).toContain("Choose a time zone such as America/New_York.");
+    expect(addPage).toContain(
+      'id="l-timezone" aria-describedby="l-timezone-hint l-timezone-error" aria-invalid="true"',
+    );
+    expect(addPage).toContain('value="Route Test Zone"'); // the operator's input is kept
+    expect(await db.select().from(s.businesses).where(like(s.businesses.name, "Route Test Zone%"))).toHaveLength(
+      before,
+    );
+
+    const id = await created(cookie, { name: "Route Test Zone Kept" });
+    const [loc] = await db.select().from(s.locations).where(eq(s.locations.businessId, id));
+    const more = await locations.POST(
+      post({ name: "Jersey City", reviewLink: "https://g.page/r/jc/review", timezone: refused }, { cookie }),
+      ctx({ id }),
+    );
+    expect(more.status).toBe(400);
+    expect(await more.text()).toContain('<p class="field-error" id="new-timezone-error">');
+    const edit = await location.POST(
+      post({ name: "Newark", reviewLink: "https://g.page/r/route-test/review", timezone: refused }, { cookie }),
+      ctx({ id, locationId: loc.id }),
+    );
+    expect(edit.status).toBe(400);
+    expect(await edit.text()).toContain('<p class="field-error" id="loc0-timezone-error">');
+    const locs = await db.select().from(s.locations).where(eq(s.locations.businessId, id));
+    expect(locs).toHaveLength(1);
+    expect(locs[0].timezone).toBe("America/New_York");
+  });
+});
