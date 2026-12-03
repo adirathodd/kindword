@@ -9,6 +9,7 @@ import { linkBusinessToAccount, normalizeEmail, type LinkResult } from "../accou
 import { accountBusinesses, auditLog, businesses, locations, ownerAccounts } from "../db/schema";
 import { UUID_RE } from "../inbox/http";
 import type { OperatorSession } from "./auth";
+import { listAttestations } from "./intake";
 
 // Home services only (SPEC Decisions: no healthcare or finance). home_services is the self-serve sign-up default.
 export const VERTICALS = [
@@ -35,7 +36,10 @@ const REVIEW_LINKS: Record<string, RegExp> = {
   "search.google.com": /^\/local\/writereview(\/|$)/,
   "www.google.com": /^\/maps(\/|$)/,
 };
-const MAX_NAME = 120;
+const MAX_NAME = 120; // location names
+// The same limit as self-serve sign-up (src/accounts/accounts.ts signUp), so the operator can save a signed-up
+// business without renaming it (Flow 1 step 1, D-22; audit F-51-1).
+export const MAX_BUSINESS_NAME = 200;
 const MAX_TONE = 1000;
 const MAX_FACTS = 2000;
 const MAX_LINK = 500;
@@ -57,7 +61,7 @@ const optional = (s: string) => text(s) || null;
 export function parseBusinessInput(f: Fields): Parsed<BusinessInput> {
   const errors: Partial<Record<keyof BusinessInput, string>> = {};
   const name = text(f.get("name"));
-  if (!name || name.length > MAX_NAME) errors.name = `Enter a name of up to ${MAX_NAME} characters.`;
+  if (!name || name.length > MAX_BUSINESS_NAME) errors.name = `Enter a name of up to ${MAX_BUSINESS_NAME} characters.`;
   const vertical = f.get("vertical");
   if (!VERTICALS.some((v) => v.id === vertical)) errors.vertical = "Choose the type of home service.";
   const chosen = new Set(f.all("languages"));
@@ -71,6 +75,18 @@ export function parseBusinessInput(f: Fields): Parsed<BusinessInput> {
     errors.approvedFacts = `Keep approved facts under ${MAX_FACTS} characters.`;
   if (Object.keys(errors).length) return { ok: false, errors };
   return { ok: true, value: { name, vertical, languages, toneNotes, approvedFacts } };
+}
+
+export const TIME_ZONE_ERROR = "Choose a time zone such as America/New_York.";
+
+// True when the database refused a location's time zone (trigger locations_timezone_valid, migration 0014: the zone
+// must be listed by Postgres, exactly). isTimeZone asks Intl, which also takes zones Postgres does not list, such as
+// another letter case ("america/new_york") or an alias missing from the server's time zone data. The routes show
+// TIME_ZONE_ERROR for it instead of a server error (audit F-51-2).
+export function isRefusedTimeZone(e: unknown) {
+  for (let x: unknown = e, i = 0; x instanceof Error && i < 4; x = x.cause, i++)
+    if ((x as { constraint?: unknown }).constraint === "locations_timezone_valid") return true;
+  return false;
 }
 
 // Any zone the runtime knows, including aliases supportedValuesOf leaves out (UTC, Asia/Kolkata). Area/City or UTC
@@ -106,7 +122,7 @@ export function parseLocationInput(f: Fields): Parsed<LocationInput> {
   )
     errors.reviewLink = "Enter the business's Google review link (https://g.page/..., search.google.com or Maps).";
   const timezone = f.get("timezone").trim();
-  if (!isTimeZone(timezone)) errors.timezone = "Choose a time zone such as America/New_York.";
+  if (!isTimeZone(timezone)) errors.timezone = TIME_ZONE_ERROR;
   if (Object.keys(errors).length) return { ok: false, errors };
   return { ok: true, value: { name, reviewLink, timezone } };
 }
@@ -153,7 +169,7 @@ export async function getBusiness(id: string, db: Db = defaultDb) {
     .from(locations)
     .where(eq(locations.businessId, id))
     .orderBy(asc(locations.name));
-  return { ...b, locations: locs, logins: await linkedLogins(id, db) };
+  return { ...b, locations: locs, logins: await linkedLogins(id, db), attestations: await listAttestations(id, db) };
 }
 
 export async function createBusinessWithLocation(
