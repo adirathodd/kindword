@@ -1,7 +1,8 @@
 // Operator sign-in: email, password and an authenticator code (SPEC Security). The same message for any wrong part.
 import { clientIp } from "../../../accounts/http";
 import { inboxBaseUrl } from "../../../inbox/auth";
-import { redirect, sameOrigin } from "../../../inbox/http";
+import { redirect } from "../../../ui/page";
+import { sameOrigin } from "../../../web/request";
 import { operatorSignIn } from "../../../operator/auth";
 import { notAllowed } from "../../../accounts/http";
 import { formFields, operatorConfig, operatorCookie, signInPage } from "../../../operator/http";

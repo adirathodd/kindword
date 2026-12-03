@@ -1,6 +1,6 @@
 // Operator deletes an offboarded business's customer data now, at the business's request (SPEC FR-20; see
 // src/operator/customerData.ts). A business that is not offboarded is refused (409) and nothing is deleted.
-import { redirect } from "../../../../../inbox/http";
+import { redirect } from "../../../../../ui/page";
 import { getBusiness } from "../../../../../operator/businesses";
 import { customerDataSummary, deleteCustomerDataOnRequest } from "../../../../../operator/customerData";
 import { CUSTOMER_DATA_ERRORS } from "../../../../../operator/customerDataSection";

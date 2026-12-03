@@ -10,7 +10,8 @@ import {
   routeDeps,
 } from "../../../../accounts/http";
 import { looksLikeSecret } from "../../../../inbox/auth";
-import { redirect, sameOrigin } from "../../../../inbox/http";
+import { redirect } from "../../../../ui/page";
+import { sameOrigin } from "../../../../web/request";
 
 const invalid = () => linkInvalid('<a href="/account/reset">Ask for a new link</a>.');
 

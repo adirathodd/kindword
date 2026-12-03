@@ -1,6 +1,6 @@
 // Operator pastes a Google review by hand for a location the poll does not read (SPEC FR-11 fallback; see
 // src/operator/manualReviews.ts). A location of another business is not found.
-import { redirect } from "../../../../../../../inbox/http";
+import { redirect } from "../../../../../../../ui/page";
 import { formFields, notFound, requireOperator } from "../../../../../../../operator/http";
 import { manualReviewTarget, parseManualReview, pasteReview } from "../../../../../../../operator/manualReviews";
 import { manualReviewNotice, manualReviewPage } from "../../../../../../../operator/manualReviewsPage";

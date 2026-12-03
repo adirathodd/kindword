@@ -3,7 +3,8 @@
 import { accountOverview, getAccountSession, setNickname } from "../../../../../accounts/accounts";
 import { accountSecret, businessNotFound, businessPage, formFields, notAllowed } from "../../../../../accounts/http";
 import { inboxBaseUrl } from "../../../../../inbox/auth";
-import { UUID_RE, redirect, sameOrigin } from "../../../../../inbox/http";
+import { UUID_RE, sameOrigin } from "../../../../../web/request";
+import { redirect } from "../../../../../ui/page";
 
 export async function POST(req: Request, ctx: RouteContext<"/account/businesses/[businessId]/nickname">) {
   if (!sameOrigin(req, inboxBaseUrl())) return notAllowed();

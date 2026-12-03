@@ -9,7 +9,7 @@ import {
   routeDeps,
   tooMany,
 } from "../../../accounts/http";
-import { sameOrigin } from "../../../inbox/http";
+import { sameOrigin } from "../../../web/request";
 
 export async function GET() {
   return resetRequestPage();

@@ -30,7 +30,8 @@ import {
   ownerSessions,
 } from "../db/schema";
 import type { EmailProvider } from "../email/provider";
-import { escapeHtml, looksLikeSecret, SESSION_TTL_MS } from "../inbox/auth";
+import { looksLikeSecret, SESSION_TTL_MS } from "../inbox/auth";
+import { escapeHtml } from "../ui/escape";
 import { dummyHash, hashPassword, passwordProblem, verifyPassword, type BreachChecker } from "./password";
 
 const MINUTE = 60 * 1000;

@@ -14,7 +14,7 @@
 import { and, eq } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, businesses, businessStatus } from "../db/schema";
-import { UUID_RE } from "../inbox/http";
+import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
 
 export type BusinessStatus = (typeof businessStatus.enumValues)[number];

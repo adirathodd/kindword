@@ -1,6 +1,6 @@
 // Operator switches a business to live, pauses or resumes it, or offboards it (SPEC Flow 1 step 5, FR-20). The rules
 // are in src/operator/status.ts.
-import { redirect } from "../../../../../inbox/http";
+import { redirect } from "../../../../../ui/page";
 import { getBusiness } from "../../../../../operator/businesses";
 import {
   bizValues,

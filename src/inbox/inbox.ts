@@ -120,12 +120,13 @@ export async function listInbox(session: OwnerSession, opts: { now?: Date } = {}
 
 // approve: one-tap approval, only for a draft without flags (awaiting_owner).
 // approve_anyway: a held (flagged) draft, after the owner confirms they read it.
-// edit: the owner's own text replaces the draft and is approved (held or not).
+// edit: the text in the reply box is approved (held or not). Unchanged text on a held draft is not an edit, so it
+// needs confirmed, like approve_anyway.
 // reject: the draft is never posted.
 export type Decision =
   | { action: "approve" }
   | { action: "approve_anyway"; confirmed: boolean }
-  | { action: "edit"; text: string }
+  | { action: "edit"; text: string; confirmed?: boolean }
   | { action: "reject" };
 
 export type DecisionResult =
@@ -169,12 +170,13 @@ export async function decide(
       return { ok: false, reason: "not_allowed" } as const;
 
     // A held draft has no one-tap approve (SPEC, AI reply generation: "the owner must edit it or open it and confirm
-    // 'Approve anyway'"). Saving the pre-filled edit form unchanged is not an edit, so it needs the confirmation too.
-    if (decision.action === "edit" && d.status === "held" && text === d.draftText.replace(/\r\n/g, "\n").trim())
+    // 'Approve anyway'"). Saving the pre-filled reply unchanged is not an edit, so it needs the confirmation too.
+    const unchanged = text !== undefined && text === d.draftText.replace(/\r\n/g, "\n").trim();
+    if (decision.action === "edit" && d.status === "held" && unchanged && !decision.confirmed)
       return { ok: false, reason: "needs_confirmation" } as const;
 
     const approving = decision.action !== "reject";
-    const finalText = approving ? (text ?? d.draftText) : null;
+    const finalText = approving ? (unchanged ? d.draftText : (text ?? d.draftText)) : null;
     const edited = approving && finalText !== d.draftText;
     await tx
       .update(replyDrafts)

@@ -2,14 +2,19 @@
 // must belong to the session's location; the location never comes from the request.
 import { getOwnerSession, inboxBaseUrl } from "../../../../inbox/auth";
 import { decide, type Decision } from "../../../../inbox/inbox";
-import { SESSION_COOKIE, html, readCookie, redirect, sameOrigin, signedOutPage } from "../../../../inbox/http";
+import { SESSION_COOKIE, signedOutPage } from "../../../../inbox/http";
+import { UUID_RE, readCookie, sameOrigin } from "../../../../web/request";
+import { html, redirect } from "../../../../ui/page";
 
+// The inbox sends the reply box with Approve: what is in it is approved (an edit when it changed, see decide).
 function parse(form: FormData): Decision | null {
+  const text = form.get("text");
+  const confirmed = form.get("confirm") === "yes";
   switch (form.get("action")) {
     case "approve":
-      return { action: "approve" };
+      return typeof text === "string" ? { action: "edit", text } : { action: "approve" };
     case "approve_anyway":
-      return { action: "approve_anyway", confirmed: form.get("confirm") === "yes" };
+      return typeof text === "string" ? { action: "edit", text, confirmed } : { action: "approve_anyway", confirmed };
     case "edit": {
       const text = form.get("text");
       return typeof text === "string" ? { action: "edit", text } : null;
@@ -29,5 +34,7 @@ export async function POST(req: Request, ctx: RouteContext<"/inbox/drafts/[id]">
   if (!decision) return html(400, "Something went wrong", '<p><a href="/inbox">Back to your inbox</a></p>');
   const { id } = await ctx.params;
   const result = await decide(session, id, decision);
-  return redirect(`/inbox?done=${result.ok ? result.status : result.reason}`);
+  // Done: /inbox opens the next waiting draft. Not done: the same draft stays open.
+  if (result.ok) return redirect(`/inbox?done=${result.status}`);
+  return redirect(`/inbox?done=${result.reason}${UUID_RE.test(id) && result.reason !== "not_found" ? `&d=${id}` : ""}`);
 }

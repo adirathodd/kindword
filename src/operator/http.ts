@@ -1,9 +1,24 @@
 // HTTP pieces of the operator area (SPEC FR-1, Security): session cookie, form parsing, the guard every operator
 // route uses, and the server-rendered pages. Same page rules as the inbox (src/inbox/http.ts): no scripts, every value
-// escaped, same-origin form posts only. The cookie is SameSite=Strict and sent only to /operator.
-import { escapeHtml as e, inboxBaseUrl } from "../inbox/auth";
+// escaped, same-origin form posts only. The cookie is SameSite=Strict and sent only to /operator. Pages are built from
+// the shared components (src/ui/components.ts).
+import { inboxBaseUrl } from "../inbox/auth";
+import { escapeHtml as e } from "../ui/escape";
 import { notAllowed } from "../accounts/http";
-import { cookieHeader, html, readCookie, redirect, sameOrigin } from "../inbox/http";
+import { cookieHeader, readCookie, sameOrigin } from "../web/request";
+import {
+  backLink,
+  check,
+  chip,
+  field,
+  fieldError,
+  formError,
+  input,
+  notice,
+  textArea,
+  topLine,
+} from "../ui/components";
+import { html, redirect } from "../ui/page";
 import { getOperatorSession, operatorConfigFromEnv, type OperatorSession } from "./auth";
 import {
   LANGUAGES,
@@ -65,40 +80,23 @@ export async function requireOperator(
 // docs/BRAND.md: sign-in uses the narrow auth card; other pages are one column with a back link and Sign out on top,
 // errors under their field (error colours, aria-invalid, aria-describedby) and status as a chip.
 
-type FieldOpts = { error?: string | null; hint?: string };
-// One labelled control. id must be unique on the page; the control gets the id and the aria attributes.
-const field = (id: string, label: string, control: (attrs: string) => string, o: FieldOpts = {}) => {
-  const ids = [o.hint && `${id}-hint`, o.error && `${id}-error`].filter(Boolean).join(" ");
-  const attrs = ` id="${id}"${ids ? ` aria-describedby="${ids}"` : ""}${o.error ? ' aria-invalid="true" autofocus' : ""}`;
-  return `<div class="field"><label for="${id}">${e(label)}</label>${
-    o.hint ? `<p class="hint" id="${id}-hint">${e(o.hint)}</p>` : ""
-  }${control(attrs)}${o.error ? `<p class="field-error" id="${id}-error">${e(o.error)}</p>` : ""}</div>`;
-};
-const textInput =
-  (name: string, value: string, extra = "") =>
-  (attrs: string) =>
-    `<input type="text" name="${name}" value="${e(value)}"${extra}${attrs}>`;
-const textArea = (name: string, value: string, max: number) => (attrs: string) =>
-  `<textarea name="${name}" maxlength="${max}"${attrs}>${e(value)}</textarea>`;
-const formError = (msg: string | null | undefined) => (msg ? `<p class="form-error" role="alert">${e(msg)}</p>` : "");
+const textInput = (name: string, value: string, extra = "") => input(name, "text", value, extra);
 const FIX = "Fix the fields marked below.";
 
-const top = (back: boolean) =>
-  `<div class="top">${
-    back
-      ? '<a class="back" href="/operator"><span aria-hidden="true">&larr; </span>Back to businesses</a>'
-      : "<span></span>"
-  }<form method="post" action="/operator/sign-out"><button type="submit">Sign out</button></form></div>`;
 const page = (status: number, title: string, body: string, back = true) =>
-  html(status, title, body, {}, undefined, top(back));
+  html(
+    status,
+    title,
+    body,
+    {},
+    { top: topLine(back ? backLink("/operator", "Back to businesses") : "", "/operator/sign-out") },
+  );
 
 export const notFound = () => page(404, "Not found", '<p class="empty">There is no such business or location.</p>');
 
 const SIGN_IN_BACK: [string, string] = ["/", "Back to Kindword"];
 const signInField = (name: string, label: string, type: string, value: string | null, extra: string, desc: boolean) =>
-  `<div class="field"><label for="${name}">${e(label)}</label><input id="${name}" name="${name}" type="${type}"${
-    value === null ? "" : ` value="${e(value)}"`
-  }${extra} required${desc ? ' aria-describedby="form-error"' : ""}></div>`;
+  field(name, label, input(name, type, value, `${extra} required${desc ? ' aria-describedby="form-error"' : ""}`));
 
 export const signInPage = (
   opts: { error?: string | null; email?: string; status?: number; disabled?: boolean } = {},
@@ -114,7 +112,7 @@ export const signInPage = (
     : html(
         opts.status ?? (opts.error ? 400 : 200),
         "Operator sign-in",
-        `${opts.error ? `<p class="form-error" id="form-error" role="alert">${e(opts.error)}</p>` : ""}<form method="post" action="/operator/sign-in">${signInField(
+        `${formError(opts.error, "form-error")}<form method="post" action="/operator/sign-in">${signInField(
           "email",
           "Email",
           "email",
@@ -146,7 +144,7 @@ const STATUS: Record<string, string> = {
   paused: "Paused",
   offboarded: "Offboarded",
 };
-const chip = (status: string) => `<span class="chip">${e(STATUS[status] ?? status)}</span>`;
+const statusChip = (status: string) => chip(STATUS[status] ?? status);
 const verticalLabel = (id: string) => VERTICALS.find((v) => v.id === id)?.label ?? id;
 const languageLabels = (ids: string[]) => ids.map((id) => LANGUAGES.find((l) => l.id === id)?.label ?? id).join(", ");
 const emails = (list: string[], empty: string) =>
@@ -163,9 +161,7 @@ export const businessListPage = (
         ? rows
             .map(
               (b) =>
-                `<article><a class="name" href="/operator/businesses/${e(b.id)}">${e(b.name)}</a><p class="meta">${chip(
-                  b.status,
-                )} · ${e(verticalLabel(b.vertical))} · ${b.locations === 1 ? "1 location" : `${b.locations} locations`}${
+                `<article><a class="name" href="/operator/businesses/${e(b.id)}">${e(b.name)}</a><p class="meta">${statusChip(b.status)} · ${e(verticalLabel(b.vertical))} · ${b.locations === 1 ? "1 location" : `${b.locations} locations`}${
                   b.locations === 0 ? " (add one to finish setup)" : ""
                 }</p></article>`,
             )
@@ -222,11 +218,13 @@ function businessFields(v: BizValues, errors: Errors<BusinessInput> = {}) {
   const options = VERTICALS.map(
     (x) => `<option value="${x.id}"${x.id === v.vertical ? " selected" : ""}>${e(x.label)}</option>`,
   ).join("");
-  const langs = LANGUAGES.map(
-    (l) =>
-      `<label class="check"><input type="checkbox" name="languages" value="${l.id}"${
-        v.languages.includes(l.id) ? " checked" : ""
-      }${errors.languages ? ' aria-invalid="true" aria-describedby="b-languages-error"' : ""}> <span>${e(l.label)}</span></label>`,
+  const langs = LANGUAGES.map((l) =>
+    check(
+      `<input type="checkbox" name="languages" value="${l.id}"${v.languages.includes(l.id) ? " checked" : ""}${
+        errors.languages ? ' aria-invalid="true" aria-describedby="b-languages-error"' : ""
+      }>`,
+      e(l.label),
+    ),
   ).join("");
   return `${field("b-name", "Business name", textInput("name", v.name, ` maxlength="${MAX_BUSINESS_NAME}" required`), {
     error: errors.name,
@@ -235,9 +233,10 @@ function businessFields(v: BizValues, errors: Errors<BusinessInput> = {}) {
     "Type of home service",
     (a) => `<select name="vertical"${a} required><option value="">Choose…</option>${options}</select>`,
     { error: errors.vertical },
-  )}<fieldset><legend>Languages for requests and replies</legend>${langs}${
-    errors.languages ? `<p class="field-error" id="b-languages-error">${e(errors.languages)}</p>` : ""
-  }</fieldset>${field("b-toneNotes", "Tone notes", textArea("toneNotes", v.toneNotes, 1000), {
+  )}<fieldset><legend>Languages for requests and replies</legend>${langs}${fieldError(
+    "b-languages-error",
+    errors.languages,
+  )}</fieldset>${field("b-toneNotes", "Tone notes", textArea("toneNotes", v.toneNotes, 1000), {
     hint: "Formal or casual, words to avoid. The reply drafter follows these.",
     error: errors.toneNotes,
   })}${field("b-approvedFacts", "Approved facts", textArea("approvedFacts", v.approvedFacts, 2000), {
@@ -322,7 +321,7 @@ export type BusinessView = {
 // An offboarded business is read-only (owner 2026-12-01, D-22).
 function readOnlyBusiness(b: BusinessView, biz: BizValues) {
   const row = (label: string, value: string) => `<dt>${e(label)}</dt><dd>${e(value || "None")}</dd>`;
-  return `<p>${chip(b.status)}</p><p>This business is offboarded, so it is read-only. Its data is deleted within 30 days of offboarding.</p><article><dl>${row(
+  return `<p>${statusChip(b.status)}</p><p>This business is offboarded, so it is read-only. Its data is deleted within 30 days of offboarding.</p><article><dl>${row(
     "Type of home service",
     verticalLabel(biz.vertical),
   )}${row("Languages", languageLabels(biz.languages))}${row("Tone notes", biz.toneNotes)}${row(
@@ -360,8 +359,8 @@ export const businessPage = (
     attestation?: { values: AttestationValues; errors: AttestationErrors };
   } = {},
 ) => {
-  const notice = opts.notice ? `<p class="notice" role="status">${e(opts.notice)}</p>` : "";
-  if (b.status === "offboarded") return page(200, biz.name || "Business", notice + readOnlyBusiness(b, biz));
+  const savedNotice = opts.notice ? notice(opts.notice) : "";
+  if (b.status === "offboarded") return page(200, biz.name || "Business", savedNotice + readOnlyBusiness(b, biz));
   const fieldErrors = !!(opts.businessErrors || opts.newLocationErrors || opts.editing || opts.attestation);
   const locs = b.locations
     .map((l, i) => {
@@ -380,10 +379,10 @@ export const businessPage = (
   return page(
     opts.status ?? (fieldErrors || opts.link || opts.statusErrors ? 400 : 200),
     biz.name || "Business",
-    `${notice}${fieldErrors ? formError(FIX) : ""}${
+    `${savedNotice}${fieldErrors ? formError(FIX) : ""}${
       // A refused status change is reported at the top, where the page opens; the field error sits by the box.
       opts.statusErrors ? formError(opts.statusErrors.form ?? opts.statusErrors.confirm) : ""
-    }<p>${chip(b.status)}</p><form method="post" action="/operator/businesses/${e(b.id)}">${businessFields(
+    }<p>${statusChip(b.status)}</p><form method="post" action="/operator/businesses/${e(b.id)}">${businessFields(
       biz,
       opts.businessErrors,
     )}<button type="submit" class="primary">Save business</button></form><h2>Locations</h2>${
@@ -559,11 +558,11 @@ export const importResultPage = (d: ImportPageData, rows: RowResult[]) => {
   return page(
     200,
     importTitle(d),
-    `${backToBusiness(d)}<p class="notice" role="status">${e(
+    `${backToBusiness(d)}${notice(
       rows.length
         ? `${plural(rows.length, "row", "rows")} read: ${c.inserted} added, ${c.skipped} skipped, ${c.rejected} rejected.`
         : "The file has a header but no rows.",
-    )}</p>${list}<p><a href="/operator/businesses/${e(d.businessId)}/locations/${e(
+    )}${list}<p><a href="/operator/businesses/${e(d.businessId)}/locations/${e(
       d.location.id,
     )}/import">Upload another file</a></p>`,
   );

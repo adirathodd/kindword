@@ -12,7 +12,8 @@ import { db as defaultDb, type Db } from "../db/client";
 import { authAttempts, businesses, locations, ownerAccounts } from "../db/schema";
 import { afterResponse, linkedBusinessIds, type Later } from "../accounts/accounts";
 import type { EmailProvider } from "../email/provider";
-import { createSignInLink, escapeHtml } from "./auth";
+import { escapeHtml } from "../ui/escape";
+import { createSignInLink } from "./auth";
 
 const MINUTE = 60 * 1000;
 // The same limits as a password-reset request, which also emails a short-lived link.

@@ -1,5 +1,5 @@
 // Operator adds a location to a business (SPEC FR-1).
-import { redirect } from "../../../../../inbox/http";
+import { redirect } from "../../../../../ui/page";
 import { addLocation, getBusiness, parseLocationInput } from "../../../../../operator/businesses";
 import {
   bizValues,

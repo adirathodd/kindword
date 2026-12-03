@@ -3,7 +3,9 @@
 import { getAccountSession, openInbox } from "../../../../accounts/accounts";
 import { accountSecret, notAllowed } from "../../../../accounts/http";
 import { inboxBaseUrl } from "../../../../inbox/auth";
-import { UUID_RE, html, redirect, sameOrigin, sessionCookie } from "../../../../inbox/http";
+import { sessionCookie } from "../../../../inbox/http";
+import { UUID_RE, sameOrigin } from "../../../../web/request";
+import { html, redirect } from "../../../../ui/page";
 
 export async function POST(req: Request, ctx: RouteContext<"/account/inbox/[locationId]">) {
   const baseUrl = inboxBaseUrl();

@@ -1,6 +1,7 @@
 // The status part of an operator's business page (SPEC Flow 1 step 5, FR-20; moves in ./status.ts). Same page rules
 // as the rest of the operator area: no scripts, every value escaped, same-origin form posts only.
-import { escapeHtml as e } from "../inbox/auth";
+import { check, fieldError } from "../ui/components";
+import { escapeHtml as e } from "../ui/escape";
 import { STATUS_MOVES, type BusinessStatus } from "./status";
 
 export type StatusErrors = { form?: string; confirm?: string };
@@ -66,11 +67,12 @@ export function statusSection(b: { id: string; status: string }, errors: StatusE
         b.id,
         from,
         "offboarded",
-        `<div class="field"><label class="check"><input type="checkbox" name="confirm" value="yes" required aria-describedby="${confirmIds}"${
-          errors.confirm ? ' aria-invalid="true" autofocus' : ""
-        }> <span>I want to offboard this business and delete its data in 30 days.</span></label>${
-          errors.confirm ? `<p class="field-error" id="offboard-confirm-error">${e(errors.confirm)}</p>` : ""
-        }</div><button type="submit">Offboard business</button>`,
+        `<div class="field">${check(
+          `<input type="checkbox" name="confirm" value="yes" required aria-describedby="${confirmIds}"${
+            errors.confirm ? ' aria-invalid="true" autofocus' : ""
+          }>`,
+          "I want to offboard this business and delete its data in 30 days.",
+        )}${fieldError("offboard-confirm-error", errors.confirm)}</div><button type="submit">Offboard business</button>`,
       )}`
     : "";
   return `<div id="status">${parts}${offboard}</div>`;

@@ -1,8 +1,9 @@
 // The operator page for pasting a Google review by hand (SPEC FR-11 fallback; moves in ./manualReviews.ts). Same page
 // rules as the rest of the operator area (src/operator/http.ts, docs/BRAND.md): no scripts, every value escaped,
 // same-origin form posts only, errors under their field with aria-invalid and aria-describedby.
-import { escapeHtml as e } from "../inbox/auth";
-import { html } from "../inbox/http";
+import { escapeHtml as e } from "../ui/escape";
+import { backLink, fieldError, field as uiField, formError, notice as noticeLine, topLine } from "../ui/components";
+import { html } from "../ui/page";
 import type { ManualReviewErrors, ManualReviewTarget } from "./manualReviews";
 import { MAX_REVIEWER_NAME, MAX_REVIEW_TEXT } from "./manualReviews";
 
@@ -23,21 +24,17 @@ export const FORM_ERRORS = {
   offboarded: "This business is offboarded, so reviews can no longer be added.",
 } as const;
 
-const top = (t: ManualReviewTarget) =>
-  `<div class="top"><a class="back" href="/operator/businesses/${e(t.businessId)}"><span aria-hidden="true">&larr; </span>Back to ${e(
-    t.businessName,
-  )}</a><form method="post" action="/operator/sign-out"><button type="submit">Sign out</button></form></div>`;
+const top = (t: ManualReviewTarget) => ({
+  top: topLine(backLink(`/operator/businesses/${t.businessId}`, `Back to ${t.businessName}`), "/operator/sign-out"),
+});
 
 const describedBy = (id: string, hint: boolean, error?: string) => {
   const ids = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(" ");
   return `${ids ? ` aria-describedby="${ids}"` : ""}${error ? ' aria-invalid="true"' : ""}`;
 };
-const fieldError = (id: string, error?: string) =>
-  error ? `<p class="field-error" id="${id}-error">${e(error)}</p>` : "";
+// The control is built here with its own id and aria attributes (describedBy), so the shared field's attrs are unused.
 const field = (id: string, label: string, control: string, hint: string | null, error?: string) =>
-  `<div class="field"><label for="${id}">${e(label)}</label>${
-    hint ? `<p class="hint" id="${id}-hint">${e(hint)}</p>` : ""
-  }${control}${fieldError(id, error)}</div>`;
+  uiField(id, label, () => control, { hint: hint ?? undefined, error });
 
 function reviewForm(t: ManualReviewTarget, v: ManualReviewValues, errors: ManualReviewErrors) {
   const ratingAttrs = errors.rating ? ' aria-invalid="true" aria-describedby="r-rating-error"' : "";
@@ -51,7 +48,7 @@ function reviewForm(t: ManualReviewTarget, v: ManualReviewValues, errors: Manual
     .join("");
   return `<form method="post" action="/operator/businesses/${e(t.businessId)}/locations/${e(
     t.locationId,
-  )}/reviews"><fieldset><legend>Star rating</legend>${stars}${fieldError("r-rating", errors.rating)}</fieldset>${field(
+  )}/reviews"><fieldset><legend>Star rating</legend>${stars}${fieldError("r-rating-error", errors.rating)}</fieldset>${field(
     "r-reviewerName",
     "Reviewer name",
     `<input type="text" id="r-reviewerName" name="reviewerName" value="${e(v.reviewerName)}" maxlength="${MAX_REVIEWER_NAME}" autocomplete="off"${describedBy(
@@ -84,7 +81,7 @@ function reviewForm(t: ManualReviewTarget, v: ManualReviewValues, errors: Manual
     false,
     errors.noReply,
   )}> <span>The business has not replied to this review on Google.</span></label>${fieldError(
-    "r-noReply",
+    "r-noReply-error",
     errors.noReply,
   )}</div><button type="submit" class="primary">Add review</button></form>`;
 }
@@ -103,18 +100,17 @@ export function manualReviewPage(
   const hasFieldErrors = Object.keys(errors).length > 0;
   const status = opts.status ?? (hasFieldErrors ? 400 : opts.formError ? 409 : 200);
   const meta = `<p class="meta">${e(t.businessName)} · ${e(t.locationName)}</p>`;
-  const notice = opts.notice ? `<p class="notice" role="status">${e(opts.notice)}</p>` : "";
-  const alert = (msg: string) => `<p class="form-error" role="alert">${e(msg)}</p>`;
+  const notice = opts.notice ? noticeLine(opts.notice) : "";
+  const alert = (msg: string) => formError(msg);
   const title = "Add a review by hand";
   if (t.status === "offboarded")
-    return html(status, title, `${meta}${notice}<p>${e(FORM_ERRORS.offboarded)}</p>`, {}, undefined, top(t));
+    return html(status, title, `${meta}${notice}<p>${e(FORM_ERRORS.offboarded)}</p>`, {}, top(t));
   if (t.polled)
     return html(
       status,
       title,
       `${meta}${notice}${opts.formError ? alert(FORM_ERRORS.polled) : ""}<p>This location is connected to Google. Its new reviews are read automatically every 15 minutes, so there is nothing to add by hand.</p>`,
       {},
-      undefined,
       top(t),
     );
   return html(
@@ -132,7 +128,6 @@ export function manualReviewPage(
         : ""
     }${reviewForm(t, opts.values ?? emptyManualReview, errors)}`,
     {},
-    undefined,
     top(t),
   );
 }
