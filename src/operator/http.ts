@@ -23,6 +23,7 @@ import {
   type UploadValues,
 } from "./intake";
 import { COLUMNS, type RowResult } from "../intake/importCsv";
+import { statusSection, type StatusErrors } from "./statusSection";
 
 export const OPERATOR_COOKIE = "operator_session";
 export const operatorCookie = (secret: string, expiresAt: Date, baseUrl: string) =>
@@ -352,10 +353,13 @@ export const businessPage = (
     newLocationErrors?: Errors<LocationInput>;
     editing?: { id: string; values: LocValues; errors: Errors<LocationInput> };
     link?: { values: LinkValues; errors: LinkErrors };
+    statusErrors?: StatusErrors;
+    status?: number;
     attestation?: { values: AttestationValues; errors: AttestationErrors };
   } = {},
 ) => {
-  if (b.status === "offboarded") return page(200, biz.name || "Business", readOnlyBusiness(b, biz));
+  const notice = opts.notice ? `<p class="notice" role="status">${e(opts.notice)}</p>` : "";
+  if (b.status === "offboarded") return page(200, biz.name || "Business", notice + readOnlyBusiness(b, biz));
   const fieldErrors = !!(opts.businessErrors || opts.newLocationErrors || opts.editing || opts.attestation);
   const locs = b.locations
     .map((l, i) => {
@@ -370,10 +374,11 @@ export const businessPage = (
     })
     .join("");
   return page(
-    fieldErrors || opts.link ? 400 : 200,
+    opts.status ?? (fieldErrors || opts.link || opts.statusErrors ? 400 : 200),
     biz.name || "Business",
-    `${opts.notice ? `<p class="notice" role="status">${e(opts.notice)}</p>` : ""}${
-      fieldErrors ? formError(FIX) : ""
+    `${notice}${fieldErrors ? formError(FIX) : ""}${
+      // A refused status change is reported at the top, where the page opens; the field error sits by the box.
+      opts.statusErrors ? formError(opts.statusErrors.form ?? opts.statusErrors.confirm) : ""
     }<p>${chip(b.status)}</p><form method="post" action="/operator/businesses/${e(b.id)}">${businessFields(
       biz,
       opts.businessErrors,
@@ -386,7 +391,7 @@ export const businessPage = (
     )}<button type="submit">Add location</button></form>${loginsSection(b, opts.link)}${attestationsSection(
       b,
       opts.attestation,
-    )}`,
+    )}${statusSection(b, opts.statusErrors)}`,
   );
 };
 
