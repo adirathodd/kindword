@@ -26,6 +26,7 @@ import * as register from "./register/route";
 import * as resetReq from "./reset/route";
 import * as reset from "./reset/[token]/route";
 import * as home from "./route";
+import * as settings from "./settings/route";
 import * as verify from "./verify/[token]/route";
 
 const BASE = "https://reviews.example.test";
@@ -272,7 +273,7 @@ describe("nicknames (D-16)", () => {
 
     const res = await setNick(o.cookie, second, "  Acme (Ma's)  ");
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe(`/account?business=${second}&done=nickname`);
+    expect(res.headers.get("location")).toBe(`/account/settings?business=${second}&done=nickname`);
     const [row] = await db
       .select()
       .from(s.accountBusinesses)
@@ -282,13 +283,17 @@ describe("nicknames (D-16)", () => {
     const picker = await (await home.GET(get(o.cookie))).text();
     expect(picker).toContain("<h2>Acme (Ma&#39;s)</h2>");
     expect(picker).toContain('<p class="meta">Acme Heating</p>'); // official name under it
-    const bizPage = await (await home.GET(get(o.cookie, `/account?business=${second}&done=nickname`))).text();
-    expect(bizPage).toContain("Nickname saved.");
-    expect(bizPage).toContain('value="Acme (Ma&#39;s)"');
+    const saved = await (
+      await settings.GET(get(o.cookie, `/account/settings?business=${second}&done=nickname`))
+    ).text();
+    expect(saved).toContain("Name saved.");
+    expect(saved).toContain('value="Acme (Ma&#39;s)"');
+    expect(saved).toContain("<dd>Acme Heating</dd>"); // the official name, read-only
 
     const inboxPage = await (await inbox.GET(get(await openInboxFor(o.cookie, loc)))).text();
     expect(inboxPage).toContain("Acme (Ma&#39;s) · Downtown");
-    expect(inboxPage).toContain('<a href="/account">Your businesses</a>');
+    expect(inboxPage).toContain('href="/account">All your businesses</a>'); // the business switcher
+    expect(inboxPage).toContain(`href="/account/settings?business=${second}">Settings</a>`);
 
     // Customer-facing and Google-facing names never change.
     const [b] = await db.select().from(s.businesses).where(eq(s.businesses.id, second));
@@ -321,7 +326,7 @@ describe("nicknames (D-16)", () => {
     const o = await owner("clear", "Pat Plumbing");
     await setNick(o.cookie, o.businessId, "Home");
     const res = await setNick(o.cookie, o.businessId, "   ");
-    expect(res.headers.get("location")).toBe(`/account?business=${o.businessId}&done=nickname_cleared`);
+    expect(res.headers.get("location")).toBe(`/account/settings?business=${o.businessId}&done=nickname_cleared`);
     expect((await linkRows(o.accountId))[0].nickname).toBeNull();
     const page = await (await home.GET(get(o.cookie))).text();
     expect(page).toContain("<h1>Pat Plumbing</h1>");
@@ -459,8 +464,69 @@ describe("before migration 0021 runs (code live first)", () => {
         label: "Pat Plumbing",
         locationName: "Main",
         fromAccount: true,
+        accountId: own.accountId,
+        businessId: own.businessId,
       });
     });
+  });
+});
+
+describe("settings and the business switcher", () => {
+  it("shows Settings only for a business on the account, and the login's email", async () => {
+    const o = await owner("settings", "Pat Plumbing");
+    const stranger = await business("Stranger Co", `stranger9${DOMAIN}`);
+    const page = await (await settings.GET(get(o.cookie, "/account/settings"))).text(); // the only business
+    expect(page).toContain("<h1>Business</h1>");
+    expect(page).toContain("<dd>Pat Plumbing</dd>");
+    const login = await (
+      await settings.GET(get(o.cookie, `/account/settings?business=${o.businessId}&section=login`))
+    ).text();
+    expect(login).toContain(`settings${DOMAIN}`);
+    expect(login).toContain('action="/account/reset"');
+    for (const id of [stranger, "not-a-uuid"]) {
+      const res = await settings.GET(get(o.cookie, `/account/settings?business=${id}`));
+      expect(res.status).toBe(404);
+      expect(await res.text()).not.toContain("Stranger Co");
+    }
+    expect((await settings.GET(get(undefined, "/account/settings"))).headers.get("location")).toBe("/account/sign-in");
+  });
+
+  it("asks a login with several businesses to pick one first", async () => {
+    const o = await owner("pickfirst");
+    const second = await business("Acme Heating", `acme9${DOMAIN}`);
+    await linkBusinessToAccount(o.accountId, second, AUTH);
+    expect((await settings.GET(get(o.cookie, "/account/settings"))).headers.get("location")).toBe("/account");
+  });
+
+  it("lists the login's businesses and locations in the inbox switcher, with waiting counts, and no one else's", async () => {
+    const o = await owner("switch", "Pat Plumbing");
+    const here = await location(o.businessId, "Main");
+    const second = await business("Acme Heating", `acme8${DOMAIN}`);
+    await linkBusinessToAccount(o.accountId, second, AUTH);
+    const north = await location(second, "North");
+    const stranger = await business("Stranger Co", `stranger8${DOMAIN}`);
+    const theirs = await location(stranger, "Theirs");
+    const [r] = await db
+      .insert(s.reviews)
+      .values({ locationId: north, googleReviewId: `sw-${north}`, rating: 5, text: "Fine", reviewerName: "Sam" })
+      .returning();
+    await db.insert(s.replyDrafts).values({
+      reviewId: r.id,
+      locationId: north,
+      draftText: "Thanks",
+      status: "awaiting_owner",
+      model: "m",
+      promptVersion: 1,
+    });
+
+    const page = await (await inbox.GET(get(await openInboxFor(o.cookie, here)))).text();
+    const menu = page.slice(page.indexOf('<details class="switcher">'), page.indexOf("</details>"));
+    expect(menu).toContain('aria-current="true"><span class="switcher-name">Main</span>');
+    expect(menu).toContain(`action="/account/inbox/${north}"`);
+    expect(menu).toContain('<span class="switcher-name">North</span><span class="badge">1</span>');
+    expect(menu).toContain("Acme Heating");
+    expect(menu).not.toContain(theirs);
+    expect(menu).not.toContain("Stranger Co");
   });
 });
 
@@ -477,7 +543,9 @@ describe("escaping", () => {
     const page = await (await home.GET(get(o.cookie))).text();
     expect(page).not.toContain("<b>");
     expect(page).toContain(`<title>${esc}</title>`);
-    expect(page).toContain(`value="${esc}"`);
+    const settingsPage = await (await settings.GET(get(o.cookie, "/account/settings"))).text();
+    expect(settingsPage).not.toContain("<b>");
+    expect(settingsPage).toContain(`value="${esc}"`);
     const inboxPage = await (await inbox.GET(get(await openInboxFor(o.cookie, loc)))).text();
     expect(inboxPage).toContain(`${esc} · Main`);
     expect(inboxPage).not.toContain("<b>");

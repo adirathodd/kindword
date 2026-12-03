@@ -1,7 +1,7 @@
 // HTTP pieces of the owner inbox (SPEC FR-13, FR-14): the session cookie and the inbox pages. The page shell, the
 // stylesheet and the components are shared (src/ui); request helpers live in src/web/request.ts. Review text is
 // untrusted and always escaped.
-import { appBar, careNote, chip, notice as noticeLine, stars, tabs, type NavItem } from "../ui/components";
+import { appBar, careNote, chip, notice as noticeLine, stars, switcher, tabs, type NavItem } from "../ui/components";
 import { escapeHtml as e } from "../ui/escape";
 import { html } from "../ui/page";
 import { cookieHeader } from "../web/request";
@@ -121,11 +121,31 @@ const NOTICES: Record<string, [string, boolean]> = {
   too_long: ["The reply is too long (4,000 characters at most).", true],
 };
 
+// The login's businesses and locations, for the business switcher (an inbox opened from the account).
+export type InboxSwitch = {
+  businesses: { id: string; label: string; locations: { id: string; name: string }[] }[];
+  counts: Map<string, number>;
+  locationId: string;
+};
+
+// Each other location opens through POST /account/inbox/<id>, which checks it is on the login's account.
+const switchGroups = (sw: InboxSwitch) =>
+  sw.businesses.map((b) => ({
+    label: b.label,
+    items: b.locations.map((l) => ({
+      label: l.name,
+      action: `/account/inbox/${l.id}`,
+      count: sw.counts.get(l.id),
+      current: l.id === sw.locationId,
+    })),
+  }));
+
 export function inboxPage(
   inbox: Inbox,
   notice: string | null,
   ctx: InboxContext | null = null,
   view: InboxView = { tab: "waiting", draftId: null },
+  sw: InboxSwitch | null = null,
 ) {
   const n = notice && Object.hasOwn(NOTICES, notice) ? NOTICES[notice] : undefined; // not inherited keys (?done=constructor)
   const waiting = waitingOrder(inbox.pending);
@@ -165,11 +185,19 @@ export function inboxPage(
 
   // FR-25: which business and location this is, by the owner's own name for it (the nickname, else the official
   // name); an inbox opened from the account links back to the business and location picker.
+  // Settings and the switcher need the login, so an inbox opened from an emailed link without one shows neither.
+  const where = ctx ? `${ctx.label} · ${ctx.locationName}` : undefined;
   const header = appBar({
     home: "/inbox",
-    where: ctx ? `${ctx.label} · ${ctx.locationName}` : undefined,
-    nav: [{ href: "/inbox", label: "Replies", count: waiting.length, current: true }],
-    trailing: ctx?.fromAccount ? '<a href="/account">Your businesses</a>' : "",
+    where,
+    switcher:
+      ctx?.fromAccount && where
+        ? switcher(where, sw ? switchGroups(sw) : [], ["/account", "All your businesses"])
+        : undefined,
+    nav: [
+      { href: "/inbox", label: "Replies", count: waiting.length, current: true },
+      ...(ctx?.fromAccount ? [{ href: `/account/settings?business=${ctx.businessId}`, label: "Settings" }] : []),
+    ],
     signOut: "/inbox/sign-out",
   });
 

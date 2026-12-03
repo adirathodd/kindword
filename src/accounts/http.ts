@@ -6,13 +6,16 @@ import { inboxBaseUrl } from "../inbox/auth";
 import { escapeHtml as e } from "../ui/escape";
 import {
   altLinks,
+  appBar,
   check,
+  chip,
   field as uiField,
   fieldError,
   formError,
   input,
   notice as noticeLine,
-  signOutForm,
+  sideNav,
+  switcher,
   type FieldOpts,
 } from "../ui/components";
 import { html } from "../ui/page";
@@ -209,8 +212,47 @@ const STATUS: Record<string, string> = {
   paused: "Your account is paused. No review requests are being sent.",
   offboarded: "This business is closed. Nothing is sent for it.",
 };
+const STATUS_CHIP: Record<string, string> = {
+  onboarding: "Setting up",
+  live: "Live",
+  paused: "Paused",
+  offboarded: "Closed",
+};
 
-const signOut = signOutForm("/account/sign-out");
+// ---- account pages in the app layout ------------------------------------------------------------------------------
+// The top bar on every signed-in account page: the business switcher (with more than one business), then Replies
+// (the business page, which opens each location's inbox) and Settings for the business the owner is on.
+
+type Section = "replies" | "settings";
+const settingsHref = (businessId: string, section?: "login") =>
+  `/account/settings?business=${businessId}${section ? `&section=${section}` : ""}`;
+
+function accountBar(bs: AccountBusiness[], b?: AccountBusiness, section?: Section) {
+  return appBar({
+    home: "/account",
+    where: b?.label,
+    switcher:
+      b && bs.length > 1
+        ? switcher(
+            b.label,
+            [
+              {
+                label: "Your businesses",
+                items: bs.map((x) => ({ label: x.label, href: `/account?business=${x.id}`, current: x.id === b.id })),
+              },
+            ],
+            ["/account", "All your businesses"],
+          )
+        : undefined,
+    nav: b
+      ? [
+          { href: `/account?business=${b.id}`, label: "Replies", current: section === "replies" },
+          { href: settingsHref(b.id), label: "Settings", current: section === "settings" },
+        ]
+      : [],
+    signOut: "/account/sign-out",
+  });
+}
 
 // FR-25 picker, step 1: an account with more than one business chooses one (by nickname, else the official name).
 // A plain GET form, so the choice works without scripts; the business page checks the business is on the account.
@@ -218,53 +260,99 @@ export const businessListPage = (bs: AccountBusiness[]) =>
   html(
     200,
     "Your businesses",
-    `<p>Choose a business to open its review reply inbox.</p>${bs
+    `<div class="acct"><h1>Your businesses</h1><p class="lede">Choose a business to open its review reply inbox.</p>${bs
       .map(
         (b) =>
           `<article><h2>${e(b.label)}</h2>${b.nickname ? `<p class="meta">${e(b.name)}</p>` : ""}<p class="meta">${e(
             STATUS[b.status] ?? "",
           )}</p><form method="get" action="/account"><input type="hidden" name="business" value="${e(b.id)}"><button type="submit" class="primary">Choose ${e(b.label)}</button></form></article>`,
       )
-      .join("")}${signOut}`,
+      .join("")}</div>`,
+    {},
+    { header: accountBar(bs) },
   );
 
-const NICKNAME_NOTICES: Record<string, string> = {
-  nickname: "Nickname saved.",
-  nickname_cleared: "Nickname removed.",
+// FR-25 picker, step 2 (and the whole account page for a single business): the business's status and each location
+// (branch) with its waiting count and a button to open its inbox. The official name is what customers and Google
+// see; the nickname (Settings) only shows on the owner's own pages.
+export const businessPage = (b: AccountBusiness, bs: AccountBusiness[], counts: Map<string, number> = new Map()) => {
+  const one = b.locations.length === 1;
+  return html(
+    200,
+    b.label,
+    `<div class="acct"><h1>${e(b.label)}</h1>${b.nickname ? `<p class="meta">${e(b.name)}</p>` : ""}<p class="lede">${e(
+      STATUS[b.status] ?? "",
+    )}</p>${
+      b.locations.length
+        ? `<h2>Review reply inbox</h2><ul class="acct-locs">${b.locations
+            .map((l) => {
+              const n = counts.get(l.id) ?? 0;
+              return `<li class="acct-loc"><h2>${e(l.name)}</h2><span class="meta">${
+                n ? `${n} waiting for you` : "Nothing waiting"
+              }</span><form method="post" action="/account/inbox/${e(l.id)}"><button type="submit"${
+                one ? ' class="primary"' : ""
+              }>Open inbox: ${e(l.name)}</button></form></li>`;
+            })
+            .join("")}</ul>`
+        : ""
+    }</div>`,
+    {},
+    { header: accountBar(bs, b, "replies") },
+  );
 };
 
-// FR-25 picker, step 2 (and the whole account page for a single business): the business's status, a button per
-// location (branch) to open its inbox, and the owner's nickname for it. The official name is what customers and
-// Google see; the nickname only shows on the owner's own pages.
-export const businessPage = (
+const SETTINGS_NOTICES: Record<string, string> = {
+  nickname: "Name saved.",
+  nickname_cleared: "Name removed. Your pages show the official name.",
+};
+
+export type SettingsSection = "business" | "login";
+
+// Settings (FR-24, FR-25) for one business on the account: a side menu, then the section. Business: the owner's
+// own name for it, and what Kindword set up (read-only). Email and password: the login's email and a reset link.
+export const settingsPage = (
   b: AccountBusiness,
-  o: { multi: boolean; notice?: string | null; error?: string | null; nicknameValue?: string },
+  bs: AccountBusiness[],
+  section: SettingsSection,
+  o: { notice?: string | null; error?: string | null; nicknameValue?: string; email?: string | null } = {},
 ) => {
-  const notice = o.notice && Object.hasOwn(NICKNAME_NOTICES, o.notice) ? NICKNAME_NOTICES[o.notice] : null;
+  const notice = o.notice && Object.hasOwn(SETTINGS_NOTICES, o.notice) ? SETTINGS_NOTICES[o.notice] : null;
+  const menu = sideNav("Settings", [
+    {
+      label: "This business",
+      items: [{ href: settingsHref(b.id), label: "Business", current: section === "business" }],
+    },
+    {
+      label: "Your login",
+      items: [{ href: settingsHref(b.id, "login"), label: "Email and password", current: section === "login" }],
+    },
+  ]);
   const value = o.nicknameValue ?? b.nickname ?? "";
+  const body =
+    section === "business"
+      ? `<h1>Business</h1><p class="lede">How this business shows up for you in Kindword.</p>${notice ? noticeLine(notice) : ""}<section aria-labelledby="s-name"><h2 id="s-name">Your name for this business</h2><p class="hint">Only you see it. Customers and Google always see ${e(
+          b.name,
+        )}.</p><form method="post" action="/account/businesses/${e(b.id)}/nickname">${uiField(
+          "nickname",
+          "Nickname",
+          input("nickname", "text", value, ` maxlength="${NICKNAME_MAX}" autocomplete="off"`),
+          { hint: `Up to ${NICKNAME_MAX} characters. Leave it empty to use the official name.`, error: o.error },
+        )}<button type="submit" class="primary">Save name</button></form></section><section aria-labelledby="s-setup"><h2 id="s-setup">Set up by Kindword</h2><p class="hint">We set these with you during setup.</p><dl><dt>Official name</dt><dd>${e(
+          b.name,
+        )}</dd><dt>Status</dt><dd>${chip(STATUS_CHIP[b.status] ?? b.status)}</dd><dt>Locations</dt><dd>${
+          b.locations.length ? b.locations.map((l) => e(l.name)).join(", ") : "None yet"
+        }</dd></dl></section>`
+      : `<h1>Email and password</h1><p class="lede">Your login works for every business on your account.</p><section aria-labelledby="s-email"><h2 id="s-email">Email</h2><p>${e(
+          o.email ?? "",
+        )}</p></section><section aria-labelledby="s-pw"><h2 id="s-pw">Password</h2><p class="hint">We email you a link to choose a new password. It works for 15 minutes, and saving a new password signs you out everywhere else.</p><form method="post" action="/account/reset"><input type="hidden" name="email" value="${e(
+          o.email ?? "",
+        )}"><button type="submit">Email me a reset link</button></form></section>`;
   return html(
     o.error ? 400 : 200,
-    b.label,
-    `${o.multi ? '<p><a href="/account">All your businesses</a></p>' : ""}${
-      notice ? noticeLine(notice) : ""
-    }${b.nickname ? `<p class="meta">${e(b.name)}</p>` : ""}<p>${e(STATUS[b.status] ?? "")}</p>${
-      b.locations.length
-        ? `<h2>Review reply inbox</h2>${b.locations
-            .map(
-              (l) =>
-                `<form method="post" action="/account/inbox/${e(l.id)}"><button type="submit" class="primary">Open inbox: ${e(l.name)}</button></form>`,
-            )
-            .join("")}`
-        : ""
-    }<h2>Nickname</h2><form method="post" action="/account/businesses/${e(b.id)}/nickname">${uiField(
-      "nickname",
-      "Your name for this business",
-      input("nickname", "text", value, ` maxlength="${NICKNAME_MAX}" autocomplete="off"`),
-      {
-        hint: `Up to ${NICKNAME_MAX} characters. Shown only on your own Kindword pages. Customers and Google always see ${b.name}. Leave it empty to use that name.`,
-        error: o.error,
-      },
-    )}<div class="row"><button type="submit">Save nickname</button></div></form>${signOut}`,
+    section === "business" ? `Settings: ${b.label}` : "Settings: email and password",
+    `<div class="settings">${menu}<div class="settings-main">${body}</div></div>`,
+    {},
+    { header: accountBar(bs, b, "settings") },
   );
 };
 

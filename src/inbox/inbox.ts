@@ -33,9 +33,15 @@ export type Inbox = { pending: InboxItem[]; approved: InboxItem[]; posted: Inbox
 
 // Which business and location the inbox is for, by the name the owner sees (FR-25): the login's nickname when the
 // session is tied to a login (opened from /account, or an emailed link for the login's own business) and the owner
-// set one, else the official business name (D-16). fromAccount: tied to a login, so the page links back to the
-// business picker.
-export type InboxContext = { label: string; locationName: string; fromAccount: boolean };
+// set one, else the official business name (D-16). fromAccount: tied to a login (accountId), so the page offers the
+// business switcher and Settings.
+export type InboxContext = {
+  label: string;
+  locationName: string;
+  fromAccount: boolean;
+  accountId: string | null;
+  businessId: string;
+};
 
 export async function inboxContext(session: OwnerSession, db: Db = defaultDb): Promise<InboxContext | null> {
   const q = (withNickname: boolean) => {
@@ -45,6 +51,7 @@ export async function inboxContext(session: OwnerSession, db: Db = defaultDb): P
         nickname: withNickname ? accountBusinesses.nickname : sql<string | null>`null`,
         locationName: locations.name,
         accountId: ownerSessions.accountId,
+        businessId: businesses.id,
       })
       .from(ownerSessions)
       .innerJoin(locations, eq(locations.id, ownerSessions.locationId))
@@ -66,7 +73,25 @@ export async function inboxContext(session: OwnerSession, db: Db = defaultDb): P
     throw e;
   });
   if (!row) return null;
-  return { label: row.nickname ?? row.name, locationName: row.locationName, fromAccount: !!row.accountId };
+  return {
+    label: row.nickname ?? row.name,
+    locationName: row.locationName,
+    fromAccount: !!row.accountId,
+    accountId: row.accountId,
+    businessId: row.businessId,
+  };
+}
+
+// How many drafts wait for the owner at each location (awaiting approval or held), for the business switcher and the
+// account page. Only counts; callers pass locations the owner's login is linked to.
+export async function waitingCounts(locationIds: string[], db: Db = defaultDb): Promise<Map<string, number>> {
+  if (!locationIds.length) return new Map();
+  const rows = await db
+    .select({ locationId: replyDrafts.locationId, n: sql<number>`count(*)::int` })
+    .from(replyDrafts)
+    .where(and(inArray(replyDrafts.locationId, locationIds), inArray(replyDrafts.status, ["awaiting_owner", "held"])))
+    .groupBy(replyDrafts.locationId);
+  return new Map(rows.map((r) => [r.locationId, r.n]));
 }
 
 export async function listInbox(session: OwnerSession, opts: { now?: Date } = {}, db: Db = defaultDb): Promise<Inbox> {
