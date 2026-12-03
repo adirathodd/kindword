@@ -9,6 +9,7 @@ import { linkBusinessToAccount, normalizeEmail, type LinkResult } from "../accou
 import { accountBusinesses, auditLog, businesses, locations, ownerAccounts } from "../db/schema";
 import { UUID_RE } from "../inbox/http";
 import type { OperatorSession } from "./auth";
+import { listAttestations } from "./intake";
 
 // Home services only (SPEC Decisions: no healthcare or finance). home_services is the self-serve sign-up default.
 export const VERTICALS = [
@@ -168,7 +169,7 @@ export async function getBusiness(id: string, db: Db = defaultDb) {
     .from(locations)
     .where(eq(locations.businessId, id))
     .orderBy(asc(locations.name));
-  return { ...b, locations: locs, logins: await linkedLogins(id, db) };
+  return { ...b, locations: locs, logins: await linkedLogins(id, db), attestations: await listAttestations(id, db) };
 }
 
 export async function createBusinessWithLocation(
