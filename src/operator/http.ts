@@ -39,6 +39,7 @@ import {
 } from "./intake";
 import { COLUMNS, type RowResult } from "../intake/importCsv";
 import { statusSection, type StatusErrors } from "./statusSection";
+import { customerDataSection, type CustomerDataView } from "./customerDataSection";
 
 export const OPERATOR_COOKIE = "operator_session";
 export const operatorCookie = (secret: string, expiresAt: Date, baseUrl: string) =>
@@ -314,6 +315,7 @@ export type BusinessView = {
   logins: string[];
   locations: { id: string; name: string; reviewLink: string; timezone: string }[];
   attestations: Attestation[];
+  customerData?: CustomerDataView; // offboarded only: shown on the read-only page (FR-20 deletion on request)
 };
 
 // An offboarded business is read-only (owner 2026-12-01, D-22).
@@ -335,7 +337,7 @@ function readOnlyBusiness(b: BusinessView, biz: BizValues) {
           )}</dl></article>`,
       )
       .join("") || '<p class="empty">No locations.</p>'
-  }<h2>Owner logins</h2>${emails(b.logins, "None.")}`;
+  }<h2>Owner logins</h2>${emails(b.logins, "None.")}${b.customerData ? customerDataSection(b.id, b.customerData) : ""}`;
 }
 
 // A form posted to an offboarded business: nothing changes, and the read-only page says why.
