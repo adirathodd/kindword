@@ -72,7 +72,8 @@
   "open_documentation_prs": [
     "this PR (sync-2026-12-03-01)",
     "sync-2026-12-03-02 stacked PR into #162's branch",
-    "#167 (audit record audit-2026-12-03-01)"
+    "#167 (audit record audit-2026-12-03-01)",
+    "sync-2026-12-04-01 stacked PR into #168's branch"
   ],
   "open_decisions": [
     "Employer check",
@@ -141,6 +142,16 @@
         "F-158-1 (low, fix #164)",
         "F-159-1 (medium, hard constraint: review text in logs, fix #165)"
       ],
+      "status": "complete_with_documented_discrepancies"
+    },
+    {
+      "sync_id": "sync-2026-12-04-01",
+      "synced_at": "2026-12-04 ~17:40-18:10 UTC (scheduled rerun)",
+      "main_moved_during_run": false,
+      "checked": "git ls-remote main = 95d9394 at start and end; no commits since sync-2026-12-03-01. #162 and #168 clean, no reviews or comments. Open PRs #49, #149, #163-#167, #169 not used as evidence. Re-read on main: src/app/account/route.ts (most-waiting location, ?business/?location, noLocationsPage), src/accounts/http.ts (accountBar switcher, Settings 'Set up by Kindword' block), src/inbox/http.ts switchGroups (a business with no locations is a heading with no items). Notion Kindword (v1.0) to-dos for #156 wording, audit-2026-12-03-01 fixes and O-158-3 match. Tests not run (no code changed since the last run)",
+      "spec_changes": "Decisions needed, decided item '/account with one location across several businesses' (2026-11-30): marked superseded by the 2026-12-01 choice (#156), which #162 left contradicting the new D-2, FR-13 and FR-25 text; FR-25 status row: how a business with no location yet is reached now (Settings switcher or /account?business=<id>)",
+      "status_changes": "none",
+      "notion_changes": "Updated the 'Confirm the no-picker wording' to-do with the superseded item and the no-location reachability point; SPEC sync log entry",
       "status": "complete_with_documented_discrepancies"
     }
   ]
