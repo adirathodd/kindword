@@ -33,6 +33,7 @@ export type RowResult =
       reason:
         | "attestation_invalid"
         | "missing_row_id"
+        | "row_id_too_long"
         | "invalid_phone"
         | "invalid_email"
         | "invalid_visit_time"
@@ -53,6 +54,10 @@ type Reason = RowResult["reason"];
 type Location = typeof locations.$inferSelect;
 // One parsed row. `row` is the number shown to the operator; `rowId` is the Sheet's row ID (sheet source only).
 export type IntakeRow = { row: number; raw: Record<string, string>; rowId?: string };
+
+// Longest Sheet row ID kept: 500 characters (UTF-16 units) is at most 1,500 bytes in UTF-8, inside Postgres's limit for one index entry
+// (about 2,700 bytes) on visits (location_id, source, external_visit_id).
+export const MAX_ROW_ID = 500;
 
 // Postgres text cannot hold NUL (22021); one in a damaged export would otherwise stop the import at that row on
 // every retry (audit F-155-1).
@@ -155,6 +160,12 @@ export async function importRows(
     if (source === "sheet") {
       if (!rowId) {
         res("rejected", "missing_row_id");
+        continue;
+      }
+      // The row ID is stored as the visit's external ID, which has a unique index; a value too large for an index
+      // entry (54000) would fail the insert and stop every read at this row (audit F-169-1).
+      if (rowId.length > MAX_ROW_ID) {
+        res("rejected", "row_id_too_long");
         continue;
       }
       // Already imported: later edits to the row are ignored, as an import never modifies an existing customer.

@@ -1,5 +1,5 @@
 // Runs against the Postgres in DATABASE_URL. Fake data only: 555-01xx numbers, example.test emails.
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -286,6 +286,43 @@ describe("pollSheet", () => {
     sheet[1][3] = "ann@example.test";
     const r2 = await poll();
     expect(r2.ok && r2.rows[0]).toEqual({ row: 2, status: "inserted", reason: "phone_dropped_no_consent" });
+  });
+
+  // Audit F-169-1: the row ID cell skipped the row schema's cleanup (F-155-1), so a NUL in it failed the insert
+  // (Postgres 22021), and so did one too large for the visits unique index (54000). Either stopped every read at that
+  // row, forever. FR-2: a bad row is rejected with a reason (or cleaned, as other cells are) and later rows still load.
+  it("drops a NUL character from a row ID, as from every other cell, and imports the rows after it", async () => {
+    sheet = [HEADER, pat("7\0"), sam(), lee()];
+    const r = await poll();
+    expect(r.ok && r.rows.map((x) => x.status)).toEqual(["inserted", "inserted", "inserted"]);
+    expect((await visitsOf()).map((v) => v.externalVisitId).sort()).toEqual(["2", "3", "7"]);
+    expect((await source()).lastRowId).toBe("3");
+    const again = await poll(); // the cleaned ID dedups on the next read
+    expect(again.ok && again.rows.map((x) => x.reason)).toEqual([
+      "duplicate_visit",
+      "duplicate_visit",
+      "duplicate_visit",
+    ]);
+  });
+
+  it("rejects a row whose row ID is longer than 500 characters and imports the rows after it", async () => {
+    sheet = [HEADER, pat(randomBytes(3000).toString("base64url")), sam(), lee()]; // 4,000 characters, incompressible
+    const r = await poll();
+    expect(r.ok && r.rows).toEqual([
+      { row: 2, status: "rejected", reason: "row_id_too_long" },
+      { row: 3, status: "inserted", reason: "ok" },
+      { row: 4, status: "inserted", reason: "ok" },
+    ]);
+    expect((await customersOf()).map((c) => c.name).sort()).toEqual(["Lee Poe", "Sam Roe"]);
+  });
+
+  it("keeps a row ID of exactly 500 characters (4-byte characters too), trimmed", async () => {
+    const ascii = randomBytes(375).toString("base64url"); // 500 characters
+    const wide = "😀".repeat(250); // 500 UTF-16 units, 1,000 bytes
+    sheet = [HEADER, pat(` ${ascii} `), [wide, ...sam().slice(1)]];
+    const r = await poll();
+    expect(r.ok && r.rows.map((x) => x.reason)).toEqual(["ok", "ok"]);
+    expect((await visitsOf()).map((v) => v.externalVisitId).sort()).toEqual([ascii, wide].sort());
   });
 
   it("imports a repeat customer's second job on the next poll, not never", async () => {
