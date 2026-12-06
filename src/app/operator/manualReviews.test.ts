@@ -155,6 +155,40 @@ describe("manual review paste routes", () => {
     expect(await reviewsAt(locationId)).toHaveLength(1);
   });
 
+  // Audit F-159-1: Postgres refuses a NUL in text (22021), and drizzle's error quotes every query value, so an uncaught
+  // insert failure put the review text and reviewer name in the application log (CLAUDE.md hard constraint).
+  it("stores a paste holding a NUL character without it", async () => {
+    const cookie = await signedIn();
+    const { id, locationId } = await setup();
+    const res = await reviewsRoute.POST(
+      post(form({ reviewerName: "Sam\u0000 R", text: "Late\u0000 & messy." }), { cookie }),
+      ctx({ id, locationId }),
+    );
+    expect(res.status).toBe(303);
+    const [row] = await reviewsAt(locationId);
+    expect(row).toMatchObject({ reviewerName: "Sam R", text: "Late & messy." });
+  });
+
+  it("never lets a database error carrying the review text or name out of the route", async () => {
+    const cookie = await signedIn();
+    const { id, locationId } = await setup();
+    const spy = vi
+      .spyOn(db, "transaction")
+      .mockRejectedValueOnce(new Error("Failed query: insert into reviews\nparams: Late & messy.,Sam <script>"));
+    let thrown: unknown;
+    try {
+      await reviewsRoute.POST(post(form(), { cookie }), ctx({ id, locationId }));
+    } catch (e) {
+      thrown = e;
+    } finally {
+      spy.mockRestore();
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    const e = thrown as Error;
+    expect(`${e.message} ${String(e.cause ?? "")} ${e.stack ?? ""}`).not.toMatch(/messy|Sam/);
+    expect(await reviewsAt(locationId)).toHaveLength(0);
+  });
+
   it("names the bad fields with 400, keeps what was typed (escaped) and stores nothing", async () => {
     const cookie = await signedIn();
     const { id, locationId } = await setup();
