@@ -1524,3 +1524,67 @@ describe("a database pool timeout (pool-leak follow-up, D-11)", () => {
     expect(statuses).toEqual(["scheduled", "sent"]);
   });
 });
+
+// Audit F-158-1: the claim read the business status without a lock, so a pause or offboarding (src/operator/status.ts,
+// FOR UPDATE on the business) could commit, and the operator be told sends had stopped, while a claim that had read
+// "live" was still open; that claim then committed and the text went out (FR-20 "stop all messages").
+describe("a status change while a send is being claimed (FR-20, audit F-158-1)", () => {
+  it("sends nothing while a status change holds the business, and nothing after it pauses", async () => {
+    const pg = await import("pg");
+    const t = await makeTenant();
+    await t.visit(await t.customer());
+    await scheduleReviewRequests({ now: VISIT });
+    const other = new pg.default.Client({ connectionString: process.env.DATABASE_URL });
+    await other.connect();
+    onTestFinished(() => other.end());
+    // The same lock and write changeBusinessStatus makes, not yet committed.
+    await other.query("begin");
+    await other.query("select id from businesses where id = $1 for update", [t.businessId]);
+    await other.query("update businesses set status = 'paused' where id = $1", [t.businessId]);
+    const during = await send(DUE);
+    expect(during).toMatchObject({ sent: 0, waiting: 1 });
+    await other.query("commit");
+    expect(await send(DUE)).toMatchObject({ sent: 0, waiting: 1 });
+    expect(sms.sent).toHaveLength(0);
+    const [rr] = await db
+      .select()
+      .from(s.reviewRequests)
+      .innerJoin(s.visits, eq(s.visits.id, s.reviewRequests.visitId))
+      .where(eq(s.visits.locationId, t.locationId));
+    expect(rr.review_requests.status).toBe("scheduled");
+  });
+
+  it("makes a pause wait for a claim that already read the business as live", async () => {
+    const { changeBusinessStatus } = await import("../operator/status");
+    const pg = await import("pg");
+    const t = await makeTenant();
+    await t.visit(await t.customer());
+    await scheduleReviewRequests({ now: VISIT });
+    const [loc] = await db.select().from(s.locations).where(eq(s.locations.id, t.locationId));
+    // A second connection holds an uncommitted consent_evidence row with the claim's unique key, so the claim stops
+    // after it has read the business and before it commits.
+    const blocker = new pg.default.Client({ connectionString: process.env.DATABASE_URL });
+    await blocker.connect();
+    onTestFinished(() => blocker.end());
+    await blocker.query("begin");
+    await blocker.query(
+      `insert into consent_evidence (business_id, location_id, business_name, normalized_phone, consent_method,
+         consent_wording_version, consent_at, evidence_ref, source, first_text_at, last_text_at)
+       values ($1, $2, 'x', $3, 'signed_estimate', 'v1', '2026-11-01T15:00:00Z', 'x', 'csv', now(), now())`,
+      [t.businessId, loc.id, PHONE],
+    );
+    const sending = send(DUE);
+    await new Promise((r) => setTimeout(r, 300)); // the claim is now waiting on the blocker
+    let pauseDone = false;
+    const pausing = changeBusinessStatus({ sessionId: "s" }, t.businessId, {
+      from: "live",
+      to: "paused",
+      confirmed: false,
+    }).then((r) => ((pauseDone = true), r));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(pauseDone).toBe(false); // the pause waits for the open claim instead of reporting done ahead of it
+    await blocker.query("rollback");
+    await sending;
+    expect(await pausing).toMatchObject({ ok: true });
+  });
+});

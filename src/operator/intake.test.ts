@@ -244,6 +244,23 @@ describe("uploadCsv", () => {
     expect(audit.detail).toBe(`attestation=${attestationId} row=3`);
   });
 
+  // Audit F-155-1: a NUL character in one cell (a damaged export) is a value Postgres text cannot hold. The row must be
+  // handled like any other bad cell, not stop the upload at that row on every retry.
+  it("does not stop the upload on a cell holding a NUL character", async () => {
+    const { businessId, locationId } = await create();
+    const attestationId = await attested(businessId);
+    const day = recent();
+    const input = {
+      attestationId,
+      consentWordingVersion: "v1",
+      csv: csvOf(`A,,a@example.test,${day},,,`, `B\u0000,,b@example.test,${day},,,`, `C,,c@example.test,${day},,,`),
+    };
+    const r = await uploadCsv(SESSION, businessId, locationId, input);
+    expect(r.ok).toBe(true);
+    expect(r.ok && r.rows.map((x) => x.row)).toEqual([2, 3, 4]);
+    expect(await db.select().from(s.customers).where(eq(s.customers.locationId, locationId))).toHaveLength(3);
+  });
+
   it("refuses a location of another business, and reports file-level problems without importing", async () => {
     const a = await create("Intake Test A");
     const b = await create("Intake Test B");
