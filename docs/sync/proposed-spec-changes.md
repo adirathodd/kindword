@@ -105,4 +105,6 @@ sync-2026-12-03-01 (SPEC sync at main 95d9394) changed, in `docs/SPEC.md`: the h
 
 sync-2026-12-03-02 (rerun at main 95d9394, stacked on #162) changed four **Implementation status** rows in `docs/SPEC.md`, each by adding one "Bug F-… (audit-2026-12-03-01 …)" sentence: FR-2 (F-155-1, at the end), FR-11 (F-159-1, at the end), FR-14 (F-156-2, at the end; the status is now "Implemented, one bug (noncompliant; F-156-2, fix in open #166)") and FR-20 (F-158-1, before "Missing:"). Copy the four rows from `docs/SPEC.md` into the Claude Doc.
 
+Merged on 2026-12-06 after #163 to #166 landed: the FR-2, FR-11, FR-14 and FR-20 rows now say each bug is fixed (FR-14 is back to Implemented). Use that wording in the Doc instead of the "fix in open" wording above.
+
 sync-2026-12-04-07 (rerun at main 95d9394, stacked on #168) changed, in `docs/SPEC.md`: under **Decisions needed**, the decided item "/account with one location across several businesses" (adds a closing sentence: superseded on 2026-12-01 by #156, and how a business with no location yet is reached now), and the **FR-25** status row (a sentence after "the business picker and business page from #126 are gone."). Copy both from `docs/SPEC.md` together with #162's edits.

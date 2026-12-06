@@ -373,6 +373,8 @@ export const businessPage = (
         l.id,
       )}/import">Upload customers from a CSV</a> · <a href="/operator/businesses/${e(b.id)}/locations/${e(
         l.id,
+      )}/sheet">Read customers from a Google Sheet</a> · <a href="/operator/businesses/${e(b.id)}/locations/${e(
+        l.id,
       )}/reviews">Add a review by hand</a></p></article>`;
     })
     .join("");
@@ -537,33 +539,45 @@ export const importPage = (
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-// Row numbers and reasons only: no name, phone number or email from the file is shown.
-export const importResultPage = (d: ImportPageData, rows: RowResult[]) => {
-  const c = countRows(rows);
+// One line per reason, rejected first, with the row numbers. Row numbers and reasons only: no name, phone number or
+// email from the file or sheet is shown. source: the words for where the rows came from.
+export const rowResultList = (rows: RowResult[], source: "file" | "sheet" = "file") => {
+  const label = (reason: RowResult["reason"]) =>
+    source === "file"
+      ? ROW_LABELS[reason]
+      : reason === "duplicate_in_file"
+        ? "Skipped: the same row ID, phone number or email is on an earlier row of this sheet"
+        : ROW_LABELS[reason].replace("during the upload", "during the read");
   const groups = new Map<RowResult["reason"], number[]>();
   for (const r of rows) groups.set(r.reason, [...(groups.get(r.reason) ?? []), r.row]);
   const order: RowResult["status"][] = ["rejected", "skipped", "inserted"];
-  const list = order
+  return order
     .flatMap((status) =>
       [...groups.entries()]
         .filter(([reason]) => rows.find((r) => r.reason === reason)!.status === status)
         .map(
           ([reason, nums]) =>
-            `<article><p class="name">${e(ROW_LABELS[reason])}</p><p class="meta">${e(
+            `<article><p class="name">${e(label(reason))}</p><p class="meta">${e(
               plural(nums.length, "row", "rows"),
             )}: ${e(nums.join(", "))}</p></article>`,
         ),
     )
     .join("");
-  return page(
+};
+
+export const rowCountsLine = (rows: RowResult[], empty: string) => {
+  const c = countRows(rows);
+  return rows.length
+    ? `${plural(rows.length, "row", "rows")} read: ${c.inserted} added, ${c.skipped} skipped, ${c.rejected} rejected.`
+    : empty;
+};
+
+// Row numbers and reasons only: no name, phone number or email from the file is shown.
+export const importResultPage = (d: ImportPageData, rows: RowResult[]) =>
+  page(
     200,
     importTitle(d),
-    `${backToBusiness(d)}${notice(
-      rows.length
-        ? `${plural(rows.length, "row", "rows")} read: ${c.inserted} added, ${c.skipped} skipped, ${c.rejected} rejected.`
-        : "The file has a header but no rows.",
-    )}${list}<p><a href="/operator/businesses/${e(d.businessId)}/locations/${e(
+    `${backToBusiness(d)}${notice(rowCountsLine(rows, "The file has a header but no rows."))}${rowResultList(rows)}<p><a href="/operator/businesses/${e(d.businessId)}/locations/${e(
       d.location.id,
     )}/import">Upload another file</a></p>`,
   );
-};
