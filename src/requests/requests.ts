@@ -361,7 +361,17 @@ export async function sendDueRequests(
         .where(and(eq(reviewRequests.id, id), eq(reviewRequests.status, "scheduled")))
         .for("update", { of: reviewRequests, skipLocked: true });
       if (!row) return null; // claimed by a concurrent run, or no longer scheduled
-      const { rr, visit, customer: c, location: l, business: b } = row;
+      // FR-20: the business row is held (key share) until this claim commits, so a status change (FOR UPDATE,
+      // src/operator/status.ts) either waits for it or is seen here; never "paused" first and a text after. While a
+      // status change holds the row, nothing waits on it: the request stays due for the next run.
+      const [held] = await tx
+        .select({ status: businesses.status })
+        .from(businesses)
+        .where(eq(businesses.id, row.business.id))
+        .for("key share", { skipLocked: true });
+      if (!held) return "waiting";
+      const { rr, visit, customer: c, location: l } = row;
+      const b = { ...row.business, status: held.status };
       const skip = async (reason: SkipReason) => {
         await tx
           .update(reviewRequests)
