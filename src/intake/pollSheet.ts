@@ -40,7 +40,8 @@ export async function pollSheet(sheetSourceId: string, reader: SheetReader, db: 
     .map((cells, i) => ({
       row: i + 2, // the sheet's own row number (header is row 1)
       raw: Object.fromEntries(fields.map((f, j) => [f, cells[j] ?? ""])),
-      rowId: cells[idCol]?.trim() || undefined,
+      // Postgres text cannot hold NUL (22021), as for the other cells (importCsv's text, audit F-155-1, F-169-1).
+      rowId: cells[idCol]?.replace(/\0/g, "").trim() || undefined,
     }))
     .filter((r) => Object.values(r.raw).some((v) => v.trim())); // blank rows
 

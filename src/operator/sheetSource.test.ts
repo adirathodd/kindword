@@ -233,6 +233,55 @@ describe("saveSheetSource", () => {
 });
 
 describe("readSheetNow", () => {
+  // Audit F-169-1: a NUL in a row ID cell failed the visits insert (22021) and a row ID over the index's size limit
+  // failed it too (54000), so every read, by the 15-minute job or read-now, stopped at that row and the rows after it
+  // were never imported. Now the NUL is dropped (as in every other cell, F-155-1) and an over-long ID is rejected.
+  it("never stops at a row ID with a NUL or one too long for the index; later rows are read", async () => {
+    const b = await create();
+    await saveSheetSource(SESSION, b.businessId, b.locationId, input(b.attestationId));
+    // Random letters do not compress, so the key really is this many bytes (a repeated letter would fit).
+    const noise = (n: number, seed = 1) =>
+      Array.from({ length: n }, () => {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        return "abcdefghijklmnopqrstuvwxyz0123456789"[seed % 36];
+      }).join("");
+    const atLimit = Array.from({ length: 500 }, (_, i) => String.fromCharCode(0x4e00 + ((i * 7919) % 20000))).join("");
+    const sheet = [
+      HEADER,
+      row("n\u00007", "", "nul@example.test"),
+      row(noise(9000), "", "long@example.test"),
+      row(noise(501), "", "just-over@example.test"),
+      row(atLimit, "", "at-limit@example.test"),
+      row("after", "", "after@example.test"),
+    ];
+    for (const pass of [1, 2]) {
+      const r = await readSheetNow(SESSION, b.businessId, b.locationId, fakeReader(sheet), { now: NOW });
+      expect(r.ok).toBe(true);
+      expect(r.ok && r.rows.map((x) => [x.row, x.status, x.reason])).toEqual(
+        pass === 1
+          ? [
+              [2, "inserted", "ok"],
+              [3, "rejected", "invalid_row_id"],
+              [4, "rejected", "invalid_row_id"],
+              [5, "inserted", "ok"],
+              [6, "inserted", "ok"],
+            ]
+          : [
+              [2, "skipped", "duplicate_visit"],
+              [3, "rejected", "invalid_row_id"],
+              [4, "rejected", "invalid_row_id"],
+              [5, "skipped", "duplicate_visit"],
+              [6, "skipped", "duplicate_visit"],
+            ],
+      );
+    }
+    const visits = await db.select().from(s.visits).where(eq(s.visits.locationId, b.locationId));
+    expect(visits.map((v) => v.externalVisitId).sort()).toEqual([atLimit, "after", "n7"].sort());
+    const [src] = await db.select().from(s.sheetSources).where(eq(s.sheetSources.locationId, b.locationId));
+    expect(src.lastReadAt).not.toBeNull();
+    expect(src.lastRowId).toBe("after");
+  });
+
   it("reads once with FR-2's rules, shows row numbers and reasons, and audits counts only", async () => {
     const b = await create();
     await saveSheetSource(SESSION, b.businessId, b.locationId, input(b.attestationId));
