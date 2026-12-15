@@ -7,6 +7,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, eq, gt, isNull, or } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, businesses, locations, ownerAccounts, ownerSessions } from "../db/schema";
+import { escapeHtml } from "../ui/escape";
 import type { EmailProvider } from "../email/provider";
 
 const MINUTE = 60 * 1000;
@@ -247,8 +248,4 @@ export async function revokeOwnerSessions(locationId: string, opts: { now?: Date
       })),
     );
   return rows.length;
-}
-
-export function escapeHtml(s: string) {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }

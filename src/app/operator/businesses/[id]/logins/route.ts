@@ -1,6 +1,6 @@
 // Operator links a business in onboarding to an owner's existing login (SPEC Flow 1 step 1, D-14), with the reference
 // to the written authorization naming that person as an approver (D-18).
-import { redirect } from "../../../../../inbox/http";
+import { redirect } from "../../../../../ui/page";
 import { getBusiness, linkExistingLogin } from "../../../../../operator/businesses";
 import {
   bizValues,

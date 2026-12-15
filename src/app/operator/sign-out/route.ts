@@ -1,6 +1,7 @@
 // Ends the operator session.
 import { inboxBaseUrl } from "../../../inbox/auth";
-import { redirect, sameOrigin } from "../../../inbox/http";
+import { redirect } from "../../../ui/page";
+import { sameOrigin } from "../../../web/request";
 import { operatorSignOut } from "../../../operator/auth";
 import { notAllowed } from "../../../accounts/http";
 import { clearOperatorCookie, operatorSecret } from "../../../operator/http";

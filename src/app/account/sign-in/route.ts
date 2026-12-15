@@ -10,7 +10,8 @@ import {
   tooMany,
 } from "../../../accounts/http";
 import { inboxBaseUrl } from "../../../inbox/auth";
-import { redirect, sameOrigin } from "../../../inbox/http";
+import { redirect } from "../../../ui/page";
+import { sameOrigin } from "../../../web/request";
 
 export async function GET() {
   return signInPage();

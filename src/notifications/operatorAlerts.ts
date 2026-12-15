@@ -56,7 +56,7 @@ import {
   visits,
 } from "../db/schema";
 import type { EmailMessage, EmailProvider } from "../email/provider";
-import { escapeHtml as e } from "../inbox/auth";
+import { escapeHtml as e } from "../ui/escape";
 import { OFFBOARDED_RETENTION_DAYS } from "../retention/businesses";
 import { customerRetentionCutoff } from "../retention/customers";
 import { JOB_MAX_AGE_MS } from "../jobs/status";

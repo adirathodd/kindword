@@ -1,6 +1,6 @@
 // Google Sheet intake (SPEC FR-2a). Same row rules as CSV via importRows; results carry row numbers and reason
 // codes only, never contact data. Meant to run every 15 minutes; no scheduler is chosen yet, so callers invoke it.
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db as defaultDb, type Db } from "../db/client";
 import { locations, sheetSources } from "../db/schema";
@@ -55,10 +55,11 @@ export async function pollSheet(sheetSourceId: string, reader: SheetReader, db: 
   if (results.some((r) => r.status === "rejected" && r.reason === "business_offboarded"))
     return { ok: true, rows: results };
   // Each row has committed in its own transaction by now. A crash before this line only leaves the marker stale;
-  // re-reads stay idempotent because dedup is by row ID in visits, not by last_row_id.
+  // re-reads stay idempotent because dedup is by row ID in visits, not by last_row_id. If the operator switched the
+  // source to another sheet during the read, the marker is left as the save set it (cleared) for the new sheet.
   await db
     .update(sheetSources)
     .set({ lastRowId: rows.findLast((r) => r.rowId)?.rowId ?? src.lastRowId, lastReadAt: new Date() })
-    .where(eq(sheetSources.id, src.id));
+    .where(and(eq(sheetSources.id, src.id), eq(sheetSources.sheetId, src.sheetId)));
   return { ok: true, rows: results };
 }

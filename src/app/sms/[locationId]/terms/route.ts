@@ -1,6 +1,6 @@
 // SMS terms for one location's review-request texts (FR-23). Public and stable: the URL goes into its 10DLC campaign.
 import { smsTermsBody, loadProgram } from "../../../../compliance/compliance";
-import { html } from "../../../../inbox/http";
+import { html } from "../../../../ui/page";
 
 export async function GET(_req: Request, ctx: RouteContext<"/sms/[locationId]/terms">) {
   const p = await loadProgram((await ctx.params).locationId);

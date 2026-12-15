@@ -5,6 +5,10 @@
 //   wait (FR-24: nothing is sent before the operator switches the business to live; see D-7), offboarded ones are
 //   never posted for (FR-20). The job skips locations whose review poll failed in the same run (skipLocationIds), and
 //   the whole step when polling failed, so has_reply is never older than the last 15-minute poll.
+//   The business status is read again under a lock before each post, like the send claim (F-158-1): a pause or
+//   offboarding waits for an open post or is seen by it, so nothing is posted once it shows as done.
+// - A review the operator pasted by hand (FR-11 fallback) has no Google review ID, so it is never posted to, even once
+//   its location is connected: the draft stays approved, to be posted by hand.
 // - Idempotent (SPEC Reliability): each draft is locked (FOR UPDATE SKIP LOCKED) and re-checked as approved and
 //   unposted before Google is called, so overlapping runs never post the same draft twice. Google keeps one reply per
 //   review and a repeated post replaces it with the same text. Before each call a reply_post_attempt audit row is
@@ -20,11 +24,12 @@
 //   deleted on Google is purged within 30 days (FR-22), which deletes its draft.
 // - Each run stops taking new drafts after POST_BUDGET_MS so a slow Google cannot run the job past its time limit.
 // Audit rows carry IDs and short codes only, never reply text, review text, names or tokens.
-import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, notLike } from "drizzle-orm";
 import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
 import { auditLog, businesses, locations, oauthTokens, replyDrafts, reviews } from "../db/schema";
 import { GoogleReviewsError, type ReplyPoster } from "../google/businessProfile";
 import { decryptRefreshToken } from "../google/tokenCrypto";
+import { MANUAL_REVIEW_PREFIX } from "../operator/manualReviews";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 const ACTOR = "system:reply_post";
@@ -58,11 +63,13 @@ export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): P
     .select({
       draftId: replyDrafts.id,
       locationId: replyDrafts.locationId,
+      businessId: businesses.id,
       googleLocationId: locations.googleLocationId,
       tokenId: oauthTokens.id,
       encrypted: oauthTokens.encryptedRefreshToken,
     })
     .from(replyDrafts)
+    .innerJoin(reviews, eq(reviews.id, replyDrafts.reviewId))
     .innerJoin(locations, eq(locations.id, replyDrafts.locationId))
     .innerJoin(businesses, eq(businesses.id, locations.businessId))
     .innerJoin(oauthTokens, eq(oauthTokens.locationId, locations.id))
@@ -75,6 +82,7 @@ export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): P
         eq(oauthTokens.status, "active"),
         isNull(oauthTokens.revokedAt),
         eq(businesses.status, "live"),
+        notLike(reviews.googleReviewId, `${MANUAL_REVIEW_PREFIX}%`),
       ),
     )
     .orderBy(asc(replyDrafts.approvedAt));
@@ -151,6 +159,13 @@ export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): P
           // for the next run instead of posting over the owner's reply (D-6).
           .for("update", { of: [replyDrafts, reviews], skipLocked: true });
         if (!row) return null;
+        // Held until this post is recorded; while a status change holds the row, the draft waits for the next run.
+        const [business] = await tx
+          .select({ status: businesses.status })
+          .from(businesses)
+          .where(eq(businesses.id, d.businessId))
+          .for("key share", { skipLocked: true });
+        if (business?.status !== "live") return { kind: "waiting", code: "not_live" };
 
         const fail = async (code: string) => {
           await tx.update(replyDrafts).set({ status: "failed" }).where(eq(replyDrafts.id, d.draftId));

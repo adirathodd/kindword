@@ -5,7 +5,8 @@ import { and, eq, ne } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import { businesses, locations, smsOptIns } from "../db/schema";
 import { allow } from "../accounts/accounts";
-import { escapeHtml as e } from "../inbox/auth";
+import { notice } from "../ui/components";
+import { escapeHtml as e } from "../ui/escape";
 import { normalizePhone } from "../intake/normalize";
 import { CONSENT_RETENTION_YEARS } from "../retention/consent";
 import { CUSTOMER_RETENTION_MONTHS } from "../retention/customers";
@@ -55,7 +56,7 @@ export const consentStatement = (p: Program) =>
 
 export function optInBody(p: Program, error: string | null = null, phone = "") {
   const u = paths(p.locationId);
-  return `${draftNote}${error ? `<p class="notice error" role="alert">${e(error)}</p>` : ""}<p>Sign up to get a text from ${e(
+  return `${draftNote}${error ? notice(error, "error") : ""}<p>Sign up to get a text from ${e(
     p.name,
   )} after your job asking for a review. You do not need to sign up to get service.</p><form method="post"><p><label for="phone" class="stack">Mobile number<input id="phone" name="phone" type="tel" value="${e(
     phone,

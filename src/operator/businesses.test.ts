@@ -10,6 +10,7 @@ import {
   addLocation,
   createBusinessWithLocation,
   getBusiness,
+  isRefusedTimeZone,
   linkExistingLogin,
   linkedLogins,
   listBusinesses,
@@ -307,5 +308,26 @@ describe("linkExistingLogin", () => {
       reason: "not_onboarding",
     });
     expect(await linkedLogins(target.businessId)).toEqual([]);
+  });
+});
+
+// Audit F-51-1 and F-51-2 (audit-2026-12-02-01).
+describe("audit fixes for #51", () => {
+  it("takes a business name as long as self-serve sign-up allows (200 characters), and no longer", () => {
+    expect(parseBusinessInput(fields(bizFields({ name: "N".repeat(200) }))).ok).toBe(true);
+    const r = parseBusinessInput(fields(bizFields({ name: "N".repeat(201) })));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(Object.keys(r.errors)).toEqual(["name"]);
+  });
+
+  it("recognises the database's refusal of a time zone Intl accepts", async () => {
+    const l = parseLocationInput(fields(locFields({ timezone: "america/new_york" })));
+    const b = parseBusinessInput(fields(bizFields({ name: "Refused Zone Plumbing" })));
+    if (!l.ok || !b.ok) throw new Error("Intl takes any letter case, so the parse passes");
+    const err = await createBusinessWithLocation(SESSION, b.value, l.value, { now: NOW }).catch((e: unknown) => e);
+    expect(isRefusedTimeZone(err)).toBe(true);
+    expect(await db.select().from(s.businesses).where(eq(s.businesses.name, "Refused Zone Plumbing"))).toHaveLength(0);
+    expect(isRefusedTimeZone(new Error("something else"))).toBe(false);
+    expect(isRefusedTimeZone(null)).toBe(false);
   });
 });

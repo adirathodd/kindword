@@ -26,7 +26,7 @@ One source: `src/ui/brand.ts`. `src/app/globals.css` and the landing page's `:ro
 ## Type
 
 - **Host Grotesk** for everything, weights 400 and 500 only (never bold). Headlines at 500 with tight tracking (-0.02 to -0.04em at large sizes).
-- **JetBrains Mono** only for small UI labels and numbers inside product mocks ("Step 1", timestamps).
+- **JetBrains Mono** only for small UI labels and numbers inside product mocks ("Step 1", timestamps), and for counts and dates on owner pages. Never for sentences.
 - Sentence case everywhere. Labels 13px or larger; text people read 16px or larger.
 - The landing page loads both fonts from Google Fonts. The React layout self-hosts them with `next/font`. Owner pages (inbox, account) have a CSP that blocks web fonts, so they fall back to the system font until the font is self-hosted under `/public` with `font-src 'self'`.
 
@@ -35,7 +35,8 @@ One source: `src/ui/brand.ts`. `src/app/globals.css` and the landing page's `:ro
 - One idea per section; each section fills exactly one or two screens. The hero is alone on the first screen.
 - Content on one 1280px column with 12 columns and 24px gutters; every block starts on the left line and ends on the right one. Splits use one shared split line: text left, visual right, never mirrored.
 - Pictures show the real product: the approval inbox, the review-request text, the job list, the setup checklist. Product mocks are live HTML, not screenshots. Photographs only of real customers' businesses, with permission; no stock people.
-- Owner pages (inbox, account) are single-column, max 44rem, plain forms, no scripts.
+- Owner pages (inbox, account) are plain server-rendered forms that work with no script. Pages with the top bar (the reply inbox, Settings) load one script from our own site, `public/owner/app.js`, which swaps in the next page instead of reloading; no other scripts and never inline ones. Sign-in pages are single-column, max 44rem.
+- The reply inbox has a top bar (wordmark, business and location, sections, sign out). Wider than 56rem it shows the review list beside the open draft, like the app window below; narrower, it stacks with the open draft first and keeps Approve and Reject at the bottom of the screen. After the owner acts, the next waiting draft opens, flagged and overdue drafts first. Two tabs: Waiting and Done (approved, then posted, for 30 days). Signing in opens the inbox of the location with the most drafts waiting; the business switcher does all other switching, so there is no business picker or business page.
 
 ## Components
 
@@ -43,6 +44,8 @@ One source: `src/ui/brand.ts`. `src/app/globals.css` and the landing page's `:ro
 - **Cards:** white on the background with a `line` border and `radiusLg`; never a box inside a box inside a box.
 - **Chips:** small rounded labels for status ("Draft", "Posted", "Needs you", "Opted out").
 - **App window:** the inbox mock: list of reviews on the left, the open draft with Approve, Edit and Reject on the right, and the reply checks under it.
+- **Owner top bar:** wordmark, the business switcher (a menu of the owner's businesses and locations with waiting counts), the sections (Replies, Settings; a section joins only once its page exists) and Sign out. Settings has its own side menu.
+- All owner-page components live in `src/ui/components.ts` with their CSS in `src/ui/styles.ts`; pages build from them and never restyle one locally.
 - **Focus:** a 2px teal outline on every focusable element, shown at once.
 - **Sign-in pages** (sign-up, sign-in, sign-in link, reset): one narrow card under the wordmark, a "Back to …" text link at the top, fields with `muted` borders (3:1 against white), errors under the field they belong to, and other ways in as tonal secondary buttons under the primary.
 

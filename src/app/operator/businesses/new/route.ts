@@ -1,7 +1,9 @@
 // Operator creates a business and its first location (SPEC FR-1, Flow 1 step 1). It starts in onboarding.
-import { redirect } from "../../../../inbox/http";
+import { redirect } from "../../../../ui/page";
 import { createBusinessWithLocation, parseBusinessInput, parseLocationInput } from "../../../../operator/businesses";
 import { bizValues, formFields, locValues, newBusinessPage, requireOperator } from "../../../../operator/http";
+// Audit F-51-2: a time zone the database refuses is a field error, not a server error.
+import { TIME_ZONE_ERROR, isRefusedTimeZone } from "../../../../operator/businesses";
 import { prefixed } from "../../../../operator/fields";
 
 export async function GET(req: Request) {
@@ -19,7 +21,13 @@ export async function POST(req: Request) {
         business: b.ok ? undefined : b.errors,
         location: l.ok ? undefined : l.errors,
       });
-    const r = await createBusinessWithLocation(session, b.value, l.value);
+    let r;
+    try {
+      r = await createBusinessWithLocation(session, b.value, l.value);
+    } catch (e) {
+      if (!isRefusedTimeZone(e)) throw e;
+      return newBusinessPage(bizValues(null, f), locValues(null, lf), { location: { timezone: TIME_ZONE_ERROR } });
+    }
     return redirect(`/operator/businesses/${r.businessId}?saved=created`);
   });
 }

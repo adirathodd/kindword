@@ -23,7 +23,7 @@ const TOKEN_LIFETIME_S = 3600; // Google's maximum for a service-account asserti
 const TOKEN_REFRESH_MARGIN_MS = 60_000;
 
 // Spreadsheet IDs are URL-safe base64-like strings (44 characters today). Anything else never reaches Google.
-const SHEET_ID_RE = /^[A-Za-z0-9_-]{20,128}$/;
+export const SHEET_ID_RE = /^[A-Za-z0-9_-]{20,128}$/;
 const CLIENT_EMAIL_RE = /^[a-z0-9-]+@[a-z0-9-]+\.iam\.gserviceaccount\.com$/;
 
 export type GoogleSheetsConfig = {

@@ -54,7 +54,9 @@ type Location = typeof locations.$inferSelect;
 // One parsed row. `row` is the number shown to the operator; `rowId` is the Sheet's row ID (sheet source only).
 export type IntakeRow = { row: number; raw: Record<string, string>; rowId?: string };
 
-const text = z.string().transform((v) => v.trim() || undefined);
+// Postgres text cannot hold NUL (22021); one in a damaged export would otherwise stop the import at that row on
+// every retry (audit F-155-1).
+const text = z.string().transform((v) => v.replace(/\0/g, "").trim() || undefined);
 const toMethod = (v?: string) => {
   const m = v?.toLowerCase().replace(/[\s_-]+/g, "_");
   return consentMethod.enumValues.find((e) => e === m);

@@ -1,269 +1,520 @@
 {
-  "audit_id": "audit-2026-12-01-01",
-  "started_at": "2026-12-01",
-  "completed_at": "2026-12-01",
-  "status": "complete_no_fixes_needed",
+  "audit_id": "audit-2026-12-03-01",
+  "started_at": "2026-12-03",
+  "completed_at": "2026-12-03",
+  "status": "complete_with_documented_unresolved_issues",
   "target_branch": "main",
   "repository_note": "GitHub reports the repository as adirathodd/kindword; adirathodd/review-automation redirects (API calls need the new name).",
   "previous_audit": {
-    "audit_id": "audit-2026-11-30-02",
-    "status": "complete_with_unresolved",
-    "end_sha": "f7692cc6c703f6e967a47ecba2cf87731cfa6bbb",
-    "carried_forward": {
-      "findings": [
-        {
-          "id": "F-140-1",
-          "pr": 140,
-          "classification": "introduced by #140 (implementation of a new owner decision, partial)",
-          "severity": "low today (unreachable: linkBusinessToAccount has no caller, so no login has a second business); high once linking ships (owner loses access to a live business)",
-          "status": "accepted by owner for now (2026-11-30, SPEC Decisions needed 'Sign-up business already taken'); not a fix item",
-          "spec": "FR-25 (decided 2026-11-30): 'each login that signed up with it is moved to another business it is linked to ... a login with no other linked business is deleted with it'",
-          "summary": "moveLogins skips a linked business that is already another login's sign-up business (owner_accounts.business_id is unique, migration 0008). A login whose only other live linked business is such a business is deleted with its sign-up business, though it has another linked business. Two partners each with a login on one business is the case.",
-          "verification": "src/retention/businesses.test.ts 'deletes a login with no other business it can move to...' asserts this behavior (login linked to live 'taken' business is deleted); passes on main",
-          "proposed_fix": "Owner decides: drop owner_accounts_business_id_unique (or make business_id nullable / drop the column as the SPEC data model already plans), then de-duplicate the two leftJoins on owner_accounts.business_id (src/notifications/ownerEmails.ts recipients, src/inbox/linkRequest.ts sendLinks) so two logins on one business don't send duplicate emails; then let moveLogins pick that business. Backward-compatible order: code that tolerates several logins per business first, then the migration.",
-          "reason_not_fixed": "schema decision the #140 author left to the owner; no safe code-only fix"
-        }
-      ],
-      "observations": [
-        {
-          "id": "O-140-1",
-          "pr": 140,
-          "classification": "interaction (#140 x ownerEmails/linkRequest disabled-login gate); SPEC silent",
-          "severity": "nit (needs a disabled login that is moved)",
-          "status": "open",
-          "summary": "After a disabled login is moved to business B, B's owner emails (digest, low-rating, monthly) and the emailed sign-in links for B's owner_email stop, because recipients() and sendLinks() exclude a business whose owner_accounts row is disabled. Before #140 a disabled login linked (not signed up) to B did not affect B. Related to O-126-2. Owner may decide whether a disabled login should be moved, or whether the gate should look only at the login whose email equals owner_email."
-        },
-        {
-          "id": "O-141-1",
-          "pr": 141,
-          "classification": "deploy-window (CLAUDE.md migration rule), not a SPEC violation",
-          "severity": "nit",
-          "status": "open",
-          "summary": "openInbox inserts and signOut returns opened_from_account with no fallback. Migrations run after merge, possibly after deploy, so until 0022 runs, /account inbox hand-off and inbox Sign out return 500 (#126 guarded its new table with a 42P01 fallback). If 0022 runs before the deploy, /account sessions that old code opens in between stay false: their Sign out ends only the inbox. Minutes long, one time."
-        },
-        {
-          "id": "O-139-1",
-          "pr": 139,
-          "classification": "note",
-          "severity": "nit",
-          "status": "open",
-          "summary": "A review that hit MAX_DRAFT_FAILURES before it was answered on Google is not re-drafted when that reply is removed (the failure count is per review for life). The owner can still answer it; SPEC silent."
-        }
-      ],
-      "still_open_from_earlier_audits": [
-        "O-126-1",
-        "O-126-2 (comment drift; D-15 and FR-25 now say emails follow owner_email with official names)",
-        "O-92-1",
-        "O-94-1",
-        "O-94-2",
-        "O-78-1",
-        "O-87-1 (partly superseded by O-92-1)",
-        "O-87-2",
-        "O-86-2",
-        "O-82-2",
-        "O-80-1",
-        "O-80-2",
-        "O-72-1",
-        "O-72-2",
-        "A-45-1/D-13",
-        "A-5..A-8",
-        "S-1..S-4",
-        "S-8",
-        "S-9",
-        "O-37-1",
-        "O-40-1",
-        "O-41-1",
-        "O-41-3",
-        "O-53-1",
-        "O-53-2",
-        "F-7-5 part 2 data check",
-        "O-102-1",
-        "O-102-2",
-        "O-113-1",
-        "O-122-1",
-        "U-133-3 (open PR #142)",
-        "O-133-1 (SPEC status drift; open PRs #138/#143 may close it)"
-      ]
-    }
+    "audit_id": "audit-2026-12-02-01",
+    "status": "complete_all_verified_fixed",
+    "end_sha": "05e4210d42c12fa8020063b3e0faa081f6683287",
+    "fix_prs": [153],
+    "fix_prs_status": "#153 merged (599890c), reviewed in this audit",
+    "open_observations_carried": ["O-51-1", "O-51-2", "O-51-3"]
   },
   "baseline": {
-    "sha": "f7692cc6c703f6e967a47ecba2cf87731cfa6bbb",
+    "sha": "05e4210d42c12fa8020063b3e0faa081f6683287",
     "inferred": false,
-    "reasoning": "next_audit_starts_after of audit-2026-11-30-02 (record merged as #145)"
+    "reasoning": "next_audit_starts_after of audit-2026-12-02-01 (record merged as #154)"
   },
-  "end_sha": "9a6e4b1692a50852577f7b384d271fa09f7fa1c7",
-  "end_sha_note": "origin/main was 9a6e4b1 at start and end. 4 squash commits from merged PRs, linear; no direct commits.",
+  "end_sha": "95d9394dbf3df0c3a92aad51867dcd248c3e41d8",
+  "end_sha_note": "origin/main was 95d9394 at start and end. 11 squash commits from merged PRs, linear; no direct commits.",
   "spec": {
     "file": "docs/SPEC.md",
-    "note": "#144 (SPEC sync) changed docs/SPEC.md status rows and Decisions needed; reviewed against code. Claude Doc not read or written (no Claude Docs connector). This audit does not edit the SPEC."
+    "note": "#157 and #160 (SPEC syncs at 05e4210) changed status text only. Claude Doc not read or written. This audit does not edit the SPEC."
   },
+  "not_in_scope": ["open, unmerged PRs #49 (FR-15), #149 (FR-18), #162 (SPEC sync at 95d9394): next cycle if merged"],
+  "direct_commits_outside_prs": [],
   "in_scope": [
     {
-      "pr": 142,
-      "title": "Linking a business to a login requires an authorization reference (D-18, owner 2026-11-30)",
-      "url": "https://github.com/adirathodd/kindword/pull/142",
+      "pr": 153,
+      "title": "Audit fix for #51: long sign-up names and refused time zones (F-51-1, F-51-2)",
+      "url": "https://github.com/adirathodd/kindword/pull/153",
       "author": "adirathodd",
-      "merge_commit": "46d5713",
-      "merged_at": "2026-12-01T00:29:37Z",
+      "merge_commit": "599890c",
+      "merged_at": "2026-12-03T02:02:00Z",
       "changed_files": [
-        "drizzle/0023_green_the_liberteens.sql",
-        "drizzle/meta/0023_snapshot.json",
-        "drizzle/meta/_journal.json",
-        "src/accounts/accounts.ts",
-        "src/accounts/linkAuthorization.test.ts",
-        "src/app/account/businesses.test.ts",
-        "src/db/schema.ts",
-        "src/retention/businesses.test.ts"
+        "src/operator/businesses.ts",
+        "src/operator/http.ts",
+        "3 operator location/business routes",
+        "tests"
       ],
       "previously_audited": false,
-      "worktree": "main working tree at 9a6e4b1 (read-only review; #142 is an ancestor and later PRs do not touch its files except #144 docs)",
-      "audit_status": "audited (no verified findings)",
-      "findings": [],
-      "observations": ["O-142-1"]
+      "audit_status": "audited; no findings (closes F-51-1, F-51-2)",
+      "findings": []
     },
     {
-      "pr": 144,
-      "title": "SPEC sync at main f7692cc (sync-2026-11-30-02)",
-      "url": "https://github.com/adirathodd/kindword/pull/144",
+      "pr": 154,
+      "title": "Audit record: audit-2026-12-02-01",
+      "url": "https://github.com/adirathodd/kindword/pull/154",
       "author": "adirathodd",
-      "merge_commit": "45e88c2",
-      "merged_at": "2026-12-01T00:33:48Z",
-      "changed_files": ["docs/SPEC.md", "docs/sync/last-sync.json", "docs/sync/proposed-spec-changes.md"],
-      "previously_audited": false,
-      "audit_status": "audited (docs only; status drift noted)",
-      "findings": [],
-      "observations": ["O-144-1"]
-    },
-    {
-      "pr": 145,
-      "title": "Audit record: audit-2026-11-30-02",
-      "url": "https://github.com/adirathodd/kindword/pull/145",
-      "author": "adirathodd",
-      "merge_commit": "4073df7",
-      "merged_at": "2026-12-01T00:33:58Z",
+      "merge_commit": "249b222",
+      "merged_at": "2026-12-03T02:02:14Z",
       "changed_files": ["docs/audits/last-audit.json"],
       "previously_audited": false,
       "audit_status": "audited (record only; superseded by this file)",
       "findings": []
     },
     {
-      "pr": 136,
-      "title": "Audit fix for #133: opt-out confirmation counts as a text for consent evidence (F-133-1)",
-      "url": "https://github.com/adirathodd/kindword/pull/136",
+      "pr": 155,
+      "title": "Operator CSV upload with consent attestations (FR-2, FR-3)",
+      "url": "https://github.com/adirathodd/kindword/pull/155",
       "author": "adirathodd",
-      "merge_commit": "9a6e4b1",
-      "merged_at": "2026-12-01T00:34:08Z",
+      "merge_commit": "812fcd4",
+      "merged_at": "2026-12-03T02:05:57Z",
       "changed_files": [
-        "src/optout/confirmations.ts",
-        "src/optout/optout.test.ts",
-        "src/optout/optout.ts",
-        "src/retention/consent.test.ts",
-        "src/retention/consent.ts"
+        "src/operator/intake.ts",
+        "src/app/operator/** import routes",
+        "src/intake/importCsv.ts",
+        "tests"
       ],
-      "previously_audited": "as a fix PR (audit-2026-11-30-01/02); re-audited as merged",
-      "audit_status": "audited (no verified findings; closes F-133-1)",
+      "previously_audited": false,
+      "audit_status": "audited; 1 finding fixed in #163",
+      "findings": ["F-155-1"]
+    },
+    {
+      "pr": 158,
+      "title": "Operator switches a business to live, pauses, resumes or offboards it (Flow 1 step 5, FR-20)",
+      "url": "https://github.com/adirathodd/kindword/pull/158",
+      "author": "adirathodd",
+      "merge_commit": "daa60bd",
+      "merged_at": "2026-12-03T02:10:05Z",
+      "changed_files": ["src/operator/status.ts", "src/app/operator/** status route", "tests"],
+      "previously_audited": false,
+      "audit_status": "audited; 1 finding fixed in #164",
+      "findings": ["F-158-1"]
+    },
+    {
+      "pr": 159,
+      "title": "Operator pastes a Google review by hand (FR-11 manual-paste fallback)",
+      "url": "https://github.com/adirathodd/kindword/pull/159",
+      "author": "adirathodd",
+      "merge_commit": "3b7ffe4",
+      "merged_at": "2026-12-03T02:13:25Z",
+      "changed_files": [
+        "src/operator/manualReviews.ts",
+        "src/app/operator/businesses/[id]/locations/[locationId]/reviews/route.ts",
+        "tests"
+      ],
+      "previously_audited": false,
+      "audit_status": "audited; 1 finding fixed in #165",
+      "findings": ["F-159-1"]
+    },
+    {
+      "pr": 161,
+      "title": "Operator deletes an offboarded business's customer data on request (FR-20)",
+      "url": "https://github.com/adirathodd/kindword/pull/161",
+      "author": "adirathodd",
+      "merge_commit": "f15ae58",
+      "merged_at": "2026-12-03T02:17:30Z",
+      "changed_files": ["src/operator/customerData.ts", "src/app/operator/** customer-data route", "tests"],
+      "previously_audited": false,
+      "audit_status": "audited; no confirmed findings (observations O-161-1, O-161-2)",
+      "findings": []
+    },
+    {
+      "pr": 151,
+      "title": "Inbox redesign (FR-13/14) and shared UI components in src/ui",
+      "url": "https://github.com/adirathodd/kindword/pull/151",
+      "author": "adirathodd",
+      "merge_commit": "45f2123",
+      "merged_at": "2026-12-03T02:23:25Z",
+      "changed_files": ["56 files: src/inbox/*, src/ui/*, owner pages"],
+      "previously_audited": false,
+      "audit_status": "audited; no confirmed findings (O-151-1, A-151-1)",
+      "findings": []
+    },
+    {
+      "pr": 152,
+      "title": "Business switcher and owner Settings (FR-24, FR-25)",
+      "url": "https://github.com/adirathodd/kindword/pull/152",
+      "author": "adirathodd",
+      "merge_commit": "b108ab7",
+      "merged_at": "2026-12-03T02:27:44Z",
+      "changed_files": ["12 files: switcher, /account/settings"],
+      "previously_audited": false,
+      "audit_status": "audited; no confirmed findings (O-152-1)",
+      "findings": []
+    },
+    {
+      "pr": 156,
+      "title": "Owner pages without reloads, and a simpler flow (FR-13, FR-25)",
+      "url": "https://github.com/adirathodd/kindword/pull/156",
+      "author": "adirathodd",
+      "merge_commit": "1e8a6f5",
+      "merged_at": "2026-12-03T02:31:34Z",
+      "changed_files": ["public/owner/app.js", "src/app/account/route.ts", "src/inbox/*", "docs/BRAND.md", "tests"],
+      "previously_audited": false,
+      "audit_status": "audited; F-156-2 fixed in #166; F-156-1 is SPEC drift from an owner decision (not a code fix)",
+      "findings": ["F-156-1", "F-156-2"]
+    },
+    {
+      "pr": 157,
+      "title": "SPEC sync at main 05e4210 (sync-2026-12-02-01)",
+      "url": "https://github.com/adirathodd/kindword/pull/157",
+      "author": "adirathodd",
+      "merge_commit": "ed6f00c",
+      "merged_at": "2026-12-03T02:35:29Z",
+      "changed_files": ["docs/SPEC.md", "docs/sync/*"],
+      "previously_audited": false,
+      "audit_status": "audited (docs only; status text matches 05e4210; closes O-51-3 FR-25 text)",
+      "findings": []
+    },
+    {
+      "pr": 160,
+      "title": "SPEC sync rerun at main 05e4210 (sync-2026-12-02-03): D-14 line",
+      "url": "https://github.com/adirathodd/kindword/pull/160",
+      "author": "adirathodd",
+      "merge_commit": "95d9394",
+      "merged_at": "2026-12-03T02:39:10Z",
+      "changed_files": ["docs/SPEC.md", "docs/sync/*"],
+      "previously_audited": false,
+      "audit_status": "audited (docs only)",
       "findings": []
     }
   ],
-  "not_in_scope": [
-    "open, unmerged PRs #49 (FR-15), #51 (FR-1): next cycle if merged",
-    "#137, #138, #143, #135 are no longer open"
+  "completed_stages": [
+    "scope_inventory",
+    "audit",
+    "verification",
+    "remediation",
+    "validation",
+    "fix_pr_opened",
+    "mergeability_check",
+    "report"
   ],
-  "direct_commits_outside_prs": [],
-  "completed_stages": ["scope_inventory", "audit", "verification", "remediation (none needed)", "validation", "report"],
   "spec_requirements_reviewed": [
-    "D-18 / Flow 1 step 1 / FR-25: linking a further business requires an authorization reference stored with the link; app validation (trim, 1-200 code points, no Cc/Cf/U+2028/9) is at least as strict as the DB check (char_length, btrim, [[:cntrl:]]); refused before any read or write; audit row records only that a reference exists",
-    "Migration 0023: additive column + CHECK + AFTER trigger; trigger allows the login's own sign-up business with no reference; setNickname upsert update path (SET nickname only) does not fire the column-specific UPDATE trigger; insert path only possible for the own business (isLinked gate); no code updates account_id/business_id; deletes (offboarding cascade) not covered and need not be",
-    "#140 x #142 interaction: moveLogins only updates owner_accounts.business_id to an already-linked business, whose row carries a reference (further business) so the trigger never re-checks or blocks; F-140-1 accepted by owner 2026-11-30 (SPEC Decisions needed)",
-    "Security Retention / D-13 (#136): webhook and optout-confirmations job both move consent_evidence.last_text_at forward only (greatest), per location; sms_opt_ins with no consent_evidence kept 4 years + CONFIRM_WINDOW after an SMS opt-out at that location; suppression rows are never deleted by app code, so the keep-alive cannot be lost early",
-    "FR-8: still one confirmation per first opt-out; job records the text before sending (a failed send only keeps the record longer)",
-    "Migrations: drizzle-kit generate reports no drift at 9a6e4b1",
-    "Hard constraints: no phone numbers, message, review or authorization text in logs or audit detail; no new send paths; no review gating"
+    "FR-2, FR-3, Week 1 gate, consent attestations open item: consent DB-enforced, opt-outs at send time, no gating, dedupe/idempotent re-upload, file-level checks, status gating, operator auth + same-origin, IDs-only audit (#155)",
+    "Flow 1 step 5, FR-20 status changes and what stops; FR-20 customer-data deletion (what is kept, locking, idempotency); FR-19 audit (#158, #161)",
+    "FR-11 manual paste, FR-12 drafting, FR-13/14 inbox and digest, FR-22 purge timing, D-6, D-7, S-5, no aggregates, no review text in logs (#159)",
+    "FR-13, FR-14 (approve/reject, held drafts, idempotency), FR-24 Settings, FR-25 linked-business authorization, D-2, CSP/same-origin, brand tokens (#151, #152, #156)",
+    "#153 F-51-1/F-51-2 fixes; #157/#160 SPEC status text"
   ],
   "findings": [
     {
-      "id": "F-140-1",
-      "pr": 140,
-      "classification": "introduced by #140 (implementation of a new owner decision, partial)",
-      "severity": "low today (unreachable: linkBusinessToAccount has no caller, so no login has a second business); high once linking ships (owner loses access to a live business)",
-      "status": "accepted by owner for now (2026-11-30, SPEC Decisions needed 'Sign-up business already taken'); not a fix item",
-      "spec": "FR-25 (decided 2026-11-30): 'each login that signed up with it is moved to another business it is linked to ... a login with no other linked business is deleted with it'",
-      "summary": "moveLogins skips a linked business that is already another login's sign-up business (owner_accounts.business_id is unique, migration 0008). A login whose only other live linked business is such a business is deleted with its sign-up business, though it has another linked business. Two partners each with a login on one business is the case.",
-      "verification": "src/retention/businesses.test.ts 'deletes a login with no other business it can move to...' asserts this behavior (login linked to live 'taken' business is deleted); passes on main",
-      "proposed_fix": "Owner decides: drop owner_accounts_business_id_unique (or make business_id nullable / drop the column as the SPEC data model already plans), then de-duplicate the two leftJoins on owner_accounts.business_id (src/notifications/ownerEmails.ts recipients, src/inbox/linkRequest.ts sendLinks) so two logins on one business don't send duplicate emails; then let moveLogins pick that business. Backward-compatible order: code that tolerates several logins per business first, then the migration.",
-      "reason_not_fixed": "schema decision the #140 author left to the owner; no safe code-only fix"
+      "id": "F-155-1",
+      "pr": 155,
+      "classification": "exposed by #155 (row schema older; also affects Sheet intake)",
+      "severity": "low",
+      "status": "fixed in #163 (open)",
+      "spec": "FR-2 'rejected with a reason'; Week 1 gate",
+      "summary": "A NUL in a CSV cell made the insert fail (22021); the upload stopped at that row on every retry.",
+      "verification": "src/operator/intake.test.ts regression test fails with the fix reverted, passes with it",
+      "fix": "importCsv text transform drops NUL"
+    },
+    {
+      "id": "F-158-1",
+      "pr": 158,
+      "classification": "exposed by #158 (send claim code older)",
+      "severity": "low",
+      "status": "fixed in #164 (open)",
+      "spec": "FR-20 'stop all messages'; FR-20 status 'Sends already stop for businesses that are not live'",
+      "summary": "The send claim read businesses.status without a lock, so a pause/offboard could commit and be reported done while a claim that read 'live' was open; that text then went out.",
+      "verification": "two tests in src/requests/requests.test.ts (deterministic lock-holder test and ordering test) fail without the fix",
+      "fix": "re-read status under FOR KEY SHARE SKIP LOCKED inside the claim"
+    },
+    {
+      "id": "F-159-1",
+      "pr": 159,
+      "classification": "introduced by #159 (wider pattern pre-existing, O-159-4)",
+      "severity": "medium (hard constraint: review text in application logs)",
+      "status": "fixed in #165 (open)",
+      "spec": "CLAUDE.md 'Keep ... review text out of application logs'; FR-22",
+      "summary": "A NUL in a pasted review failed the insert; the uncaught DrizzleQueryError message (with params: review text, reviewer name) was logged by Next.js. Any other insert failure leaked the same way.",
+      "verification": "two route tests in src/app/operator/manualReviews.test.ts fail without the fix (observed message contained the text and name)",
+      "fix": "strip control characters; route rethrows a generic error with the SQLSTATE only"
+    },
+    {
+      "id": "F-156-2",
+      "pr": 156,
+      "classification": "introduced by #156",
+      "severity": "medium (owner cannot approve/reject in Safari <16.4, Chrome <112, Firefox <111 with the script on; fails safe)",
+      "status": "fixed in #166 (open)",
+      "spec": "FR-14; #156 design 'every page keeps working'",
+      "summary": "app.js used new FormData(form, submitter); older browsers ignore the submitter so action=approve|reject was missing and the route answered 400, which the script swapped in.",
+      "verification": "src/app/inbox/ownerScript.test.ts runs app.js against a DOM stub with a submitter-ignoring FormData into the real route; 2 cases fail without the fix. Not run in a real old browser (MDN compat data).",
+      "fix": "append submitter name/value by hand; no ev.submitter -> native submit"
+    },
+    {
+      "id": "F-156-1",
+      "pr": 156,
+      "classification": "SPEC/implementation conflict from an owner decision (2026-12-01, recorded in #156 body)",
+      "severity": "medium if unintended; none if the decision stands",
+      "status": "unresolved: owner to confirm SPEC wording in open SPEC sync #162; no code change (CLAUDE.md: owner decides)",
+      "spec": "FR-13 'more than one location gets the business and location picker'; FR-25 /account picker; D-2",
+      "summary": "#156 removed the /account picker (goes straight to the location with most waiting drafts) and rewrote tests that asserted the SPEC behavior; docs/SPEC.md was not changed. A business with no location is reachable only via Settings / status page."
     }
   ],
   "observations": [
     {
-      "id": "O-142-1",
-      "pr": 142,
-      "classification": "deploy-window (CLAUDE.md migration rule), not a SPEC violation; same class as O-141-1",
-      "severity": "nit (window already past: Migrate production DB for 46d5713 succeeded 2026-12-01T00:29Z)",
-      "status": "open (recommendation only)",
-      "summary": "Drizzle lists every table column in an INSERT (verified: insert into account_businesses (account_id, business_id, nickname, authorization_ref, created_at) values ($1, $2, default, default, default)). With #142 deployed and 0023 not yet run, signUp's account_businesses insert fails with 42703 (undefined_column); its savepoint catch only tolerates 42P01, so FR-24 sign-up would fail, and setNickname would 500. Recommendation for future column additions on tables the app inserts into: tolerate 42703 the way isMissingTable tolerates 42P01, or ship the column in a PR before the code that writes the table."
+      "id": "O-155-1",
+      "pr": 155,
+      "summary": "Future visit times are accepted (a typo of next year delays the request a year and extends retention). SPEC silent; owner decides."
     },
     {
-      "id": "O-144-1",
-      "pr": 144,
-      "classification": "SPEC drift (status text)",
-      "severity": "nit",
-      "status": "open (next SPEC sync; same edits in the Claude Doc)",
-      "summary": "After #136 merged: the Retention (Security) status row still says 'two consent-evidence gaps (noncompliant, audit F-133-1; fix in open PR #136)'. The Data model account_businesses row still says the nickname is shown on the owner's 'emails' and that which login's nickname an email uses 'is open' (decided 2026-11-30: official names; FR-25 says so). Remaining part of O-133-1."
+      "id": "O-155-2",
+      "pr": 155,
+      "summary": "Row numbers drift from spreadsheet line numbers (blank lines skipped, multi-line quoted fields)."
+    },
+    {
+      "id": "O-155-3",
+      "pr": 155,
+      "summary": "Consent added on a re-upload is discarded ('already on file'); the phone is never stored. Owner decides."
+    },
+    {
+      "id": "O-155-4",
+      "pr": 155,
+      "summary": "A platform timeout or pool failure mid-upload leaves no audit row (re-upload stays idempotent)."
+    },
+    {
+      "id": "O-158-1",
+      "pr": 158,
+      "summary": "Unconfirmed race: drafting and owner emails check status only in their first query; one draft or email can complete after a pause commits."
+    },
+    {
+      "id": "O-158-2",
+      "pr": 158,
+      "summary": "Unconfirmed race: linkBusinessToAccount INSERT..SELECT WHERE status='onboarding' can race a concurrent go-live (D-14)."
+    },
+    {
+      "id": "O-158-3",
+      "pr": 158,
+      "summary": "Offboard copy says opt-outs and consent records are kept, but the day-29 purge deletes location-level opt-outs, sms_opt_ins and attestations; SPEC Retention/D-13 vs data-model row contradict each other. Owner and lawyer."
+    },
+    {
+      "id": "O-158-4",
+      "pr": 158,
+      "summary": "Onboarding copy promises an email when requests can start; going live emails no one."
+    },
+    {
+      "id": "O-158-5",
+      "pr": 158,
+      "summary": "Going live has no precondition gate (already a SPEC open item); texts still wait for 10DLC."
+    },
+    {
+      "id": "O-158-6",
+      "pr": 158,
+      "summary": "Owner sessions survive offboarding and the inbox can still approve; FR-15 posting must refuse offboarded businesses."
+    },
+    {
+      "id": "O-158-7",
+      "pr": 158,
+      "summary": "409 read-only page from POST routes omits the Customer data section."
+    },
+    {
+      "id": "O-161-1",
+      "pr": 161,
+      "summary": "Deletion commits batch by batch; a failed batch returns 500 with no summary audit row; a resubmit finishes but counts only the remainder."
+    },
+    {
+      "id": "O-161-2",
+      "pr": 161,
+      "summary": "FR-20 'customer data' undefined (already a SPEC open item); no request reference stored; export not built."
+    },
+    {
+      "id": "O-159-1",
+      "pr": 159,
+      "summary": "Two undated star-only reviews with the same rating and name hash to one ID; the second cannot be pasted."
+    },
+    {
+      "id": "O-159-2",
+      "pr": 159,
+      "summary": "A date one day ahead of UTC is accepted; the 'no later than today' message is inexact."
+    },
+    {
+      "id": "O-159-3",
+      "pr": 159,
+      "summary": "Pasted reviews are never re-polled, so D-6 (owner replied on Google) cannot close the draft; SPEC silent for manual mode."
+    },
+    {
+      "id": "O-159-4",
+      "pr": 159,
+      "summary": "Pre-existing hardening: no global scrub of DrizzleQueryError; any route whose query fails can log query values (e.g. inbox edit-and-approve reply text). Suggest instrumentation onRequestError or a db wrapper."
+    },
+    {
+      "id": "O-159-5",
+      "pr": 159,
+      "summary": "After the 29-day purge a re-paste creates a new review and draft even if the owner rejected the earlier one."
+    },
+    {
+      "id": "O-159-6",
+      "pr": 159,
+      "summary": "The 'location is polled' check does not lock oauth_tokens (no connect step exists yet)."
+    },
+    {
+      "id": "O-156-1",
+      "pr": 156,
+      "summary": "After Approve, the next draft's one-tap Approve can appear under the pointer within a double-click interval; needs a real browser to confirm."
+    },
+    {
+      "id": "O-156-2",
+      "pr": 156,
+      "summary": "/account picks locations from paused/offboarded businesses too; SPEC silent."
+    },
+    {
+      "id": "O-156-3",
+      "pr": 156,
+      "summary": "app.js has no fetch timeout; a hung request leaves clicks ignored until reload."
+    },
+    {
+      "id": "O-156-4",
+      "pr": 156,
+      "summary": "FR-13/FR-25 status rows and BRAND.md vs SPEC drift (picker, ?location=, switcher, Settings); #162 addresses most."
+    },
+    {
+      "id": "O-152-1",
+      "pr": 152,
+      "summary": "The inbox switcher does not check a disabled login (display only; actions refused)."
+    },
+    {
+      "id": "O-151-1",
+      "pr": 151,
+      "summary": "Approve always sends the reply box; a draft over 4000 characters would get 'too long' (practically unreachable)."
+    },
+    {
+      "id": "A-151-1",
+      "pr": 151,
+      "summary": "Ambiguity: FR-13 'lists every waiting draft'; the new page lists reviews and shows text only for the open draft."
     }
   ],
-  "closed_in_period": ["F-133-1 (by #136)", "U-133-3 (by #142)", "O-133-1 mostly (by #144; rest is O-144-1)"],
+  "closed_in_period": ["F-51-1 and F-51-2 (by #153)", "O-51-3 FR-25 status text (by #157/#160)"],
   "still_open_from_earlier_audits": [
-    "O-126-1",
-    "O-126-2 (comment drift; D-15 and FR-25 now say emails follow owner_email with official names)",
-    "O-92-1",
-    "O-94-1",
-    "O-94-2",
-    "O-78-1",
-    "O-87-1 (partly superseded by O-92-1)",
-    "O-87-2",
-    "O-86-2",
-    "O-82-2",
-    "O-80-1",
-    "O-80-2",
-    "O-72-1",
-    "O-72-2",
     "A-45-1/D-13",
     "A-5..A-8",
-    "S-1..S-4",
-    "S-8",
-    "S-9",
+    "F-140-1 (accepted by owner; now reachable through the #51 link form, see O-51-3)",
+    "F-140-1 (owner accepted for now, 2026-11-30)",
+    "F-7-5 part 2 data check",
+    "O-102-1",
+    "O-102-2",
+    "O-113-1",
+    "O-122-1",
+    "O-126-1",
+    "O-126-2 (comment drift; D-15 and FR-25 now say emails follow owner_email with official names)",
+    "O-139-1",
+    "O-140-1",
+    "O-141-1",
     "O-37-1",
     "O-40-1",
     "O-41-1",
     "O-41-3",
     "O-53-1",
     "O-53-2",
-    "F-7-5 part 2 data check",
-    "O-102-1",
-    "O-102-2",
-    "O-113-1",
-    "O-122-1",
-    "F-140-1 (owner accepted for now, 2026-11-30)",
-    "O-140-1",
-    "O-141-1",
-    "O-139-1"
+    "O-72-1",
+    "O-72-2",
+    "O-78-1",
+    "O-80-1",
+    "O-80-2",
+    "O-82-2",
+    "O-86-2",
+    "O-87-1 (partly superseded by O-92-1)",
+    "O-87-2",
+    "O-92-1",
+    "O-94-1",
+    "O-94-2",
+    "S-1..S-4",
+    "S-8",
+    "S-9",
+    "O-51-1",
+    "O-51-2"
   ],
-  "fix_prs": [],
+  "fix_prs": [
+    {
+      "number": 163,
+      "url": "https://github.com/adirathodd/kindword/pull/163",
+      "branch": "fix/audit-155-nul-characters",
+      "base": "main 95d9394",
+      "head": "b26954f",
+      "remediates": ["#155"],
+      "findings": ["F-155-1"],
+      "mergeable": "yes (GitHub mergeable=true; awaiting CI and owner review)",
+      "dependencies": "none"
+    },
+    {
+      "number": 164,
+      "url": "https://github.com/adirathodd/kindword/pull/164",
+      "branch": "fix/audit-158-pause-during-send-claim",
+      "base": "main 95d9394",
+      "head": "6dc069d",
+      "remediates": ["#158"],
+      "findings": ["F-158-1"],
+      "mergeable": "yes",
+      "dependencies": "none"
+    },
+    {
+      "number": 165,
+      "url": "https://github.com/adirathodd/kindword/pull/165",
+      "branch": "fix/audit-159-nul-characters",
+      "base": "main 95d9394",
+      "head": "81cda3a",
+      "remediates": ["#159"],
+      "findings": ["F-159-1"],
+      "mergeable": "yes",
+      "dependencies": "none"
+    },
+    {
+      "number": 166,
+      "url": "https://github.com/adirathodd/kindword/pull/166",
+      "branch": "fix/audit-156-approve-older-browsers",
+      "base": "main 95d9394",
+      "head": "89d4e85",
+      "remediates": ["#156"],
+      "findings": ["F-156-2"],
+      "mergeable": "yes",
+      "dependencies": "none"
+    }
+  ],
   "validation": {
     "environment": "local Postgres 16 (CI uses 17); Node 24 via npx node@24; DATABASE_URL and UNSUBSCRIBE_SECRET as in CI",
-    "main_9a6e4b1": {
-      "vitest": "885/885 passed (47 files)",
+    "main_95d9394": {
+      "vitest": "1038/1038",
+      "format_check": "pass",
+      "lint": "pass",
       "drizzle_kit_generate": "no schema changes"
     },
-    "record_pr": "format:check, lint run on the record branch (JSON only)"
+    "fix_163": {
+      "format_check": "pass",
+      "lint": "pass",
+      "vitest": "1039/1039",
+      "regression_fails_without_fix": "1 of 1"
+    },
+    "fix_164": {
+      "format_check": "pass",
+      "lint": "pass",
+      "vitest": "1040/1040",
+      "regression_fails_without_fix": "2 of 2"
+    },
+    "fix_165": {
+      "format_check": "pass",
+      "lint": "pass",
+      "vitest": "1040/1040",
+      "regression_fails_without_fix": "2 of 2"
+    },
+    "fix_166": {
+      "format_check": "pass",
+      "lint": "pass",
+      "vitest": "1041/1041",
+      "regression_fails_without_fix": "2 of 3 (third is a control)"
+    },
+    "combined_163_164_165_166": {
+      "merge": "clean",
+      "vitest": "1046/1046",
+      "next_build": "pass",
+      "tsc_noEmit": "pass"
+    },
+    "not_run": "next build per individual branch (run on the combined merge, which contains every change); no real-browser check of F-156-2"
   },
-  "merge_order": ["Only this record PR; no fix PRs"],
-  "unresolved": [
-    "F-140-1 accepted by owner for now (later schema change)",
-    "O-142-1, O-144-1, O-140-1, O-141-1, O-139-1 for the owner",
-    "Claude Doc edits pending for every SPEC change (no connector)",
-    "Items in still_open_from_earlier_audits"
+  "merge_order": [
+    "#163, #164, #165, #166 touch disjoint files; any order",
+    "combined merge of all four tested clean (1046/1046, build pass)",
+    "#166 and open SPEC sync #162 do not overlap in files"
   ],
-  "next_audit_starts_after": "9a6e4b1692a50852577f7b384d271fa09f7fa1c7"
+  "unresolved": [
+    "F-156-1: owner to confirm the picker removal via #162 (or restore the picker)",
+    "O-159-4 global DrizzleQueryError scrub (hardening, pre-existing)",
+    "O-158-3 retention contradiction (owner + lawyer)",
+    "observations above and items in still_open_from_earlier_audits",
+    "Claude Doc edits pending for every SPEC change (no connector)"
+  ],
+  "next_audit_starts_after": "95d9394dbf3df0c3a92aad51867dcd248c3e41d8"
 }

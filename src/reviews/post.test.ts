@@ -1,7 +1,7 @@
 // Runs against the Postgres in DATABASE_URL. Fake data only; Google is a fake ReplyPoster.
 import { and, eq, inArray } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { db } from "../db/client";
 import * as s from "../db/schema";
 import { GoogleReviewsError, type ReplyPoster, type ReviewSourceLocation } from "../google/businessProfile";
@@ -204,6 +204,51 @@ describe("postApprovedReplies", () => {
       expect(poster.for(d.googleReviewId)).toEqual([]);
       expect((await draftRow(d.draftId)).status).toBe("approved");
     }
+  });
+
+  it("stops posting as soon as the business is paused, even in the middle of a run", async () => {
+    const l = await location();
+    const [first, second] = [await draft(l), await draft(l)];
+    const [{ businessId }] = await db
+      .select({ businessId: s.locations.businessId })
+      .from(s.locations)
+      .where(eq(s.locations.id, l.locationId));
+    const real = db.transaction.bind(db);
+    const events: string[] = [];
+    // The operator pauses (FOR UPDATE, as in src/operator/status.ts) while the first reply is on its way to Google.
+    let pausing: Promise<unknown> | undefined;
+    const pause = () =>
+      real(async (tx) => {
+        await tx.select().from(s.businesses).where(eq(s.businesses.id, businessId)).for("update");
+        await tx.update(s.businesses).set({ status: "paused" }).where(eq(s.businesses.id, businessId));
+      }).then(() => events.push("paused"));
+    const poster: ReplyPoster = {
+      postReply: async () => {
+        pausing ??= pause();
+        await new Promise((r) => setTimeout(r, 100));
+        events.push("posted");
+      },
+    };
+    let posts = 0;
+    const spy = vi.spyOn(db, "transaction").mockImplementation(async (...a: Parameters<typeof real>) => {
+      if (++posts === 2) await pausing; // the pause shows as done before the second draft's turn
+      return real(...a);
+    });
+    const r = await run(poster);
+    spy.mockRestore();
+    expect(events).toEqual(["posted", "paused"]); // the pause waited for the open post, and nothing went out after it
+    expect(r.waiting).toContainEqual({ draftId: second.draftId, code: "not_live" });
+    expect((await draftRow(first.draftId)).status).toBe("posted");
+  });
+
+  it("never posts to a review pasted by hand, and leaves its reply approved to post by hand (FR-11)", async () => {
+    const l = await location();
+    const d = await draft(l, { googleReviewId: `manual:${l.locationId}` });
+    const fake = new FakePoster();
+    const r = await run(fake);
+    expect(fake.calls).toEqual([]);
+    expect([...r.failed, ...r.waiting].filter((x) => x.draftId === d.draftId)).toEqual([]);
+    expect((await draftRow(d.draftId)).status).toBe("approved");
   });
 
   it("keeps the draft approved and marks the token when Google says access was revoked", async () => {

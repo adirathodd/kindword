@@ -1,8 +1,25 @@
 // HTTP pieces of owner accounts (SPEC FR-24): cookie, providers from env, and the server-rendered pages. Same page
-// rules as the inbox (src/inbox/http.ts): no scripts, every value escaped, same-origin form posts only.
+// rules as the inbox (src/inbox/http.ts): no scripts, every value escaped, same-origin form posts only. Pages are
+// built from the shared components (src/ui/components.ts).
 import { after } from "next/server";
-import { escapeHtml as e, inboxBaseUrl } from "../inbox/auth";
-import { html, readCookie } from "../inbox/http";
+import { inboxBaseUrl } from "../inbox/auth";
+import { escapeHtml as e } from "../ui/escape";
+import {
+  altLinks,
+  appBar,
+  check,
+  chip,
+  field as uiField,
+  fieldError,
+  formError,
+  input,
+  notice as noticeLine,
+  sideNav,
+  switcher,
+  type FieldOpts,
+} from "../ui/components";
+import { html, messagePage } from "../ui/page";
+import { readCookie } from "../web/request";
 import { ResendEmail, resendConfigFromEnv } from "../email/resend";
 import { MIN_PASSWORD, PwnedPasswords } from "./password";
 import { NICKNAME_MAX, type AccountBusiness, type Deps } from "./accounts";
@@ -50,18 +67,15 @@ export async function formFields(req: Request) {
 const SIGN_IN: [string, string] = ["/account/sign-in", "Back to sign in"];
 const page = (status: number, title: string, body: string, back = SIGN_IN) => html(status, title, body, {}, { back });
 
-type FieldOpts = { error?: string | null; hint?: string; extra?: string; labelRow?: string };
-const field = (name: string, label: string, type: string, value: string | null, auto: string, o: FieldOpts = {}) => {
-  const ids = [o.hint && `${name}-hint`, o.error && `${name}-error`].filter(Boolean).join(" ");
-  const lbl = `<label for="${name}">${e(label)}</label>`;
-  return `<div class="field">${o.labelRow ? `<div class="label-row">${lbl}${o.labelRow}</div>` : lbl}${
-    o.hint ? `<p class="hint" id="${name}-hint">${e(o.hint)}</p>` : ""
-  }<input id="${name}" name="${name}" type="${type}"${value === null ? "" : ` value="${e(value)}"`} autocomplete="${auto}" required${
-    o.extra ?? ""
-  }${ids ? ` aria-describedby="${ids}"` : ""}${o.error ? ' aria-invalid="true" autofocus' : ""}>${
-    o.error ? `<p class="field-error" id="${name}-error">${e(o.error)}</p>` : ""
-  }</div>`;
-};
+// A required text, email or password field on the auth card (the shared field(), with its id set to its name).
+const field = (
+  name: string,
+  label: string,
+  type: string,
+  value: string | null,
+  auto: string,
+  o: FieldOpts & { extra?: string } = {},
+) => uiField(name, label, input(name, type, value, ` autocomplete="${auto}" required${o.extra ?? ""}`), o);
 const PW_HINT = `At least ${MIN_PASSWORD} characters. We turn down passwords found in known data breaches.`;
 const newPw = (error: string | null) =>
   field("password", "Password", "password", null, "new-password", {
@@ -69,12 +83,15 @@ const newPw = (error: string | null) =>
     hint: PW_HINT,
     extra: ` minlength="${MIN_PASSWORD}" maxlength="256"`,
   });
-const alt = (links: [string, string][]) =>
-  `<ul class="alt">${links.map(([href, text]) => `<li><a href="${href}">${e(text)}</a></li>`).join("")}</ul>`;
+const alt = altLinks;
 
-export const notAllowed = () => html(403, "Not allowed", "<p>Please use the form on our site.</p>");
+export const notAllowed = () =>
+  messagePage(403, "Not allowed", "That form has to be sent from our own site. Go back and try again.");
 export const tooMany = () =>
-  html(429, "Too many attempts", "<p>Too many attempts. Wait 15 minutes and try again.</p>", { "Retry-After": "900" });
+  messagePage(429, "Too many attempts", "Too many attempts. Wait 15 minutes and try again.", {
+    headers: { "Retry-After": "900" },
+    back: ["/account/sign-in", "Back to sign in"],
+  });
 
 // Which sign-up field an error from signUp() belongs to; anything else shows above the form.
 const signUpField = (msg: string) =>
@@ -98,7 +115,7 @@ export const signUpPage = (v: { name: string; businessName: string; email: strin
     error ? 400 : 200,
     "Create your Kindword account",
     `<p class="lede">Set up review requests and owner-approved replies for your business. After you sign up, we contact you to finish setup; nothing is sent to your customers until then.</p>${
-      on === "form" ? `<p class="form-error" role="alert">${e(error!)}</p>` : ""
+      on === "form" ? formError(error) : ""
     }<form method="post">${field("name", "Your name", "text", v.name, "name", {
       error: errFor("name"),
       extra: ' maxlength="200"',
@@ -109,11 +126,12 @@ export const signUpPage = (v: { name: string; businessName: string; email: strin
       error: errFor("email"),
       hint: "We send a link to this address to confirm it.",
       extra: ' maxlength="254"',
-    })}${newPw(errFor("password"))}<div class="field"><label class="check"><input type="checkbox" name="terms" value="yes" required${
-      termsErr ? ' aria-invalid="true" aria-describedby="terms-error" autofocus' : ""
-    }> <span>I agree to the <a href="/terms">terms</a> and <a href="/privacy">privacy policy</a>.</span></label>${
-      termsErr ? `<p class="field-error" id="terms-error">${e(termsErr)}</p>` : ""
-    }</div><button type="submit" class="primary">Create account</button></form>`,
+    })}${newPw(errFor("password"))}<div class="field">${check(
+      `<input type="checkbox" name="terms" value="yes" required${
+        termsErr ? ' aria-invalid="true" aria-describedby="terms-error" autofocus' : ""
+      }>`,
+      'I agree to the <a href="/terms">terms</a> and <a href="/privacy">privacy policy</a>.',
+    )}${fieldError("terms-error", termsErr)}</div><button type="submit" class="primary">Create account</button></form>`,
   );
 };
 
@@ -129,14 +147,9 @@ export const signInPage = (email = "", error: string | null = null, status = err
   return page(
     status,
     "Sign in to Kindword",
-    `${error ? `<p class="form-error" id="form-error" role="alert">${e(error)}</p>` : ""}<form method="post">${field(
-      "email",
-      "Email",
-      "email",
-      email,
-      "username",
-      { extra: ` maxlength="254"${desc}` },
-    )}${field("password", "Password", "password", null, "current-password", {
+    `${formError(error, "form-error")}<form method="post">${field("email", "Email", "email", email, "username", {
+      extra: ` maxlength="254"${desc}`,
+    })}${field("password", "Password", "password", null, "current-password", {
       extra: ` maxlength="256"${desc}`,
       labelRow: '<a href="/account/reset">Forgot your password?</a>',
     })}<button type="submit" class="primary">Sign in</button></form>${alt([
@@ -203,59 +216,130 @@ const STATUS: Record<string, string> = {
   paused: "Your account is paused. No review requests are being sent.",
   offboarded: "This business is closed. Nothing is sent for it.",
 };
+const STATUS_CHIP: Record<string, string> = {
+  onboarding: "Setting up",
+  live: "Live",
+  paused: "Paused",
+  offboarded: "Closed",
+};
 
-const signOutForm = '<form method="post" action="/account/sign-out"><button type="submit">Sign out</button></form>';
+// ---- account pages in the app layout ------------------------------------------------------------------------------
+// Signing in goes straight to a reply inbox (src/app/account/route.ts), and the top bar's business switcher does all
+// switching, so the account itself has few pages: Settings, a page for a business with no location yet, and a
+// one-button fallback for opening an inbox when the browser did not make a real navigation.
 
-// FR-25 picker, step 1: an account with more than one business chooses one (by nickname, else the official name).
-// A plain GET form, so the choice works without scripts; the business page checks the business is on the account.
-export const businessListPage = (bs: AccountBusiness[]) =>
+type Section = "replies" | "settings";
+const settingsHref = (businessId: string, section?: "login") =>
+  `/account/settings?business=${businessId}${section ? `&section=${section}` : ""}`;
+
+// The top bar: the switcher (with more than one business; on Settings it switches the business Settings shows), then
+// Replies (opens the business's inbox) and Settings.
+function accountBar(bs: AccountBusiness[], b: AccountBusiness, section: Section) {
+  return appBar({
+    home: "/account",
+    where: b.label,
+    switcher:
+      bs.length > 1
+        ? switcher(b.label, [
+            {
+              label: "Your businesses",
+              items: bs.map((x) => ({
+                label: x.label,
+                href: section === "settings" ? settingsHref(x.id) : `/account?business=${x.id}`,
+                current: x.id === b.id,
+              })),
+            },
+          ])
+        : undefined,
+    nav: [
+      { href: `/account?business=${b.id}`, label: "Replies", current: section === "replies" },
+      { href: settingsHref(b.id), label: "Settings", current: section === "settings" },
+    ],
+    signOut: "/account/sign-out",
+  });
+}
+
+// A business with no location yet has no inbox: its status, and where its inbox will be.
+export const noLocationsPage = (b: AccountBusiness, bs: AccountBusiness[]) =>
   html(
     200,
-    "Your businesses",
-    `<p>Choose a business to open its review reply inbox.</p>${bs
-      .map(
-        (b) =>
-          `<article><h2>${e(b.label)}</h2>${b.nickname ? `<p class="meta">${e(b.name)}</p>` : ""}<p class="meta">${e(
-            STATUS[b.status] ?? "",
-          )}</p><form method="get" action="/account"><input type="hidden" name="business" value="${e(b.id)}"><button type="submit" class="primary">Choose ${e(b.label)}</button></form></article>`,
-      )
-      .join("")}${signOutForm}`,
+    b.label,
+    `<div class="acct"><h1>${e(b.label)}</h1>${b.nickname ? `<p class="meta">${e(b.name)}</p>` : ""}<p class="lede">${e(
+      STATUS[b.status] ?? "",
+    )}</p><p>Your review reply inbox opens here once your first location is set up.</p></div>`,
+    {},
+    { header: accountBar(bs, b, "replies") },
   );
 
-const NICKNAME_NOTICES: Record<string, string> = {
-  nickname: "Nickname saved.",
-  nickname_cleared: "Nickname removed.",
+// Opening an inbox makes a session, so a GET does it only for a real navigation (src/app/account/route.ts). Anything
+// else, such as a browser that sends no fetch metadata, gets this button, which POSTs as before.
+export const openInboxPage = (b: AccountBusiness, loc: { id: string; name: string }, bs: AccountBusiness[]) =>
+  html(
+    200,
+    b.label,
+    `<div class="acct"><h1>${e(b.label)}</h1><p class="lede">${e(STATUS[b.status] ?? "")}</p><form method="post" action="/account/inbox/${e(
+      loc.id,
+    )}"><button type="submit" class="primary">Open inbox: ${e(loc.name)}</button></form></div>`,
+    {},
+    { header: accountBar(bs, b, "replies") },
+  );
+
+const SETTINGS_NOTICES: Record<string, string> = {
+  nickname: "Name saved.",
+  nickname_cleared: "Name removed. Your pages show the official name.",
 };
 
-// FR-25 picker, step 2 (and the whole account page for a single business): the business's status, a button per
-// location (branch) to open its inbox, and the owner's nickname for it. The official name is what customers and
-// Google see; the nickname only shows on the owner's own pages.
-export const businessPage = (
+export type SettingsSection = "business" | "login";
+
+// Settings (FR-24, FR-25) for one business on the account: a side menu, then the section. Business: the owner's
+// own name for it, and what Kindword set up (read-only). Email and password: the login's email and a reset link.
+export const settingsPage = (
   b: AccountBusiness,
-  o: { multi: boolean; notice?: string | null; error?: string | null; nicknameValue?: string },
+  bs: AccountBusiness[],
+  section: SettingsSection,
+  o: { notice?: string | null; error?: string | null; nicknameValue?: string; email?: string | null } = {},
 ) => {
-  const notice = o.notice && Object.hasOwn(NICKNAME_NOTICES, o.notice) ? NICKNAME_NOTICES[o.notice] : null;
+  const notice = o.notice && Object.hasOwn(SETTINGS_NOTICES, o.notice) ? SETTINGS_NOTICES[o.notice] : null;
+  const menu = sideNav("Settings", [
+    {
+      label: "This business",
+      items: [{ href: settingsHref(b.id), label: "Business", current: section === "business" }],
+    },
+    {
+      label: "Your login",
+      items: [{ href: settingsHref(b.id, "login"), label: "Email and password", current: section === "login" }],
+    },
+  ]);
   const value = o.nicknameValue ?? b.nickname ?? "";
+  const body =
+    section === "business"
+      ? `<h1>Business</h1><p class="lede">How this business shows up for you in Kindword.</p>${notice ? noticeLine(notice) : ""}<section aria-labelledby="s-name"><h2 id="s-name">Your name for this business</h2><p class="hint">Only you see it. Customers and Google always see ${e(
+          b.name,
+        )}.</p><form method="post" action="/account/businesses/${e(b.id)}/nickname">${uiField(
+          "nickname",
+          "Nickname",
+          input("nickname", "text", value, ` maxlength="${NICKNAME_MAX}" autocomplete="off"`),
+          { hint: `Up to ${NICKNAME_MAX} characters. Leave it empty to use the official name.`, error: o.error },
+        )}<button type="submit" class="primary">Save name</button></form></section><section aria-labelledby="s-setup"><h2 id="s-setup">Set up by Kindword</h2><p class="hint">We set these with you during setup.</p><dl><dt>Official name</dt><dd>${e(
+          b.name,
+        )}</dd><dt>Status</dt><dd>${chip(STATUS_CHIP[b.status] ?? b.status)}</dd><dt>Locations</dt><dd>${
+          b.locations.length ? b.locations.map((l) => e(l.name)).join(", ") : "None yet"
+        }</dd></dl></section>`
+      : `<h1>Email and password</h1><p class="lede">Your login works for every business on your account.</p><section aria-labelledby="s-email"><h2 id="s-email">Email</h2><p>${e(
+          o.email ?? "",
+        )}</p></section><section aria-labelledby="s-pw"><h2 id="s-pw">Password</h2><p class="hint">We email you a link to choose a new password. It works for 15 minutes, and saving a new password signs you out everywhere else.</p><form method="post" action="/account/reset"><input type="hidden" name="email" value="${e(
+          o.email ?? "",
+        )}"><button type="submit">Email me a reset link</button></form></section>`;
   return html(
     o.error ? 400 : 200,
-    b.label,
-    `${o.multi ? '<p><a href="/account">All your businesses</a></p>' : ""}${
-      notice ? `<p class="notice" role="status">${e(notice)}</p>` : ""
-    }${b.nickname ? `<p class="meta">${e(b.name)}</p>` : ""}<p>${e(STATUS[b.status] ?? "")}</p>${
-      b.locations.length
-        ? `<h2>Review reply inbox</h2>${b.locations
-            .map(
-              (l) =>
-                `<form method="post" action="/account/inbox/${e(l.id)}"><button type="submit" class="primary">Open inbox: ${e(l.name)}</button></form>`,
-            )
-            .join("")}`
-        : ""
-    }<h2>Nickname</h2><form method="post" action="/account/businesses/${e(b.id)}/nickname"><label class="stack" for="nickname"><span>Your name for this business</span><span class="meta" id="nickname-hint">Up to ${NICKNAME_MAX} characters. Shown only on your own Kindword pages. Customers and Google always see ${e(
-      b.name,
-    )}. Leave it empty to use that name.</span></label><input id="nickname" name="nickname" type="text" value="${e(value)}" maxlength="${NICKNAME_MAX}" autocomplete="off" aria-describedby="nickname-hint${
-      o.error ? ' nickname-error" aria-invalid="true" autofocus' : '"'
-    }>${o.error ? `<p class="notice error" id="nickname-error">${e(o.error)}</p>` : ""}<div class="row"><button type="submit">Save nickname</button></div></form>${signOutForm}`,
+    section === "business" ? `Settings: ${b.label}` : "Settings: email and password",
+    `<div class="settings">${menu}<div class="settings-main">${body}</div></div>`,
+    {},
+    { header: accountBar(bs, b, "settings") },
   );
 };
 
-export const businessNotFound = () => html(404, "Not found", "<p>That business is not on your account.</p>");
+export const businessNotFound = () =>
+  messagePage(404, "Not found", "That business or location is not on your account.", {
+    action: ["/account", "Open your inbox"],
+  });
