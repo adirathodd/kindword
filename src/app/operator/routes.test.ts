@@ -12,6 +12,7 @@ import * as locations from "./businesses/[id]/locations/route";
 import * as logins from "./businesses/[id]/logins/route";
 import * as business from "./businesses/[id]/route";
 import * as newBusiness from "./businesses/new/route";
+import * as dashboard from "./dashboard/route";
 import * as home from "./route";
 import * as signIn from "./sign-in/route";
 import * as signOut from "./sign-out/route";
@@ -145,6 +146,7 @@ describe("access control", () => {
     ]) {
       const responses = [
         await home.GET(get(cookie)),
+        await dashboard.GET(get(cookie)),
         await newBusiness.GET(get(cookie)),
         await newBusiness.POST(post(bizForm(), { cookie })),
         await business.GET(get(cookie), ctx({ id })),
@@ -261,6 +263,22 @@ describe("businesses and locations", () => {
     const cookie = await signedIn();
     for (const id of ["00000000-0000-4000-8000-00000000beef", "nope"])
       expect((await business.GET(get(cookie), ctx({ id }))).status).toBe(404);
+  });
+});
+
+describe("dashboard (FR-18)", () => {
+  it("is linked from the business list and shows jobs, problems and the business with no script", async () => {
+    const cookie = await signedIn();
+    const id = await created(cookie, { name: "Route Test Dashboard" });
+    expect(await (await home.GET(get(cookie))).text()).toContain('href="/operator/dashboard"');
+    const res = await dashboard.GET(get(cookie));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const body = await res.text();
+    for (const text of ["Problems", "Scheduled jobs", "Check Google reviews", "Newark", "Review requests waiting"])
+      expect(body).toContain(text);
+    expect(body).toContain(`href="/operator/businesses/${id}"`);
+    expect(body).not.toContain("<script");
   });
 });
 
