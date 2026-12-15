@@ -194,6 +194,69 @@ describe("pollReviews", () => {
     expect(closed.every((a) => a.detail === "reason=answered_on_google")).toBe(true);
   });
 
+  it("marks our own unrecorded post as posted, and closes a draft whose post the owner's reply replaced (FR-15, D-6)", async () => {
+    const t = await connected();
+    const ids = ["P1", "P2", "P3"].map((x) => `${x}-${t.locationId}`);
+    const reviews = ids.map((id) => g(id));
+    const source = new FakeSource(new Map([[t.googleLocationId, reviews]]));
+    await pollReviews({ source, tokenSecret: SECRET, now: NOW });
+    const byGoogleId = new Map((await stored(t.locationId)).map((r) => [r.googleReviewId, r.id]));
+    const [session] = await db
+      .insert(s.ownerSessions)
+      .values({
+        locationId: t.locationId,
+        ownerEmail: "owner@example.com",
+        loginTokenHash: `poll-test-${t.locationId}`,
+        tokenExpiresAt: NOW,
+      })
+      .returning();
+    const drafts = await db
+      .insert(s.replyDrafts)
+      .values(
+        ids.map((id) => ({
+          approvedSessionId: session.id,
+          reviewId: byGoogleId.get(id)!,
+          locationId: t.locationId,
+          draftText: "Thanks for the review.",
+          finalText: "Thank you, Sam!",
+          status: "approved" as const,
+          approvedAt: NOW,
+          model: "fake",
+          promptVersion: 1,
+        })),
+      )
+      .returning({ id: s.replyDrafts.id });
+    // The poster reached Google for the first two but never recorded the result; the third was never tried.
+    await db.insert(s.auditLog).values(
+      drafts.slice(0, 2).map((d) => ({
+        locationId: t.locationId,
+        entity: "reply_draft",
+        entityId: d.id,
+        action: "reply_post_attempt",
+        actor: "system:reply_post",
+        at: NOW,
+      })),
+    );
+    reviews[0] = g(ids[0], { hasReply: true, replyComment: "  Thank you, Sam!\n" }); // ours (Google may trim)
+    reviews[1] = g(ids[1], { hasReply: true, replyComment: "Written by the owner." }); // the owner's
+    reviews[2] = g(ids[2], { hasReply: true, replyComment: "Thank you, Sam!" }); // same text, but we never tried
+    await pollReviews({ source, tokenSecret: SECRET, now: NOW });
+    await pollReviews({ source, tokenSecret: SECRET, now: NOW }); // a rerun changes nothing more
+
+    const after = await db
+      .select({ id: s.replyDrafts.id, status: s.replyDrafts.status, postedAt: s.replyDrafts.postedAt })
+      .from(s.replyDrafts)
+      .where(eq(s.replyDrafts.locationId, t.locationId));
+    const byId = new Map(after.map((d) => [d.id, d]));
+    expect(byId.get(drafts[0].id)).toMatchObject({ status: "posted", postedAt: NOW });
+    expect(byId.get(drafts[1].id)).toMatchObject({ status: "answered_on_google", postedAt: null });
+    expect(byId.get(drafts[2].id)).toMatchObject({ status: "answered_on_google", postedAt: null });
+    const posted = await audit(t.locationId, "reply_posted");
+    expect(posted.map((a) => [a.entityId, a.detail])).toEqual([[drafts[0].id, "via=poll"]]);
+    for (const a of await db.select().from(s.auditLog).where(eq(s.auditLog.locationId, t.locationId)))
+      expect(JSON.stringify(a)).not.toMatch(/Sam|owner\./);
+  });
+
   it("re-opens drafting once when the owner's Google reply is removed, for approval as usual (D-6)", async () => {
     const t = await connected();
     const id = `R1-${t.locationId}`;
