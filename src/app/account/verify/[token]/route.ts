@@ -3,7 +3,8 @@
 import { verifyEmail } from "../../../../accounts/accounts";
 import { accountCookie, confirmPage, linkInvalid, notAllowed } from "../../../../accounts/http";
 import { inboxBaseUrl, looksLikeSecret } from "../../../../inbox/auth";
-import { redirect, sameOrigin } from "../../../../inbox/http";
+import { redirect } from "../../../../ui/page";
+import { sameOrigin } from "../../../../web/request";
 
 const invalid = () => linkInvalid('Sign in to get a new one: <a href="/account/sign-in">sign in</a>.');
 

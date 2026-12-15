@@ -1,14 +1,17 @@
-// Owner entry URL (SPEC FR-13, D-2) and account home (FR-24, FR-25). A signed-in owner with one location in all goes
-// straight to its inbox. Otherwise: with several businesses, a picker (by nickname, else official name); then, for the
-// chosen business (?business=<id>, or the only one), its status, a button per location and the nickname form.
+// Owner entry URL (SPEC FR-13, D-2) and account home (FR-24, FR-25): a signed-in owner goes straight to a reply inbox,
+// the location with the most drafts waiting (?business=<id> keeps to one business, ?location=<id> names one). The top
+// bar's business switcher does all switching from there. Only businesses linked to the account (FR-25).
 import { accountOverview, getAccountSession, openInbox } from "../../accounts/accounts";
-import { accountSecret, businessListPage, businessNotFound, businessPage } from "../../accounts/http";
+import { accountSecret, businessNotFound, noLocationsPage, openInboxPage } from "../../accounts/http";
 import { inboxBaseUrl } from "../../inbox/auth";
-import { UUID_RE, redirect, sessionCookie } from "../../inbox/http";
+import { sessionCookie } from "../../inbox/http";
+import { waitingCounts } from "../../inbox/inbox";
+import { UUID_RE } from "../../web/request";
+import { redirect } from "../../ui/page";
 
 // This GET opens an inbox session, so only for a real navigation the owner made on our site or by typing/bookmarking
 // the URL: never cross-site (CSRF), never a prefetch, and never a browser that sends no fetch metadata. Anything else
-// gets the account page, whose button POSTs to /account/inbox/<id> as before.
+// gets a page whose button POSTs to /account/inbox/<id> as before.
 function ownNavigation(req: Request) {
   const h = req.headers;
   const site = h.get("sec-fetch-site");
@@ -17,23 +20,38 @@ function ownNavigation(req: Request) {
   return !/prefetch|prerender/i.test(`${h.get("sec-purpose") ?? ""} ${h.get("purpose") ?? ""}`);
 }
 
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
 export async function GET(req: Request) {
   const session = await getAccountSession(accountSecret(req));
   if (!session) return redirect("/account/sign-in");
   const bs = await accountOverview(session);
+  if (!bs.length) return businessNotFound();
   const params = new URL(req.url).searchParams;
-  const chosen = params.get("business");
-  if (chosen !== null) {
-    // Only a business linked to this account (FR-25); any other ID, real or not, gets the same 404.
-    const b = UUID_RE.test(chosen) ? bs.find((x) => x.id.toLowerCase() === chosen.toLowerCase()) : undefined;
+  const business = params.get("business");
+  const location = params.get("location");
+
+  // Any ID not on this account, real or not, gets the same 404.
+  let scope = bs;
+  if (business !== null) {
+    const b = UUID_RE.test(business) ? bs.find((x) => same(x.id, business)) : undefined;
     if (!b) return businessNotFound();
-    return businessPage(b, { multi: bs.length > 1, notice: params.get("done") });
+    scope = [b];
   }
-  const locs = bs.flatMap((b) => b.locations);
-  if (bs.length === 1 && locs.length === 1 && ownNavigation(req)) {
-    const s = await openInbox(session, locs[0].id);
+  const locs = scope.flatMap((b) => b.locations.map((l) => ({ ...l, business: b })));
+  let target: (typeof locs)[number] | undefined;
+  if (location !== null) {
+    target = UUID_RE.test(location) ? locs.find((l) => same(l.id, location)) : undefined;
+    if (!target) return businessNotFound();
+  } else if (locs.length) {
+    const counts = await waitingCounts(locs.map((l) => l.id));
+    target = locs.reduce((best, l) => ((counts.get(l.id) ?? 0) > (counts.get(best.id) ?? 0) ? l : best));
+  }
+  if (!target) return noLocationsPage(scope[0], bs);
+
+  if (ownNavigation(req)) {
+    const s = await openInbox(session, target.id);
     if (s) return redirect("/inbox", { "Set-Cookie": sessionCookie(s.secret, s.expiresAt, inboxBaseUrl()) });
   }
-  if (bs.length === 1) return businessPage(bs[0], { multi: false, notice: params.get("done") });
-  return businessListPage(bs);
+  return openInboxPage(target.business, target, bs);
 }

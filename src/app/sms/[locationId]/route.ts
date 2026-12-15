@@ -2,8 +2,10 @@
 // GET shows the form (box unchecked); POST records a consent only when the box is checked and the number is valid.
 import { clientIp, formFields, notAllowed, tooMany } from "../../../accounts/http";
 import { loadProgram, optInBody, recordOptIn } from "../../../compliance/compliance";
-import { escapeHtml, inboxBaseUrl } from "../../../inbox/auth";
-import { html, sameOrigin } from "../../../inbox/http";
+import { inboxBaseUrl } from "../../../inbox/auth";
+import { escapeHtml } from "../../../ui/escape";
+import { html } from "../../../ui/page";
+import { sameOrigin } from "../../../web/request";
 
 const notFound = () => html(404, "Page not found", "<p>This page does not exist.</p>");
 const title = (name: string) => `Text updates from ${name}`;

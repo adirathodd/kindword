@@ -9,6 +9,7 @@ import * as s from "../../db/schema";
 import { TOTP_PERIOD_S, generateTotpSecret, totpCode } from "../../operator/totp";
 import * as location from "./businesses/[id]/locations/[locationId]/route";
 import * as locations from "./businesses/[id]/locations/route";
+import * as logins from "./businesses/[id]/logins/route";
 import * as business from "./businesses/[id]/route";
 import * as newBusiness from "./businesses/new/route";
 import * as home from "./route";
@@ -117,6 +118,13 @@ describe("operator sign-in", () => {
     expect(cross.status).toBe(403);
   });
 
+  it("uses the brand's sign-in layout: the wordmark, a back link and one card", async () => {
+    const body = await (await signIn.GET()).text();
+    expect(body).toContain('<body class="auth">');
+    expect(body).toContain('class="wordmark"');
+    expect(body).toContain('<div class="panel"><a class="back" href="/">');
+  });
+
   it("signs out", async () => {
     const cookie = await signedIn();
     expect((await home.GET(get(cookie))).status).toBe(200);
@@ -143,6 +151,7 @@ describe("access control", () => {
         await business.POST(post(bizForm(), { cookie }), ctx({ id })),
         await locations.POST(post({}, { cookie }), ctx({ id })),
         await location.POST(post({}, { cookie }), ctx({ id, locationId: id })),
+        await logins.POST(post({}, { cookie }), ctx({ id })),
       ];
       for (const r of responses) {
         expect(r.status, cookie).toBe(303);
@@ -196,6 +205,10 @@ describe("businesses and locations", () => {
     expect(body).toContain("Google review link");
     expect(body).toContain("Choose English, Spanish or both.");
     expect(body).toContain('value="Route Test Bad"'); // keeps what was typed
+    // BRAND.md: the error sits under its field, in the error style, tied to the field
+    expect(body).toContain('aria-invalid="true" autofocus');
+    expect(body).toContain('<p class="field-error" id="l-reviewLink-error">');
+    expect(body).toContain('<p class="field-error" id="b-languages-error">');
     expect(await db.select().from(s.businesses).where(eq(s.businesses.name, "Route Test Bad"))).toEqual([]);
   });
 
@@ -248,5 +261,132 @@ describe("businesses and locations", () => {
     const cookie = await signedIn();
     for (const id of ["00000000-0000-4000-8000-00000000beef", "nope"])
       expect((await business.GET(get(cookie), ctx({ id }))).status).toBe(404);
+  });
+});
+
+describe("owner logins and offboarded businesses", () => {
+  it("links a business in onboarding to an existing login, with an authorization reference", async () => {
+    const cookie = await signedIn();
+    const own = await created(cookie, { name: "Route Test Own" });
+    const email = `owner.${Date.now()}@route-test.example.test`;
+    await db.insert(s.ownerAccounts).values({
+      businessId: own,
+      name: "Pat Owner",
+      email,
+      normalizedEmail: email,
+      passwordHash: "not-a-real-hash",
+      termsVersion: "test",
+      termsAcceptedAt: new Date(),
+    });
+    const id = await created(cookie, { name: "Route Test Second" });
+
+    const noRef = await logins.POST(post({ email, authorizationRef: "" }, { cookie }), ctx({ id }));
+    expect(noRef.status).toBe(400);
+    expect(await noRef.text()).toContain('id="link-authorizationRef-error"');
+    const unknown = await logins.POST(
+      post({ email: "nobody@route-test.example.test", authorizationRef: "Doc 9" }, { cookie }),
+      ctx({ id }),
+    );
+    expect(await unknown.text()).toContain("No Kindword login uses this email.");
+
+    const ok = await logins.POST(post({ email, authorizationRef: "Doc 9" }, { cookie }), ctx({ id }));
+    expect(ok.headers.get("location")).toBe(`/operator/businesses/${id}?saved=login`);
+    const page = await (await business.GET(get(cookie), ctx({ id }))).text();
+    expect(page).toContain(`<li>${email}</li>`);
+  });
+
+  it("shows an offboarded business read-only and refuses every form post (409)", async () => {
+    const cookie = await signedIn();
+    const id = await created(cookie, { name: "Route Test Gone" });
+    const [loc] = await db.select().from(s.locations).where(eq(s.locations.businessId, id));
+    await db.update(s.businesses).set({ status: "offboarded" }).where(eq(s.businesses.id, id));
+
+    const view = await (await business.GET(get(cookie), ctx({ id }))).text();
+    expect(view).toContain("read-only");
+    expect(view).not.toContain('<form method="post" action="/operator/businesses/');
+    const posts = [
+      await business.POST(post(bizForm({ name: "Route Test Revived" }), { cookie }), ctx({ id })),
+      await locations.POST(
+        post({ name: "New", reviewLink: "https://g.page/r/n/review", timezone: "America/New_York" }, { cookie }),
+        ctx({ id }),
+      ),
+      await location.POST(
+        post({ name: "Moved", reviewLink: "https://g.page/r/m/review", timezone: "America/New_York" }, { cookie }),
+        ctx({ id, locationId: loc.id }),
+      ),
+      await logins.POST(post({ email: "x@route-test.example.test", authorizationRef: "Doc" }, { cookie }), ctx({ id })),
+    ];
+    for (const r of posts) expect(r.status).toBe(409);
+    const [b] = await db.select().from(s.businesses).where(eq(s.businesses.id, id));
+    expect(b.name).toBe("Route Test Gone");
+    expect(await db.select().from(s.locations).where(eq(s.locations.businessId, id))).toHaveLength(1);
+  });
+});
+
+// Audit F-51-1 and F-51-2 (audit-2026-12-02-01).
+describe("audit fixes for #51", () => {
+  it("saves a self-serve business whose name is as long as sign-up allows (200), without renaming it", async () => {
+    const cookie = await signedIn();
+    // As signUp creates it: up to 200 characters, the default vertical, no location.
+    const name = `Route Test ${"Long Name ".repeat(19)}`.slice(0, 200);
+    expect(name).toHaveLength(200);
+    const [{ id }] = await db
+      .insert(s.businesses)
+      .values({ name, vertical: "home_services" })
+      .returning({ id: s.businesses.id });
+    const view = await (await business.GET(get(cookie), ctx({ id }))).text();
+    expect(view).toContain('maxlength="200"');
+
+    const res = await business.POST(
+      post(bizForm({ name, vertical: "home_services", toneNotes: "Formal." }), { cookie }),
+      ctx({ id }),
+    );
+    expect(res.status).toBe(303);
+    const [b] = await db.select().from(s.businesses).where(eq(s.businesses.id, id));
+    expect(b.name).toBe(name);
+    expect(b.toneNotes).toBe("Formal.");
+
+    const tooLong = await business.POST(post(bizForm({ name: `${name}x` }), { cookie }), ctx({ id }));
+    expect(tooLong.status).toBe(400);
+    expect(await tooLong.text()).toContain("Enter a name of up to 200 characters.");
+  });
+
+  it("shows a time zone the database refuses as a field error, not a server error, and saves nothing", async () => {
+    const cookie = await signedIn();
+    // Intl takes any letter case; the database trigger (migration 0014) takes only the exact Postgres name.
+    const refused = "america/new_york";
+
+    const before = (await db.select().from(s.businesses).where(like(s.businesses.name, "Route Test Zone%"))).length;
+    const add = await newBusiness.POST(
+      post(bizForm({ name: "Route Test Zone", "location.timezone": refused }), { cookie }),
+    );
+    expect(add.status).toBe(400);
+    const addPage = await add.text();
+    expect(addPage).toContain("Choose a time zone such as America/New_York.");
+    expect(addPage).toContain(
+      'id="l-timezone" aria-describedby="l-timezone-hint l-timezone-error" aria-invalid="true"',
+    );
+    expect(addPage).toContain('value="Route Test Zone"'); // the operator's input is kept
+    expect(await db.select().from(s.businesses).where(like(s.businesses.name, "Route Test Zone%"))).toHaveLength(
+      before,
+    );
+
+    const id = await created(cookie, { name: "Route Test Zone Kept" });
+    const [loc] = await db.select().from(s.locations).where(eq(s.locations.businessId, id));
+    const more = await locations.POST(
+      post({ name: "Jersey City", reviewLink: "https://g.page/r/jc/review", timezone: refused }, { cookie }),
+      ctx({ id }),
+    );
+    expect(more.status).toBe(400);
+    expect(await more.text()).toContain('<p class="field-error" id="new-timezone-error">');
+    const edit = await location.POST(
+      post({ name: "Newark", reviewLink: "https://g.page/r/route-test/review", timezone: refused }, { cookie }),
+      ctx({ id, locationId: loc.id }),
+    );
+    expect(edit.status).toBe(400);
+    expect(await edit.text()).toContain('<p class="field-error" id="loc0-timezone-error">');
+    const locs = await db.select().from(s.locations).where(eq(s.locations.businessId, id));
+    expect(locs).toHaveLength(1);
+    expect(locs[0].timezone).toBe("America/New_York");
   });
 });

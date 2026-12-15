@@ -46,5 +46,6 @@ Solo, nights-and-weekends side business, brand name **Kindword**: a done-for-you
 - Before opening a PR, run `npm run format:check && npm run lint && npm test && npm run build` locally.
 - Every schema change ships as a generated Drizzle migration (`npm run db:generate`) committed in the same PR. Never edit an applied migration.
 - Migrations run on production after merge (`.github/workflows/migrate.yml`), possibly after the new code is live. Keep them backward-compatible: add columns and tables first, drop or rename only in a later PR once no deployed code uses them.
+- A new column on a table the app inserts into must exist in production before code that writes that table goes live: Drizzle lists every schema column in an INSERT, so code ahead of its migration fails (Postgres 42703). Ship the migration in its own PR and merge it first, or make the writing code tolerate 42703 the way `isMissingTable` tolerates 42P01 (audit O-142-1).
 - Preview deployments must never have live Twilio, Resend or AI keys, and never point at the production database.
 - No secrets in code, commits, PR text or logs. `.env` stays local; `.env.example` lists every variable with no values.

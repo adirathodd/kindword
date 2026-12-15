@@ -10,6 +10,9 @@ import {
   addLocation,
   createBusinessWithLocation,
   getBusiness,
+  isRefusedTimeZone,
+  linkExistingLogin,
+  linkedLogins,
   listBusinesses,
   parseBusinessInput,
   parseLocationInput,
@@ -226,6 +229,20 @@ describe("create and edit", () => {
     expect((await getBusiness(a.businessId))!.locations[0].name).toBe("Hoboken");
   });
 
+  it("leaves an offboarded business read-only (owner 2026-12-01, D-22)", async () => {
+    const r = await create("Offboarded Electric");
+    await db.update(s.businesses).set({ status: "offboarded" }).where(eq(s.businesses.id, r.businessId));
+    const l = parseLocationInput(fields(locFields({ name: "Changed" })));
+    const biz = parseBusinessInput(fields(bizFields({ name: "Changed" })));
+    if (!l.ok || !biz.ok) throw new Error("bad");
+    expect(await updateBusiness(SESSION, r.businessId, biz.value)).toBe(false);
+    expect(await addLocation(SESSION, r.businessId, l.value)).toBeNull();
+    expect(await updateLocation(SESSION, r.businessId, r.locationId, l.value)).toBe(false);
+    const after = (await getBusiness(r.businessId))!;
+    expect(after.name).toBe("Offboarded Electric");
+    expect(after.locations.map((x) => x.name)).toEqual(["Hoboken"]);
+  });
+
   it("lists every business with its status and location count", async () => {
     const r = await create("Listed Business");
     const rows = await listBusinesses();
@@ -236,5 +253,81 @@ describe("create and edit", () => {
       status: "onboarding",
       locations: 1,
     });
+  });
+});
+
+// Flow 1 step 1: link a business in onboarding to an existing login, with an authorization reference (D-14, D-18).
+describe("linkExistingLogin", () => {
+  let k = 0;
+  async function login() {
+    const own = await create(`Owner Login Co ${k}`);
+    const email = `owner${k++}.${Date.now()}@fr1-link.example.test`;
+    await db.insert(s.ownerAccounts).values({
+      businessId: own.businessId,
+      name: "Pat Owner",
+      email,
+      normalizedEmail: email,
+      passwordHash: "not-a-real-hash",
+      termsVersion: "test",
+      termsAcceptedAt: NOW,
+    });
+    return email;
+  }
+
+  it("links by the login's email, lists the login, and is idempotent", async () => {
+    const email = await login();
+    const target = await create("Second Location Co");
+    const ref = { email: email.toUpperCase(), authorizationRef: "DocuSign 1234-ABCD" };
+    expect(await linkExistingLogin(SESSION, target.businessId, ref)).toEqual({ ok: true, alreadyLinked: false });
+    expect(await linkedLogins(target.businessId)).toEqual([email]);
+    expect((await getBusiness(target.businessId))!.logins).toEqual([email]);
+    expect(await linkExistingLogin(SESSION, target.businessId, ref)).toEqual({ ok: true, alreadyLinked: true });
+    const [row] = await db
+      .select()
+      .from(s.accountBusinesses)
+      .where(eq(s.accountBusinesses.businessId, target.businessId));
+    expect(row.authorizationRef).toBe("DocuSign 1234-ABCD");
+  });
+
+  it("refuses an unknown email, a missing reference and a business that is not in onboarding", async () => {
+    const email = await login();
+    const target = await create("Refused Link Co");
+    expect(
+      await linkExistingLogin(SESSION, target.businessId, {
+        email: "nobody@fr1-link.example.test",
+        authorizationRef: "x",
+      }),
+    ).toEqual({ ok: false, reason: "no_account" });
+    expect(await linkExistingLogin(SESSION, target.businessId, { email, authorizationRef: "  " })).toEqual({
+      ok: false,
+      reason: "bad_authorization_ref",
+    });
+    await db.update(s.businesses).set({ status: "live" }).where(eq(s.businesses.id, target.businessId));
+    expect(await linkExistingLogin(SESSION, target.businessId, { email, authorizationRef: "Doc 1" })).toEqual({
+      ok: false,
+      reason: "not_onboarding",
+    });
+    expect(await linkedLogins(target.businessId)).toEqual([]);
+  });
+});
+
+// Audit F-51-1 and F-51-2 (audit-2026-12-02-01).
+describe("audit fixes for #51", () => {
+  it("takes a business name as long as self-serve sign-up allows (200 characters), and no longer", () => {
+    expect(parseBusinessInput(fields(bizFields({ name: "N".repeat(200) }))).ok).toBe(true);
+    const r = parseBusinessInput(fields(bizFields({ name: "N".repeat(201) })));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(Object.keys(r.errors)).toEqual(["name"]);
+  });
+
+  it("recognises the database's refusal of a time zone Intl accepts", async () => {
+    const l = parseLocationInput(fields(locFields({ timezone: "america/new_york" })));
+    const b = parseBusinessInput(fields(bizFields({ name: "Refused Zone Plumbing" })));
+    if (!l.ok || !b.ok) throw new Error("Intl takes any letter case, so the parse passes");
+    const err = await createBusinessWithLocation(SESSION, b.value, l.value, { now: NOW }).catch((e: unknown) => e);
+    expect(isRefusedTimeZone(err)).toBe(true);
+    expect(await db.select().from(s.businesses).where(eq(s.businesses.name, "Refused Zone Plumbing"))).toHaveLength(0);
+    expect(isRefusedTimeZone(new Error("something else"))).toBe(false);
+    expect(isRefusedTimeZone(null)).toBe(false);
   });
 });

@@ -428,15 +428,14 @@ describe("/account entry point", () => {
     expect(await sessionsFor(loc.id)).toEqual([]);
   });
 
-  it("keeps the location buttons for an owner with more than one location", async () => {
+  it("opens the first location for an owner with several and nothing waiting", async () => {
     const mine = await verifiedAccount("two@acct.example.test");
     const [a, b] = await addLocations(mine.businessId, "North", "South");
     const res = await home.GET(nav(mine.cookie));
-    expect(res.status).toBe(200);
-    const body = await res.text();
-    expect(body).toContain("Open inbox: North");
-    expect(body).toContain("Open inbox: South");
-    expect([...(await sessionsFor(a.id)), ...(await sessionsFor(b.id))]).toEqual([]);
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("/inbox");
+    expect(await sessionsFor(a.id)).toHaveLength(1);
+    expect(await sessionsFor(b.id)).toEqual([]);
   });
 
   it("shows an owner with no location yet the account page", async () => {

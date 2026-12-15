@@ -26,7 +26,7 @@ import { auditLog, locations, oauthTokens, replyDrafts, reviewRequests, suppress
 import type { EmailMessage, EmailProvider } from "../email/provider";
 import { GoogleReviewsError, type GoogleReview, type ReviewSource } from "../google/businessProfile";
 import { decryptRefreshToken } from "../google/tokenCrypto";
-import { escapeHtml as e } from "../inbox/auth";
+import { escapeHtml as e } from "../ui/escape";
 import { DELIVERED_ACTION } from "../requests/delivery";
 import { DIGEST_HOUR, inboxUrl, lockLocation, recipients, type Recipient } from "../notifications/ownerEmails";
 import { recordOwnerEmailFailure, utcMonth } from "../notifications/sendFailures";

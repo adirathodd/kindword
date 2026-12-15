@@ -1,12 +1,15 @@
 // Operator setup of businesses and locations (SPEC FR-1, Flow 1 step 1): name, Google review link, time zone,
 // languages and tone notes, plus the approved facts the reply drafter may use (src/reviews/draft.ts). A new business
-// starts in onboarding; nothing here changes a business's status (going live is Flow 1 step 5, its own item).
+// starts in onboarding; nothing here changes a business's status (going live is Flow 1 step 5, its own item). An
+// offboarded business is read-only (owner 2026-12-01, D-22): its data is being deleted (Security, Retention).
 // Every function takes the operator session (src/operator/auth.ts); audit rows carry IDs and field names only.
 import { and, asc, count, eq } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
-import { auditLog, businesses, locations } from "../db/schema";
-import { UUID_RE } from "../inbox/http";
+import { linkBusinessToAccount, normalizeEmail, type LinkResult } from "../accounts/accounts";
+import { accountBusinesses, auditLog, businesses, locations, ownerAccounts } from "../db/schema";
+import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
+import { listAttestations } from "./intake";
 
 // Home services only (SPEC Decisions: no healthcare or finance). home_services is the self-serve sign-up default.
 export const VERTICALS = [
@@ -33,7 +36,10 @@ const REVIEW_LINKS: Record<string, RegExp> = {
   "search.google.com": /^\/local\/writereview(\/|$)/,
   "www.google.com": /^\/maps(\/|$)/,
 };
-const MAX_NAME = 120;
+const MAX_NAME = 120; // location names
+// The same limit as self-serve sign-up (src/accounts/accounts.ts signUp), so the operator can save a signed-up
+// business without renaming it (Flow 1 step 1, D-22; audit F-51-1).
+export const MAX_BUSINESS_NAME = 200;
 const MAX_TONE = 1000;
 const MAX_FACTS = 2000;
 const MAX_LINK = 500;
@@ -55,7 +61,7 @@ const optional = (s: string) => text(s) || null;
 export function parseBusinessInput(f: Fields): Parsed<BusinessInput> {
   const errors: Partial<Record<keyof BusinessInput, string>> = {};
   const name = text(f.get("name"));
-  if (!name || name.length > MAX_NAME) errors.name = `Enter a name of up to ${MAX_NAME} characters.`;
+  if (!name || name.length > MAX_BUSINESS_NAME) errors.name = `Enter a name of up to ${MAX_BUSINESS_NAME} characters.`;
   const vertical = f.get("vertical");
   if (!VERTICALS.some((v) => v.id === vertical)) errors.vertical = "Choose the type of home service.";
   const chosen = new Set(f.all("languages"));
@@ -69,6 +75,18 @@ export function parseBusinessInput(f: Fields): Parsed<BusinessInput> {
     errors.approvedFacts = `Keep approved facts under ${MAX_FACTS} characters.`;
   if (Object.keys(errors).length) return { ok: false, errors };
   return { ok: true, value: { name, vertical, languages, toneNotes, approvedFacts } };
+}
+
+export const TIME_ZONE_ERROR = "Choose a time zone such as America/New_York.";
+
+// True when the database refused a location's time zone (trigger locations_timezone_valid, migration 0014: the zone
+// must be listed by Postgres, exactly). isTimeZone asks Intl, which also takes zones Postgres does not list, such as
+// another letter case ("america/new_york") or an alias missing from the server's time zone data. The routes show
+// TIME_ZONE_ERROR for it instead of a server error (audit F-51-2).
+export function isRefusedTimeZone(e: unknown) {
+  for (let x: unknown = e, i = 0; x instanceof Error && i < 4; x = x.cause, i++)
+    if ((x as { constraint?: unknown }).constraint === "locations_timezone_valid") return true;
+  return false;
 }
 
 // Any zone the runtime knows, including aliases supportedValuesOf leaves out (UTC, Asia/Kolkata). Area/City or UTC
@@ -104,7 +122,7 @@ export function parseLocationInput(f: Fields): Parsed<LocationInput> {
   )
     errors.reviewLink = "Enter the business's Google review link (https://g.page/..., search.google.com or Maps).";
   const timezone = f.get("timezone").trim();
-  if (!isTimeZone(timezone)) errors.timezone = "Choose a time zone such as America/New_York.";
+  if (!isTimeZone(timezone)) errors.timezone = TIME_ZONE_ERROR;
   if (Object.keys(errors).length) return { ok: false, errors };
   return { ok: true, value: { name, reviewLink, timezone } };
 }
@@ -151,7 +169,7 @@ export async function getBusiness(id: string, db: Db = defaultDb) {
     .from(locations)
     .where(eq(locations.businessId, id))
     .orderBy(asc(locations.name));
-  return { ...b, locations: locs };
+  return { ...b, locations: locs, logins: await linkedLogins(id, db), attestations: await listAttestations(id, db) };
 }
 
 export async function createBusinessWithLocation(
@@ -176,7 +194,7 @@ export async function createBusinessWithLocation(
   });
 }
 
-// True when the business exists. Status is never changed here.
+// True when the business exists and is not offboarded. Status is never changed here.
 export async function updateBusiness(
   session: OperatorSession,
   id: string,
@@ -188,7 +206,7 @@ export async function updateBusiness(
   const now = opts.now ?? new Date();
   return db.transaction(async (tx) => {
     const [old] = await tx.select().from(businesses).where(eq(businesses.id, id)).for("update");
-    if (!old) return false;
+    if (!old || old.status === "offboarded") return false;
     const changed = (Object.keys(b) as (keyof BusinessInput)[]).filter(
       (k) => JSON.stringify(old[k]) !== JSON.stringify(b[k]),
     );
@@ -205,7 +223,7 @@ export async function updateBusiness(
   });
 }
 
-// The new location's ID, or null when the business does not exist.
+// The new location's ID, or null when the business does not exist or is offboarded.
 export async function addLocation(
   session: OperatorSession,
   businessId: string,
@@ -216,8 +234,12 @@ export async function addLocation(
   if (!UUID_RE.test(businessId)) return null;
   const now = opts.now ?? new Date();
   return db.transaction(async (tx) => {
-    const [biz] = await tx.select({ id: businesses.id }).from(businesses).where(eq(businesses.id, businessId));
-    if (!biz) return null;
+    const [biz] = await tx
+      .select({ status: businesses.status })
+      .from(businesses)
+      .where(eq(businesses.id, businessId))
+      .for("update");
+    if (!biz || biz.status === "offboarded") return null;
     const [loc] = await tx
       .insert(locations)
       .values({ businessId, ...l })
@@ -234,7 +256,7 @@ export async function addLocation(
   });
 }
 
-// True when the location exists and belongs to this business.
+// True when the location exists, belongs to this business and the business is not offboarded.
 export async function updateLocation(
   session: OperatorSession,
   businessId: string,
@@ -246,6 +268,12 @@ export async function updateLocation(
   if (!UUID_RE.test(businessId) || !UUID_RE.test(locationId)) return false;
   const now = opts.now ?? new Date();
   return db.transaction(async (tx) => {
+    const [biz] = await tx
+      .select({ status: businesses.status })
+      .from(businesses)
+      .where(eq(businesses.id, businessId))
+      .for("update");
+    if (!biz || biz.status === "offboarded") return false;
     const [old] = await tx
       .select()
       .from(locations)
@@ -265,4 +293,41 @@ export async function updateLocation(
     });
     return true;
   });
+}
+
+// The owner logins that reach this business: the one that signed up with it, and any linked to it (FR-25, D-14).
+export async function linkedLogins(businessId: string, db: Db = defaultDb) {
+  if (!UUID_RE.test(businessId)) return [];
+  const own = await db
+    .select({ email: ownerAccounts.email })
+    .from(ownerAccounts)
+    .where(eq(ownerAccounts.businessId, businessId));
+  const linked = await db
+    .select({ email: ownerAccounts.email })
+    .from(accountBusinesses)
+    .innerJoin(ownerAccounts, eq(ownerAccounts.id, accountBusinesses.accountId))
+    .where(eq(accountBusinesses.businessId, businessId));
+  return [...new Set([...own, ...linked].map((r) => r.email))].sort();
+}
+
+// Flow 1 step 1: link a business in onboarding to an owner's existing login, with the reference to the written
+// authorization naming that person as an approver (D-18). linkBusinessToAccount checks the rest.
+export async function linkExistingLogin(
+  session: OperatorSession,
+  businessId: string,
+  input: { email: string; authorizationRef: string },
+  db: Db = defaultDb,
+): Promise<LinkResult> {
+  if (!UUID_RE.test(businessId)) return { ok: false, reason: "no_business" };
+  const [a] = await db
+    .select({ id: ownerAccounts.id })
+    .from(ownerAccounts)
+    .where(eq(ownerAccounts.normalizedEmail, normalizeEmail(input.email)));
+  if (!a) return { ok: false, reason: "no_account" };
+  return linkBusinessToAccount(
+    a.id,
+    businessId,
+    { authorizationRef: input.authorizationRef, actor: actor(session) },
+    db,
+  );
 }

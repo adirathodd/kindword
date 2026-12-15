@@ -2,7 +2,8 @@
 // without scripts the browser posts it and gets a short HTML page back.
 import { clientIp, formFields, notAllowed, routeDeps, tooMany } from "../../../accounts/http";
 import { inboxBaseUrl } from "../../../inbox/auth";
-import { html, sameOrigin } from "../../../inbox/http";
+import { html } from "../../../ui/page";
+import { sameOrigin } from "../../../web/request";
 import { joinWaitlist } from "../../../waitlist/waitlist";
 
 export async function POST(req: Request) {

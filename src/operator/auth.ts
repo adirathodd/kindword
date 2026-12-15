@@ -4,8 +4,10 @@
 // any of them missing, operator sign-in is off. A wrong email, password or code all get the same answer; guesses
 // are rate-limited per IP; each authenticator code opens at most one session (operator_sessions.totp_step is unique).
 // Sessions last 12 hours and store only a SHA-256 of the cookie secret. Audit rows carry IDs only.
+// Until migration 0024 creates operator_sessions (migrations run after the deploy), sign-in answers "disabled" and
+// no session is found, rather than a server error (CLAUDE.md, audit O-142-1).
 import { and, eq, gt, isNull } from "drizzle-orm";
-import { allow, normalizeEmail } from "../accounts/accounts";
+import { allow, isMissingTable, normalizeEmail } from "../accounts/accounts";
 import { dummyHash, verifyPassword } from "../accounts/password";
 import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, operatorSessions } from "../db/schema";
@@ -56,11 +58,18 @@ export async function operatorSignIn(
   const secret = newSecret();
   const expiresAt = new Date(now.getTime() + OPERATOR_SESSION_TTL_MS);
   // A code already used for a session (replay) inserts nothing.
-  const [row] = await db
-    .insert(operatorSessions)
-    .values({ sessionTokenHash: sha256(secret), totpStep: step, createdAt: now, expiresAt })
-    .onConflictDoNothing({ target: operatorSessions.totpStep })
-    .returning({ id: operatorSessions.id });
+  let rows: { id: string }[];
+  try {
+    rows = await db
+      .insert(operatorSessions)
+      .values({ sessionTokenHash: sha256(secret), totpStep: step, createdAt: now, expiresAt })
+      .onConflictDoNothing({ target: operatorSessions.totpStep })
+      .returning({ id: operatorSessions.id });
+  } catch (e) {
+    if (isMissingTable(e)) return { ok: false, reason: "disabled" };
+    throw e;
+  }
+  const [row] = rows;
   if (!row) return { ok: false, reason: "invalid" };
   await db
     .insert(auditLog)
@@ -77,17 +86,22 @@ export async function getOperatorSession(
 ): Promise<OperatorSession | null> {
   if (!looksLikeSecret(secret)) return null;
   const now = opts.now ?? new Date();
-  const [row] = await db
-    .select({ sessionId: operatorSessions.id })
-    .from(operatorSessions)
-    .where(
-      and(
-        eq(operatorSessions.sessionTokenHash, sha256(secret)),
-        gt(operatorSessions.expiresAt, now),
-        isNull(operatorSessions.revokedAt),
-      ),
-    );
-  return row ?? null;
+  try {
+    const [row] = await db
+      .select({ sessionId: operatorSessions.id })
+      .from(operatorSessions)
+      .where(
+        and(
+          eq(operatorSessions.sessionTokenHash, sha256(secret)),
+          gt(operatorSessions.expiresAt, now),
+          isNull(operatorSessions.revokedAt),
+        ),
+      );
+    return row ?? null;
+  } catch (e) {
+    if (isMissingTable(e)) return null;
+    throw e;
+  }
 }
 
 export async function operatorSignOut(

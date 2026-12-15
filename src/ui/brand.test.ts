@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { html } from "../inbox/http";
+import { html } from "./page";
 import { BRAND, BRAND_CSS_VARS } from "./brand";
 
 const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
@@ -39,6 +39,6 @@ describe("brand tokens", () => {
     const body = await html(200, "Test", "<p>x</p>").text();
     expect(body).toContain(BRAND_CSS_VARS);
     const css = body.slice(body.indexOf("<style>") + 7, body.indexOf("</style>")).replace(BRAND_CSS_VARS, "");
-    expect(css.match(/#[0-9a-f]{3,6}\b/gi) ?? []).toEqual(["#fff"]); // white text on the overdue badge only
+    expect(css.match(/#[0-9a-f]{3,6}\b|rgba?\(/gi) ?? []).toEqual([]);
   });
 });
