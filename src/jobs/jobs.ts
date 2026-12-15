@@ -38,7 +38,7 @@ import { draftPendingReviews } from "../reviews/draft";
 import { pollReviews } from "../reviews/poll";
 import { purgeExpiredReviews } from "../reviews/purge";
 import { TwilioSms, twilioConfigFromEnv } from "../sms/twilio";
-import { recordJobRun } from "./status";
+import { recordJobGaveUp, recordJobRun } from "./status";
 
 // A missing or malformed setting. Its message names the setting, never its value, so it is safe to log.
 export class JobConfigError extends Error {}
@@ -222,7 +222,8 @@ export class JobFailedError extends Error {} // message: the job name only
 
 // Runs the job a schedule message names. Returning acknowledges the message; throwing hands it to retryPolicy.
 // Every job is idempotent, so a redelivery, a retry or a run overlapping the next tick never sends twice.
-export async function runScheduled(message: ScheduleMessage): Promise<void> {
+// metadata comes from the queue: on the last delivery, a failure is recorded for the operator dashboard (FR-18).
+export async function runScheduled(message: ScheduleMessage, metadata?: { deliveryCount: number }): Promise<void> {
   const name = typeof message?.name === "string" ? message.name : "";
   const run = Object.hasOwn(JOBS, name) ? JOBS[name] : undefined;
   if (!run) {
@@ -239,7 +240,12 @@ export async function runScheduled(message: ScheduleMessage): Promise<void> {
   if (result.ok) return void console.log(line);
   console.error(line);
   // Only missing settings failed: a retry would fail the same way, and the next scheduled run tries again.
-  if (result.retryable) throw new JobFailedError(name);
+  if (!result.retryable) return;
+  if (metadata && metadata.deliveryCount >= MAX_DELIVERIES)
+    await recordJobGaveUp(name).catch((e) =>
+      console.error(`job ${name}: giving up not recorded (${e instanceof Error ? e.name : "unknown"})`),
+    );
+  throw new JobFailedError(name);
 }
 
 // Backoff 30 s, 1, 2, 4, 8 min; after MAX_DELIVERIES the message is dropped and the next scheduled run picks the

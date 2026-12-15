@@ -218,6 +218,22 @@ describe("failures and retries", () => {
     expect(String(vi.mocked(console.error).mock.calls[0][0])).toBe("job purge: giving up after 6 deliveries");
   });
 
+  it("records for the operator dashboard that a job gave up, on the last delivery only (FR-18)", async () => {
+    const gaveUp = () => db.select().from(s.jobRuns).where(eq(s.jobRuns.name, "gave-up/purge"));
+    await db.delete(s.jobRuns).where(eq(s.jobRuns.name, "gave-up/purge"));
+    calls.failPurge = true;
+    await expect(runScheduled(msg("purge"), { deliveryCount: MAX_DELIVERIES - 1 })).rejects.toBeInstanceOf(
+      JobFailedError,
+    );
+    expect(await gaveUp()).toEqual([]);
+    await expect(runScheduled(msg("purge"), { deliveryCount: MAX_DELIVERIES })).rejects.toBeInstanceOf(JobFailedError);
+    expect(await gaveUp()).toHaveLength(1);
+    await db.delete(s.jobRuns).where(eq(s.jobRuns.name, "gave-up/purge"));
+    calls.failPurge = false;
+    await runScheduled(msg("purge"), { deliveryCount: MAX_DELIVERIES }); // the last try worked
+    expect(await gaveUp()).toEqual([]);
+  });
+
   it("does not run operator alerts without OPERATOR_EMAIL, and does not retry", async () => {
     vi.stubEnv("OPERATOR_EMAIL", " ");
     await expect(runScheduled(msg("operator-alerts"))).resolves.toBeUndefined();

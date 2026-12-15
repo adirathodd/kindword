@@ -40,7 +40,7 @@
 // failed send records nothing, so the next run tries again under the same key; a crash between send and commit is
 // caught by the key (Resend keeps keys for 24 hours).
 import { createHash } from "node:crypto";
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, max, ne, notExists, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lte, max, ne, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db as defaultDb, type Db } from "../db/client";
 import {
@@ -97,7 +97,7 @@ export type OperatorAlertResult = {
   purgeOverdue: number;
 };
 
-type Place = { locationId: string | null; locationName: string | null; businessName: string | null };
+export type Place = { locationId: string | null; locationName: string | null; businessName: string | null };
 export type SendFailure = Place & { auditId: string; requestId: string; channel: string; error: string };
 export type TokenExpiry = Place & { tokenId: string; since: Date | null };
 export type StaleCheck = Place & { lastPolledAt: Date | null; since: Date };
@@ -129,9 +129,13 @@ const field = (detail: string | null, key: string) =>
     .find((p) => p.startsWith(`${key}=`))
     ?.slice(key.length + 1) ?? "unknown";
 
+// Each query below takes `since`: null finds only what the operator has not been emailed about yet (the alert email);
+// a date finds every problem for the operator dashboard (FR-18), alerted or not: events from that time on, and
+// whatever is still wrong now (Google access, stale review checks, overdue deletions).
+
 // Failed review-request sends not yet alerted. Read from the audit log, so a failure is still reported after its
 // customer row was deleted; the location may be gone too (names then show as unknown).
-async function sendFailures(q: Q): Promise<SendFailure[]> {
+async function sendFailures(q: Q, since: Date | null): Promise<SendFailure[]> {
   const alerted = alias(auditLog, "alerted");
   const rows = await q
     .select({
@@ -152,18 +156,20 @@ async function sendFailures(q: Q): Promise<SendFailure[]> {
         eq(auditLog.action, "failed"),
         isNotNull(auditLog.entityId),
         or(isNull(businesses.status), ne(businesses.status, "offboarded")),
-        notExists(
-          q
-            .select({ x: sql`1` })
-            .from(alerted)
-            .where(
-              and(
-                eq(alerted.entity, "review_request"),
-                eq(alerted.entityId, auditLog.entityId),
-                eq(alerted.action, ALERT_ACTIONS.send_failed),
-              ),
+        since
+          ? gte(auditLog.at, since)
+          : notExists(
+              q
+                .select({ x: sql`1` })
+                .from(alerted)
+                .where(
+                  and(
+                    eq(alerted.entity, "review_request"),
+                    eq(alerted.entityId, auditLog.entityId),
+                    eq(alerted.action, ALERT_ACTIONS.send_failed),
+                  ),
+                ),
             ),
-        ),
       ),
     )
     .orderBy(asc(auditLog.at), asc(auditLog.id));
@@ -179,7 +185,7 @@ async function sendFailures(q: Q): Promise<SendFailure[]> {
 }
 
 // Google tokens that polling marked refresh_failed and that have no alert since their latest token_revoked failure.
-async function tokenExpiries(q: Q): Promise<TokenExpiry[]> {
+async function tokenExpiries(q: Q, since: Date | null): Promise<TokenExpiry[]> {
   const rows = await q
     .select({
       tokenId: oauthTokens.id,
@@ -228,17 +234,17 @@ async function tokenExpiries(q: Q): Promise<TokenExpiry[]> {
     ).map((r) => [r.tokenId, r.at]),
   );
   return rows.flatMap((r) => {
-    const since = failedAt.get(r.locationId) ?? null;
+    const failed = failedAt.get(r.locationId) ?? null;
     const last = alertedAt.get(r.tokenId);
     // Already alerted for this failure (or, with no failure on record, alerted at all).
-    if (last && (!since || last >= since)) return [];
-    return [{ ...r, since }];
+    if (!since && last && (!failed || last >= failed)) return [];
+    return [{ ...r, since: failed }];
   });
 }
 
 // Connected locations (the same ones review polling reads) with no successful read for REVIEW_CHECK_STALE_MS, and
 // no alert yet for this stale period.
-async function staleChecks(q: Q, now: Date): Promise<StaleCheck[]> {
+async function staleChecks(q: Q, now: Date, shownSince: Date | null): Promise<StaleCheck[]> {
   const rows = await q
     .select({
       locationId: locations.id,
@@ -285,7 +291,7 @@ async function staleChecks(q: Q, now: Date): Promise<StaleCheck[]> {
     const since = [lastPolledAt, r.connectedAt].reduce<Date>((a, b) => (b && b > a ? b : a), new Date(0));
     if (now.getTime() - since.getTime() < REVIEW_CHECK_STALE_MS) return [];
     const last = alerted.get(r.locationId);
-    if (last && last > since) return []; // already alerted for this stale period
+    if (!shownSince && last && last > since) return []; // already alerted for this stale period
     const place = { locationId: r.locationId, locationName: r.locationName, businessName: r.businessName };
     return [{ ...place, lastPolledAt, since }];
   });
@@ -293,7 +299,7 @@ async function staleChecks(q: Q, now: Date): Promise<StaleCheck[]> {
 
 // Owner email failures whose location, kind and period has no alert yet. The alert row's detail is the failure
 // row's "kind=…;period=…" prefix, so later failures for an alerted period are left out.
-async function ownerEmailFailures(q: Q): Promise<OwnerEmailFailure[]> {
+async function ownerEmailFailures(q: Q, since: Date | null): Promise<OwnerEmailFailure[]> {
   const alerted = alias(auditLog, "alerted");
   const rows = await q
     .select({
@@ -311,18 +317,20 @@ async function ownerEmailFailures(q: Q): Promise<OwnerEmailFailure[]> {
         eq(auditLog.action, FAILURE_ACTIONS.owner_email),
         isNotNull(auditLog.locationId),
         or(isNull(businesses.status), ne(businesses.status, "offboarded")),
-        notExists(
-          q
-            .select({ x: sql`1` })
-            .from(alerted)
-            .where(
-              and(
-                eq(alerted.locationId, auditLog.locationId),
-                eq(alerted.action, ALERT_ACTIONS.owner_email_failed),
-                sql`starts_with(${auditLog.detail}, ${alerted.detail} || ';')`,
-              ),
+        since
+          ? gte(auditLog.at, since)
+          : notExists(
+              q
+                .select({ x: sql`1` })
+                .from(alerted)
+                .where(
+                  and(
+                    eq(alerted.locationId, auditLog.locationId),
+                    eq(alerted.action, ALERT_ACTIONS.owner_email_failed),
+                    sql`starts_with(${auditLog.detail}, ${alerted.detail} || ';')`,
+                  ),
+                ),
             ),
-        ),
       ),
     )
     .orderBy(asc(auditLog.at), asc(auditLog.id));
@@ -350,7 +358,7 @@ async function ownerEmailFailures(q: Q): Promise<OwnerEmailFailure[]> {
 
 // Opt-out confirmations the job gave up on (expired: not confirmed sent within 5 minutes) with no alert yet. The
 // alert row's entity_id is the confirmation row's id.
-async function confirmationFailures(q: Q): Promise<ConfirmationFailure[]> {
+async function confirmationFailures(q: Q, since: Date | null): Promise<ConfirmationFailure[]> {
   const c = optOutConfirmations;
   const rows = await q
     .select({
@@ -367,18 +375,20 @@ async function confirmationFailures(q: Q): Promise<ConfirmationFailure[]> {
       and(
         eq(c.status, "expired"),
         or(isNull(businesses.status), ne(businesses.status, "offboarded")),
-        notExists(
-          q
-            .select({ x: sql`1` })
-            .from(auditLog)
-            .where(
-              and(
-                eq(auditLog.entity, "optout_confirmation"),
-                eq(auditLog.entityId, c.id),
-                eq(auditLog.action, ALERT_ACTIONS.confirmation_failed),
-              ),
+        since
+          ? gte(c.createdAt, since)
+          : notExists(
+              q
+                .select({ x: sql`1` })
+                .from(auditLog)
+                .where(
+                  and(
+                    eq(auditLog.entity, "optout_confirmation"),
+                    eq(auditLog.entityId, c.id),
+                    eq(auditLog.action, ALERT_ACTIONS.confirmation_failed),
+                  ),
+                ),
             ),
-        ),
       ),
     )
     .orderBy(asc(c.createdAt), asc(c.id));
@@ -387,7 +397,7 @@ async function confirmationFailures(q: Q): Promise<ConfirmationFailure[]> {
 
 // Requests claimed (status sent) at least UNRECORDED_AFTER_MS ago with no "sent" audit row and no alert yet. A failed
 // or retried send changes the status, so only a lost outcome write leaves this shape.
-async function unrecordedSends(q: Q, now: Date): Promise<UnrecordedSend[]> {
+async function unrecordedSends(q: Q, now: Date, since: Date | null): Promise<UnrecordedSend[]> {
   const rows = await q
     .select({
       requestId: reviewRequests.id,
@@ -406,6 +416,7 @@ async function unrecordedSends(q: Q, now: Date): Promise<UnrecordedSend[]> {
         eq(reviewRequests.status, "sent"),
         isNotNull(reviewRequests.sentAt),
         lte(reviewRequests.sentAt, new Date(now.getTime() - UNRECORDED_AFTER_MS)),
+        since ? gte(reviewRequests.sentAt, since) : undefined,
         ne(businesses.status, "offboarded"),
         notExists(
           q
@@ -415,7 +426,7 @@ async function unrecordedSends(q: Q, now: Date): Promise<UnrecordedSend[]> {
               and(
                 eq(auditLog.entity, "review_request"),
                 eq(auditLog.entityId, reviewRequests.id),
-                inArray(auditLog.action, ["sent", ALERT_ACTIONS.send_unrecorded]),
+                inArray(auditLog.action, since ? ["sent"] : ["sent", ALERT_ACTIONS.send_unrecorded]),
               ),
             ),
         ),
@@ -429,27 +440,29 @@ const utcDay = (d: Date) => d.toISOString().slice(0, 10);
 
 // Businesses past the offboarding deadline, and locations holding customers past the 12-month window or review content
 // near Google's 30-day limit, each without an alert of that kind in the last 7 days.
-async function overduePurges(q: Q, now: Date): Promise<PurgeOverdue[]> {
+async function overduePurges(q: Q, now: Date, since: Date | null): Promise<PurgeOverdue[]> {
   const recently = new Date(now.getTime() - PURGE_REALERT_MS);
   const alertedRecently = (
     entity: string,
     id: typeof businesses.id | typeof locations.id,
     kind: PurgeOverdue["kind"],
   ) =>
-    notExists(
-      q
-        .select({ x: sql`1` })
-        .from(auditLog)
-        .where(
-          and(
-            eq(auditLog.entity, entity),
-            eq(auditLog.entityId, id),
-            eq(auditLog.action, ALERT_ACTIONS.purge_overdue),
-            gt(auditLog.at, recently),
-            sql`starts_with(${auditLog.detail}, ${`kind=${kind}`})`,
-          ),
-        ),
-    );
+    since
+      ? undefined
+      : notExists(
+          q
+            .select({ x: sql`1` })
+            .from(auditLog)
+            .where(
+              and(
+                eq(auditLog.entity, entity),
+                eq(auditLog.entityId, id),
+                eq(auditLog.action, ALERT_ACTIONS.purge_overdue),
+                gt(auditLog.at, recently),
+                sql`starts_with(${auditLog.detail}, ${`kind=${kind}`})`,
+              ),
+            ),
+        );
   const stuck = await q
     .select({ itemId: businesses.id, businessName: businesses.name, since: businesses.offboardedAt })
     .from(businesses)
@@ -539,17 +552,21 @@ async function overduePurges(q: Q, now: Date): Promise<PurgeOverdue[]> {
   ];
 }
 
-export async function findAlerts(now: Date, q: Q = defaultDb): Promise<Alerts> {
+async function find(now: Date, q: Q, since: Date | null): Promise<Alerts> {
   return {
-    sendFailed: await sendFailures(q),
-    tokenExpired: await tokenExpiries(q),
-    reviewCheckStale: await staleChecks(q, now),
-    ownerEmailFailed: await ownerEmailFailures(q),
-    confirmationFailed: await confirmationFailures(q),
-    sendUnrecorded: await unrecordedSends(q, now),
-    purgeOverdue: await overduePurges(q, now),
+    sendFailed: await sendFailures(q, since),
+    tokenExpired: await tokenExpiries(q, since),
+    reviewCheckStale: await staleChecks(q, now, since),
+    ownerEmailFailed: await ownerEmailFailures(q, since),
+    confirmationFailed: await confirmationFailures(q, since),
+    sendUnrecorded: await unrecordedSends(q, now, since),
+    purgeOverdue: await overduePurges(q, now, since),
   };
 }
+// What the operator has not been emailed about yet.
+export const findAlerts = (now: Date, q: Q = defaultDb) => find(now, q, null);
+// Every problem since `since`, and everything still wrong now, emailed or not (the operator dashboard, FR-18).
+export const findProblems = (now: Date, since: Date, q: Q = defaultDb) => find(now, q, since);
 
 const total = (a: Alerts) =>
   a.sendFailed.length +
@@ -559,12 +576,12 @@ const total = (a: Alerts) =>
   a.confirmationFailed.length +
   a.sendUnrecorded.length +
   a.purgeOverdue.length;
-const where = (p: Place) =>
+export const placeLabel = (p: Place) =>
   p.locationId
     ? `${p.businessName ?? "Unknown business"} (${p.locationName ?? "unknown location"}, location ${p.locationId})`
     : "No location on record";
 const hours = (from: Date, to: Date) => Math.floor((to.getTime() - from.getTime()) / (60 * 60 * 1000));
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const ERROR_LABEL: Record<string, string> = {
   provider_rejected: "refused by the provider",
   outcome_unknown: "outcome unknown (may have reached the customer; no more retries)",
@@ -578,9 +595,11 @@ const OWNER_EMAIL_LABEL: Record<string, string> = {
   monthly_report: "monthly report",
 };
 
-// Lines for the email, grouped and counted; no personal data.
-export function alertLines(a: Alerts, now: Date) {
-  const sections: { title: string; items: string[] }[] = [];
+export type ProblemSection = { title: string; items: string[] };
+// Lines for the email and the operator dashboard, grouped and counted; no personal data. once: the email's note that
+// a problem is reported only once, which is not true of the dashboard.
+export function alertLines(a: Alerts, now: Date, once = true) {
+  const sections: ProblemSection[] = [];
   if (a.sendFailed.length) {
     const groups = new Map<string, { place: Place; counts: Map<string, number> }>();
     for (const f of a.sendFailed) {
@@ -593,7 +612,8 @@ export function alertLines(a: Alerts, now: Date) {
     sections.push({
       title: `${plural(a.sendFailed.length, "review request send")} failed`,
       items: [...groups.values()].map(
-        (g) => `${where(g.place)}: ${[...g.counts].map(([label, n]) => `${plural(n, "send")} (${label})`).join("; ")}`,
+        (g) =>
+          `${placeLabel(g.place)}: ${[...g.counts].map(([label, n]) => `${plural(n, "send")} (${label})`).join("; ")}`,
       ),
     });
   }
@@ -602,7 +622,7 @@ export function alertLines(a: Alerts, now: Date) {
       title: `Google access stopped working for ${plural(a.tokenExpired.length, "location")}`,
       items: a.tokenExpired.map(
         (t) =>
-          `${where(t)}: Google refused the saved access${t.since ? ` at ${t.since.toISOString()}` : ""}. Reviews are not read until the owner connects Google again.`,
+          `${placeLabel(t)}: Google refused the saved access${t.since ? ` at ${t.since.toISOString()}` : ""}. Reviews are not read until the owner connects Google again.`,
       ),
     });
   if (a.reviewCheckStale.length)
@@ -610,7 +630,7 @@ export function alertLines(a: Alerts, now: Date) {
       title: `Review check has not run in 3 hours for ${plural(a.reviewCheckStale.length, "location")}`,
       items: a.reviewCheckStale.map(
         (s) =>
-          `${where(s)}: ${
+          `${placeLabel(s)}: ${
             s.lastPolledAt
               ? `last successful check ${hours(s.lastPolledAt, now)} hours ago (${s.lastPolledAt.toISOString()})`
               : "never checked successfully"
@@ -622,7 +642,7 @@ export function alertLines(a: Alerts, now: Date) {
       title: `${plural(a.ownerEmailFailed.length, "owner email")} failed`,
       items: a.ownerEmailFailed.map(
         (f) =>
-          `${where(f)}: ${OWNER_EMAIL_LABEL[f.kind] ?? f.kind} for ${f.period}, ${plural(f.attempts, "failed attempt")} (${f.errors.join(", ")}). Retried on every run; later failures for the same ${f.kind === "monthly_report" ? "month" : "day"} are not reported again.`,
+          `${placeLabel(f)}: ${OWNER_EMAIL_LABEL[f.kind] ?? f.kind} for ${f.period}, ${plural(f.attempts, "failed attempt")} (${f.errors.join(", ")}). Retried on every run${once ? `; later failures for the same ${f.kind === "monthly_report" ? "month" : "day"} are not reported again` : ""}.`,
       ),
     });
   if (a.confirmationFailed.length)
@@ -630,7 +650,7 @@ export function alertLines(a: Alerts, now: Date) {
       title: `${plural(a.confirmationFailed.length, "opt-out confirmation text")} failed`,
       items: a.confirmationFailed.map(
         (c) =>
-          `${where(c)}: confirmation not confirmed sent within 5 minutes (${plural(c.attempts, "attempt")}). The opt-out is recorded and honored; nothing more is sent to that number.`,
+          `${placeLabel(c)}: confirmation not confirmed sent within 5 minutes (${plural(c.attempts, "attempt")}). The opt-out is recorded and honored; nothing more is sent to that number.`,
       ),
     });
   if (a.sendUnrecorded.length)
@@ -638,7 +658,7 @@ export function alertLines(a: Alerts, now: Date) {
       title: `${plural(a.sendUnrecorded.length, "review request send")} with no recorded outcome`,
       items: a.sendUnrecorded.map(
         (u) =>
-          `${where(u)}: ${u.channel === "sms" ? "text" : u.channel} claimed at ${u.sentAt.toISOString()} (request ${u.requestId}); the result was never written, so it may or may not have reached the customer. It is not sent again; its reminder still goes out. Check the job log for send_due_requests_outcome.`,
+          `${placeLabel(u)}: ${u.channel === "sms" ? "text" : u.channel} claimed at ${u.sentAt.toISOString()} (request ${u.requestId}); the result was never written, so it may or may not have reached the customer. It is not sent again; its reminder still goes out. Check the job log for send_due_requests_outcome.`,
       ),
     });
   if (a.purgeOverdue.length)
@@ -648,8 +668,8 @@ export function alertLines(a: Alerts, now: Date) {
         o.kind === "business"
           ? `${o.businessName ?? "Unknown business"} (business ${o.itemId}): offboarded ${o.since?.toISOString() ?? "at an unknown time"}, past the ${OFFBOARDED_RETENTION_DAYS}-day deletion deadline and not yet deleted. Check the purge job log (retention: business failed).`
           : o.kind === "customers"
-            ? `${where(o)}: ${plural(o.count, "customer")} past the 12-month deletion window still stored. Check the purge job log (retention: location failed).`
-            : `${where(o)}: ${plural(o.count, "Google review")} (with their reply drafts) still stored 29.5 days or more after they were last fetched, which the purge should already have deleted. Google's limit is 30 days: check the purge job (purgeExpiredReviews) now.`,
+            ? `${placeLabel(o)}: ${plural(o.count, "customer")} past the 12-month deletion window still stored. Check the purge job log (retention: location failed).`
+            : `${placeLabel(o)}: ${plural(o.count, "Google review")} (with their reply drafts) still stored 29.5 days or more after they were last fetched, which the purge should already have deleted. Google's limit is 30 days: check the purge job (purgeExpiredReviews) now.`,
       ),
     });
   return sections;

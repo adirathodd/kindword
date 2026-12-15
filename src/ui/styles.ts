@@ -49,6 +49,11 @@ const CHIPS = `.chip{display:inline-block;font-size:.8125rem;font-weight:500;pad
 const NOTICES = `.notice{background:var(--k-ok-bg);border:1px solid var(--k-ok-line);border-radius:var(--k-radius-md);padding:.5rem .75rem}.error{background:var(--k-error-bg);border-color:var(--k-error-line)}
 .care{display:flex;gap:.75rem;padding:.875rem 1rem;background:var(--k-warn-bg);border:1px solid var(--k-warn-line);border-radius:var(--k-radius-md)}.care p{margin:0}.care ul{margin:.375rem 0 0;padding-left:1.25rem}.care svg{flex:none;margin-top:.15rem}`;
 
+// Tables of short values (the operator dashboard).
+const TABLES = `.table{overflow-x:auto;margin:.75rem 0 0}table{border-collapse:collapse;width:100%;font-size:.9375rem}
+th,td{text-align:left;font-weight:400;padding:.4rem .75rem .4rem 0;border-top:1px solid var(--k-line);vertical-align:top}thead th,thead td{border-top:0;color:var(--k-muted);font-size:.875rem}
+h3{font-size:1rem;font-weight:500;margin:1.25rem 0 .5rem}article>h3:first-child{margin-top:0}h4{font-size:.9375rem;font-weight:500;margin:1.25rem 0 .5rem}`;
+
 // Plain layout's top line: a back link on the left, Sign out on the right.
 const TOP_LINE = `.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.5rem 1rem;margin:0 0 .5rem}.top form,.top .back{margin:0}
 .back{display:inline-block;font-size:.9375rem;margin:0 0 1rem;font-weight:500;text-decoration:none}.back:hover{color:var(--k-muted)}`;
@@ -141,6 +146,7 @@ export const PAGE_CSS = [
   FIELDS,
   CHIPS,
   NOTICES,
+  TABLES,
   TOP_LINE,
   AUTH,
   APP_BAR,
