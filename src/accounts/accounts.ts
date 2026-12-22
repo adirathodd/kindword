@@ -1,5 +1,5 @@
 // Self-serve owner accounts (SPEC FR-24, Flow 0): sign-up, email verification, sign-in, password reset, sessions.
-// Sign-up creates the business in onboarding status; nothing imports or sends until the operator switches it to live.
+// Sign-up creates the business in onboarding status; nothing is sent to customers until the operator switches it to live.
 // Sign-up, sign-in and reset answer the same way whether or not the email has an account, and are rate-limited.
 // Tokens and session secrets are random, stored only as SHA-256 hashes. Audit rows carry IDs only.
 import { createHash, randomBytes } from "node:crypto";
@@ -39,7 +39,7 @@ export const VERIFY_TTL_MS = 24 * 60 * MINUTE;
 export const RESET_TTL_MS = 15 * MINUTE;
 export const ACCOUNT_SESSION_TTL_MS = SESSION_TTL_MS; // 30 days, like inbox sessions
 // Version of the terms and privacy policy shown on the sign-up page; bump when they change.
-export const TERMS_VERSION = "2026-11-29-draft";
+export const TERMS_VERSION = "2026-12-21-draft";
 
 const newSecret = () => randomBytes(32).toString("base64url");
 const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
