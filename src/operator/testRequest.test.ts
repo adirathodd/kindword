@@ -9,6 +9,7 @@ import * as s from "../db/schema";
 import type { EmailMessage } from "../email/provider";
 import { optOutEmail } from "../optout/optout";
 import { sendTestRequest, testRequestTarget } from "./testRequest";
+import { testRequestSenderFromEnv } from "./testRequestSender";
 
 const SESSION = { sessionId: randomUUID() };
 const LINK = "https://g.page/r/test-request/review";
@@ -143,6 +144,9 @@ describe("sendTestRequest", () => {
     expect(await send(b)).toEqual({ ok: true });
     const token = /<https:\/\/app\.example\.test\/u\/([^>]+)>/.exec(mail[0].headers["List-Unsubscribe"])![1];
     expect(await optOutEmail(token)).toBe("opted_out");
+    // Platform-wide only: the monthly report counts a location's rows as customers who opted out (FR-17).
+    const rows = await db.select().from(s.suppressionList).where(eq(s.suppressionList.address, b.ownerEmail));
+    expect(rows.map((r) => [r.channel, r.locationId])).toEqual([["email", null]]);
     expect(await send(b)).toEqual({ ok: false, error: "opted_out" });
     expect(mail).toHaveLength(1);
     await db.delete(s.suppressionList).where(eq(s.suppressionList.address, b.ownerEmail));
@@ -174,5 +178,25 @@ describe("testRequestTarget", () => {
   it("falls back to English for a business with no language", async () => {
     const b = await create({ languages: [] });
     expect((await testRequestTarget(b.businessId, b.locationId))?.languages).toEqual(["en"]);
+  });
+});
+
+describe("testRequestSenderFromEnv", () => {
+  it("is null unless every email setting is there", () => {
+    const env = {
+      RESEND_API_KEY: "re_test",
+      EMAIL_FROM_ADDRESS: "requests@mail.example.test",
+      APP_BASE_URL: "https://app.example.test/",
+      MAIL_POSTAL_ADDRESS: "PO Box 1",
+      UNSUBSCRIBE_SECRET: "test-only-secret-0123456789abcdefghij",
+    };
+    for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
+    expect(testRequestSenderFromEnv()?.config.baseUrl).toBe("https://app.example.test");
+    for (const [k, v] of Object.entries(env)) {
+      vi.stubEnv(k, "");
+      expect(testRequestSenderFromEnv()).toBeNull();
+      vi.stubEnv(k, v);
+    }
+    vi.unstubAllEnvs();
   });
 });

@@ -22,6 +22,10 @@ import type { SendConfig } from "../requests/requests";
 import type { OperatorSession } from "./auth";
 
 const ENTITY = "test_request";
+// The test's unsubscribe link names no real location, so using it records the platform-wide opt-out only (optOutEmail).
+// That stops every review request to the address (FR-8), and the owner is not counted as one of the location's
+// customers who opted out in the monthly report (FR-17).
+const NO_LOCATION = "00000000-0000-0000-0000-000000000000";
 const isUuid = (s: string) => z.uuid().safeParse(s).success;
 
 export type TestRequestTarget = {
@@ -128,7 +132,7 @@ export async function sendTestRequest(
         business: claim.businessName,
         to: claim.ownerEmail,
         link: claim.location.reviewLink,
-        unsubscribeUrl: `${sender.config.baseUrl}/u/${unsubscribeToken(locationId, claim.ownerEmail)}`,
+        unsubscribeUrl: `${sender.config.baseUrl}/u/${unsubscribeToken(NO_LOCATION, claim.ownerEmail)}`,
         postalAddress: sender.config.postalAddress,
         test: true,
       }),
