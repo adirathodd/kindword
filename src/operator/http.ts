@@ -266,7 +266,7 @@ function businessFields(v: BizValues, errors: Errors<BusinessInput> = {}) {
     "Owner email (optional)",
     input("ownerEmail", "email", v.ownerEmail, ` maxlength="${MAX_OWNER_EMAIL}" autocomplete="off"`),
     {
-      hint: "The daily digest, low-rating emails, monthly report and emailed sign-in links go here. Whoever reads this inbox can approve replies, so use a person the business has authorized. Left empty, none of these are sent. Changing it signs out anyone who signed in with a link sent to the old address.",
+      hint: "The daily digest, low-rating emails, monthly report and emailed sign-in links go here. Whoever reads this inbox can approve replies, so use a person the business has authorized. Left empty, none of these are sent. Changing it signs out anyone who signed in with a link sent to the old address; an owner login keeps its access.",
       error: errors.ownerEmail,
     },
   )}`;

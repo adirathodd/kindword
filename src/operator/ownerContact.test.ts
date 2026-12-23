@@ -78,13 +78,16 @@ describe("parsing", () => {
       "Pat <pat@example.test>",
       "pat@example.test\r\nBcc: x@example.test",
       "pat@exa_mple.test",
+      "p\u0000at@example.test",
       `${"a".repeat(250)}@example.test`,
     ]) {
       const r = parse({ ownerEmail });
       expect(r.ok ? [] : Object.keys(r.errors), ownerEmail).toEqual(["ownerEmail"]);
     }
-    const long = parse({ ownerName: "x".repeat(201) });
-    expect(long.ok ? [] : Object.keys(long.errors)).toEqual(["ownerName"]);
+    for (const ownerName of ["x".repeat(201), "Pat\u0000 Owner"]) {
+      const r = parse({ ownerName });
+      expect(r.ok ? [] : Object.keys(r.errors)).toEqual(["ownerName"]);
+    }
   });
 });
 
@@ -174,6 +177,40 @@ describe("changing the owner email", () => {
     expect(await recipients(db, [r.locationId])).toEqual([]);
     expect(await getOwnerSession(emailed)).toBeNull();
     expect(await getOwnerSession(fromLogin)).not.toBeNull();
+  });
+
+  // Holds the business row as an operator's save does, lets a link request run into it, then commits the change.
+  async function changeDuring(businessId: string, ownerEmail: string, request: () => Promise<unknown>) {
+    let pending!: Promise<unknown>;
+    let settled = false;
+    await db.transaction(async (tx) => {
+      await tx.update(s.businesses).set({ ownerEmail }).where(eq(s.businesses.id, businessId));
+      pending = request().finally(() => (settled = true));
+      await new Promise((r) => setTimeout(r, 300));
+      expect(settled).toBe(false); // it waits for the change
+    });
+    return pending;
+  }
+
+  it("a link made while the address changes goes to the new address", async () => {
+    const r = await create({ ownerEmail: mail("before") });
+    const after = mail("after");
+    const link = await changeDuring(r.businessId, after, () => createSignInLink(r.locationId, { baseUrl: BASE }));
+    expect(link).toMatchObject({ ownerEmail: after });
+  });
+
+  it("a request from the old address while it changes sends and creates nothing", async () => {
+    const old = mail("racing");
+    const r = await create({ ownerEmail: old });
+    const sent: EmailMessage[] = [];
+    await changeDuring(r.businessId, mail("winner"), () =>
+      requestSignInLinks(old, `test-${randomUUID()}`, {
+        baseUrl: BASE,
+        email: { send: async (m) => void sent.push(m) },
+      }),
+    );
+    expect(sent).toEqual([]);
+    expect(await db.select().from(s.ownerSessions).where(eq(s.ownerSessions.locationId, r.locationId))).toEqual([]);
   });
 
   it("does nothing for an offboarded business", async () => {

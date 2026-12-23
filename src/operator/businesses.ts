@@ -63,6 +63,9 @@ export type BusinessInput = {
 export type LocationInput = { name: string; reviewLink: string; timezone: string };
 type Parsed<T> = { ok: true; value: T } | { ok: false; errors: Partial<Record<keyof T, string>> };
 
+// Not allowed in a name or address (a NUL also makes the database refuse the row).
+const CONTROL_RE = /\p{Cc}/u;
+
 const text = (s: string) => s.replace(/\r\n/g, "\n").trim();
 const optional = (s: string) => text(s) || null;
 
@@ -84,13 +87,14 @@ export function parseBusinessInput(f: Fields): Parsed<BusinessInput> {
   const owner: Pick<BusinessInput, "ownerName" | "ownerEmail"> = {};
   if (f.all("ownerName").length) {
     owner.ownerName = optional(f.get("ownerName"));
-    if (owner.ownerName && owner.ownerName.length > MAX_OWNER_NAME)
+    if (owner.ownerName && (owner.ownerName.length > MAX_OWNER_NAME || CONTROL_RE.test(owner.ownerName)))
       errors.ownerName = `Enter a name of up to ${MAX_OWNER_NAME} characters.`;
   }
   if (f.all("ownerEmail").length) {
     // Lower case, as sign-up stores it; the address must be one the email sender accepts.
     owner.ownerEmail = normalizeEmail(f.get("ownerEmail")) || null;
-    if (owner.ownerEmail && (owner.ownerEmail.length > MAX_OWNER_EMAIL || !SENDABLE_EMAIL_RE.test(owner.ownerEmail)))
+    const m = owner.ownerEmail;
+    if (m && (m.length > MAX_OWNER_EMAIL || CONTROL_RE.test(m) || !SENDABLE_EMAIL_RE.test(m)))
       errors.ownerEmail = "Enter one valid email address.";
   }
   if (Object.keys(errors).length) return { ok: false, errors };
@@ -217,8 +221,8 @@ export async function createBusinessWithLocation(
 }
 
 // Ends the business's inbox sessions and unused sign-in links that were emailed to an address other than its owner
-// email now, so a replaced contact can no longer approve replies. Inboxes opened from an owner login (/account) stay:
-// those follow the login's link to the business, not this address.
+// email now, so a replaced contact without a login can no longer approve replies. Inboxes opened from an owner login
+// (/account) stay: those follow the login's link to the business, not this address.
 async function endSessionsOfOldAddress(
   session: OperatorSession,
   businessId: string,
