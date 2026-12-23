@@ -39,6 +39,8 @@ import {
 } from "./intake";
 import { COLUMNS, type RowResult } from "../intake/importCsv";
 import { statusSection, type StatusErrors } from "./statusSection";
+import { ownerSignInsSection } from "./ownerSignInsSection";
+import type { OwnerSignIns } from "./ownerSignIns";
 import { customerDataSection, type CustomerDataView } from "./customerDataSection";
 
 export const OPERATOR_COOKIE = "operator_session";
@@ -313,6 +315,7 @@ export type BusinessView = {
   id: string;
   status: string;
   logins: string[];
+  signIns: OwnerSignIns;
   locations: { id: string; name: string; reviewLink: string; timezone: string }[];
   attestations: Attestation[];
   customerData?: CustomerDataView; // offboarded only: shown on the read-only page (FR-20 deletion on request)
@@ -337,7 +340,7 @@ function readOnlyBusiness(b: BusinessView, biz: BizValues) {
           )}</dl></article>`,
       )
       .join("") || '<p class="empty">No locations.</p>'
-  }<h2>Owner logins</h2>${emails(b.logins, "None.")}${b.customerData ? customerDataSection(b.id, b.customerData) : ""}`;
+  }<h2>Owner logins</h2>${emails(b.logins, "None.")}${ownerSignInsSection(b.id, b.signIns)}${b.customerData ? customerDataSection(b.id, b.customerData) : ""}`;
 }
 
 // A form posted to an offboarded business: nothing changes, and the read-only page says why.
@@ -393,7 +396,7 @@ export const businessPage = (
       "new",
       opts.newLocation ?? locValues(),
       opts.newLocationErrors,
-    )}<button type="submit">Add location</button></form>${loginsSection(b, opts.link)}${attestationsSection(
+    )}<button type="submit">Add location</button></form>${loginsSection(b, opts.link)}${ownerSignInsSection(b.id, b.signIns)}${attestationsSection(
       b,
       opts.attestation,
     )}${statusSection(b, opts.statusErrors)}`,

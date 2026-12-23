@@ -223,8 +223,13 @@ export async function signOut(
   return { fromAccount: row.openedFromAccount };
 }
 
-// Operator action: ends every session and unused sign-in link for the location (e.g. a leaked link, offboarding).
-export async function revokeOwnerSessions(locationId: string, opts: { now?: Date } = {}, db: Db = defaultDb) {
+// Operator action: ends every session and unused sign-in link for the location (e.g. a leaked link). The operator area
+// calls it for each of a business's locations (src/operator/ownerSignIns.ts). Returns how many it ended.
+export async function revokeOwnerSessions(
+  locationId: string,
+  opts: { now?: Date; actor?: string } = {},
+  db: Pick<Db, "update" | "insert"> = defaultDb,
+) {
   const now = opts.now ?? new Date();
   const rows = await db
     .update(ownerSessions)
@@ -244,7 +249,8 @@ export async function revokeOwnerSessions(locationId: string, opts: { now?: Date
         entity: "owner_session",
         entityId: r.id,
         action: "revoked",
-        actor: "operator",
+        actor: opts.actor ?? "operator",
+        at: now,
       })),
     );
   return rows.length;
