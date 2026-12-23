@@ -340,7 +340,7 @@ function readOnlyBusiness(b: BusinessView, biz: BizValues) {
           )}</dl></article>`,
       )
       .join("") || '<p class="empty">No locations.</p>'
-  }<h2>Owner logins</h2>${emails(b.logins, "None.")}${ownerSignInsSection(b.id, b.signIns)}${b.customerData ? customerDataSection(b.id, b.customerData) : ""}`;
+  }<h2>Owner logins</h2>${emails(b.logins, "None.")}${ownerSignInsSection(b.id, b.signIns, true)}${b.customerData ? customerDataSection(b.id, b.customerData) : ""}`;
 }
 
 // A form posted to an offboarded business: nothing changes, and the read-only page says why.

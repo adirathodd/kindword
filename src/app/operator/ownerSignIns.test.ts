@@ -3,7 +3,7 @@
 import { and, eq, inArray, like } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { getAccountSession, openInbox } from "../../accounts/accounts";
+import { getAccountSession, openInbox, verifyEmail } from "../../accounts/accounts";
 import { hashPassword } from "../../accounts/password";
 import { db } from "../../db/client";
 import * as s from "../../db/schema";
@@ -129,7 +129,7 @@ describe("Sign everyone out (route)", () => {
     const unused = await link(b.locs[1]);
 
     const before = await page(cookie, b.id);
-    expect(before).toContain("Open now: 2 open inboxes, 1 signed-in owner login, 1 unused sign-in link.");
+    expect(before).toContain("Open now: 2 open inboxes, 1 owner login session, 1 unused emailed link.");
     expect(before).toContain(`action="/operator/businesses/${b.id}/sign-ins"`);
 
     const res = await signIns.POST(post({}, { cookie }), ctx(b.id));
@@ -154,7 +154,9 @@ describe("Sign everyone out (route)", () => {
     const cookie = await operator();
     const b = await makeBusiness("offboarded");
     const inbox = await emailed(b.locs[0]);
-    expect(await page(cookie, b.id)).toContain("Open now: 1 open inbox.");
+    const shown = await page(cookie, b.id);
+    expect(shown).toContain("Open now: 1 open inbox.");
+    expect(shown).toContain("emailed sign-in links are not sent for an offboarded business");
     expect((await signIns.POST(post({}, { cookie }), ctx(b.id))).status).toBe(303);
     expect(await getOwnerSession(inbox.secret)).toBeNull();
   });
@@ -192,6 +194,32 @@ describe("endOwnerSignIns", () => {
     expect(await getOwnerSession(there.secret)).not.toBeNull();
     expect(await getAccountSession(strangerAccount)).not.toBeNull();
     expect(await ownerSignIns(b.id)).toEqual({ inboxes: 0, links: 0, accounts: 0 });
+  });
+
+  it("ends unused confirm-your-email and password-reset links, which would sign their holder in", async () => {
+    const b = await makeBusiness();
+    const login = await makeLogin(b.id);
+    const token = newSecret();
+    const expiresAt = new Date(Date.now() + DAY);
+    await db.insert(s.accountTokens).values([
+      { accountId: login, purpose: "verify_email", tokenHash: sha256(token), expiresAt },
+      { accountId: login, purpose: "reset_password", tokenHash: sha256(newSecret()), expiresAt },
+    ]);
+    expect(await ownerSignIns(b.id)).toEqual({ inboxes: 0, links: 2, accounts: 0 });
+    expect(await endOwnerSignIns(SESSION, b.id)).toEqual({ ended: 2 });
+    expect(await verifyEmail(token)).toBeNull();
+    expect(await ownerSignIns(b.id)).toEqual({ inboxes: 0, links: 0, accounts: 0 });
+  });
+
+  it("leaves no inbox open when one is being opened from the account at the same moment", async () => {
+    const b = await makeBusiness();
+    const login = await makeLogin(b.id);
+    for (let i = 0; i < 15; i++) {
+      const a = (await getAccountSession(await accountSession(login)))!;
+      await Promise.all([openInbox(a, b.locs[0]), endOwnerSignIns(SESSION, b.id)]);
+      expect(await ownerSignIns(b.id)).toEqual({ inboxes: 0, links: 0, accounts: 0 });
+      expect(await openInbox(a, b.locs[0])).toBeNull(); // an ended account session opens nothing
+    }
   });
 
   it("does not count or touch what has already expired", async () => {
