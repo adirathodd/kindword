@@ -371,6 +371,8 @@ export const businessPage = (
         editing?.errors,
       )}<button type="submit">Save location</button></form><p><a href="/operator/businesses/${e(b.id)}/locations/${e(
         l.id,
+      )}/test-request">Send a test request</a> · <a href="/operator/businesses/${e(b.id)}/locations/${e(
+        l.id,
       )}/import">Upload customers from a CSV</a> · <a href="/operator/businesses/${e(b.id)}/locations/${e(
         l.id,
       )}/sheet">Read customers from a Google Sheet</a> · <a href="/operator/businesses/${e(b.id)}/locations/${e(
