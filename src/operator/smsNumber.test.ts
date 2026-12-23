@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { db, type Db } from "../db/client";
 import * as s from "../db/schema";
 import { handleInboundSms } from "../optout/optout";
-import { scheduleReviewRequests } from "../requests/requests";
+import { scheduleReviewRequests, sendDueRequests } from "../requests/requests";
 import { createBusinessWithLocation, updateLocation } from "./businesses";
 import { parseSmsNumber, saveSmsNumber, smsNumberTarget } from "./smsNumber";
 
@@ -16,6 +16,7 @@ const N1 = "+12015550171";
 const N2 = "+12015550172";
 const N3 = "+12015550173";
 const CUSTOMER = "+12015550174";
+const OLD_CUSTOMER = "+12015550179";
 const LOC = { name: "Paterson", reviewLink: "https://g.page/r/sms/review", timezone: "America/New_York" };
 const businessIds: string[] = [];
 
@@ -44,7 +45,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   if (businessIds.length) await db.delete(s.businesses).where(inArray(s.businesses.id, businessIds));
-  await db.delete(s.suppressionList).where(eq(s.suppressionList.address, CUSTOMER));
+  await db.delete(s.suppressionList).where(inArray(s.suppressionList.address, [CUSTOMER, OLD_CUSTOMER]));
 });
 
 describe("parseSmsNumber", () => {
@@ -125,47 +126,86 @@ describe("saveSmsNumber", () => {
   });
 });
 
-it("a request is set to go by text once the number is saved, and a STOP to it reaches the location", async () => {
-  const r = await create();
+// A customer with a consented phone and an email, one visit, and the request the scheduler makes for it.
+async function addVisit(r: { businessId: string; locationId: string }, phone: string, email: string, id: string) {
   const [att] = await db
     .insert(s.consentAttestations)
     .values({ businessId: r.businessId, signedAt: NOW, documentRef: "ATT-N", listDescription: "Signed estimates." })
     .returning();
-  const consent = {
-    consentMethod: "signed_estimate" as const,
-    consentWordingVersion: "v1",
-    consentAt: new Date("2026-11-01T15:00:00Z"),
-    consentEvidenceRef: "estimate-0001.pdf",
-    attestationId: att.id,
-  };
-  const visit = async (phone: string, email: string, id: string) => {
-    const base = { locationId: r.locationId, businessId: r.businessId };
-    const [c] = await db
-      .insert(s.customers)
-      .values({ ...base, phone, normalizedPhone: phone, email, normalizedEmail: email, ...consent })
-      .returning();
-    const [v] = await db
-      .insert(s.visits)
-      .values({ customerId: c.id, locationId: r.locationId, visitAt: NOW, source: "csv", externalVisitId: id })
-      .returning();
-    await scheduleReviewRequests({ now: NOW });
-    const [rr] = await db.select().from(s.reviewRequests).where(eq(s.reviewRequests.visitId, v.id));
-    return rr.channel;
-  };
-  expect(await visit("+12015550175", "before@number.example.test", "n-1")).toBe("email");
-  await save(r, N3);
-  expect(await visit(CUSTOMER, "after@number.example.test", "n-2")).toBe("sms");
+  const [c] = await db
+    .insert(s.customers)
+    .values({
+      locationId: r.locationId,
+      businessId: r.businessId,
+      phone,
+      normalizedPhone: phone,
+      email,
+      normalizedEmail: email,
+      consentMethod: "signed_estimate",
+      consentWordingVersion: "v1",
+      consentAt: new Date("2026-11-01T15:00:00Z"),
+      consentEvidenceRef: "estimate-0001.pdf",
+      attestationId: att.id,
+    })
+    .returning();
+  const [v] = await db
+    .insert(s.visits)
+    .values({ customerId: c.id, locationId: r.locationId, visitAt: NOW, source: "csv", externalVisitId: id })
+    .returning();
+  await scheduleReviewRequests({ now: NOW });
+  return (await db.select().from(s.reviewRequests).where(eq(s.reviewRequests.visitId, v.id)))[0];
+}
 
-  const sent: string[] = [];
+// A STOP from a customer to N3, through the real inbound handler with a fake provider.
+async function stop(from: string) {
+  const sentFrom: string[] = [];
   const out = await handleInboundSms(
     {
-      parseInbound: async () => ({ from: CUSTOMER, to: N3, body: "stop", providerHandled: false }),
-      send: async (from: string) => void sent.push(from),
+      parseInbound: async () => ({ from, to: N3, body: "stop", providerHandled: false }),
+      send: async (n: string) => void sentFrom.push(n),
     } as unknown as Parameters<typeof handleInboundSms>[0],
     new Request("https://example.test/api/sms/inbound", { method: "POST" }),
   );
+  return { out, sentFrom };
+}
+
+it("a request is set to go by text once the number is saved, and a STOP to it reaches the location", async () => {
+  const r = await create();
+  expect((await addVisit(r, "+12015550175", "before@number.example.test", "n-1")).channel).toBe("email");
+  await save(r, N3);
+  expect((await addVisit(r, CUSTOMER, "after@number.example.test", "n-2")).channel).toBe("sms");
+  const { out, sentFrom } = await stop(CUSTOMER);
   expect(out).toEqual({ status: "opted_out", confirmation: "sent" });
-  expect(sent).toEqual([N3]);
+  expect(sentFrom).toEqual([N3]);
   const rows = await db.select().from(s.suppressionList).where(eq(s.suppressionList.address, CUSTOMER));
   expect(rows.map((x) => x.locationId)).toContain(r.locationId);
+  await save(r, null);
+});
+
+it("after the number is cleared, a queued text waits and is then skipped, never emailed; a STOP to the old number still stops every text", async () => {
+  const r = await create();
+  await save(r, N3);
+  const visit = await addVisit(r, OLD_CUSTOMER, "queued@number.example.test", "n-3");
+  expect(visit.channel).toBe("sms");
+  await db.update(s.businesses).set({ status: "live" }).where(eq(s.businesses.id, r.businessId));
+  await save(r, null);
+
+  const calls: string[] = [];
+  const providers = {
+    sms: { send: async () => void calls.push("sms") },
+    email: { send: async () => void calls.push("email") },
+  } as unknown as Parameters<typeof sendDueRequests>[0];
+  const config = { baseUrl: "https://example.test", postalAddress: "1 Test St" };
+  const status = async () => (await db.select().from(s.reviewRequests).where(eq(s.reviewRequests.id, visit.id)))[0];
+  const hours = (h: number) => new Date(NOW.getTime() + h * 3600 * 1000);
+  await sendDueRequests(providers, { now: hours(24), config });
+  expect((await status()).status).toBe("scheduled");
+  await sendDueRequests(providers, { now: hours(73), config });
+  expect(await status()).toMatchObject({ status: "skipped", skipReason: "stale" });
+  expect(calls).toEqual([]);
+
+  // No location has the number any more, so the opt-out is recorded platform-wide only.
+  expect((await stop(OLD_CUSTOMER)).out.status).toBe("opted_out");
+  const rows = await db.select().from(s.suppressionList).where(eq(s.suppressionList.address, OLD_CUSTOMER));
+  expect(rows.map((x) => x.locationId)).toEqual([null]);
 });
