@@ -16,7 +16,7 @@ const MAX_DELAY_MS = 10_000; // a longer Retry-After is not waited out here: the
 const MAX_IDEMPOTENCY_KEY = 256;
 
 // One address, no display name, no list. Deliberately strict: anything else is refused before it reaches Resend.
-const EMAIL_RE =
+export const SENDABLE_EMAIL_RE =
   /^[^\s@<>,;:"()[\]\\]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
 const HEADER_NAME_RE = /^[A-Za-z0-9-]+$/;
 const hasLineBreak = (s: string) => /[\r\n]/.test(s);
@@ -66,7 +66,7 @@ export function formatFrom(fromName: string, fromAddress: string) {
 
 function validate(m: EmailMessage) {
   const refuse = (code: string) => new ResendSendError(0, code, false);
-  if (!EMAIL_RE.test(m.to) || m.to.length > 254) return refuse("invalid_recipient");
+  if (!SENDABLE_EMAIL_RE.test(m.to) || m.to.length > 254) return refuse("invalid_recipient");
   if (!m.subject.trim() || hasLineBreak(m.subject)) return refuse("invalid_subject");
   if (!m.text && !m.html) return refuse("empty_body");
   for (const [k, v] of Object.entries(m.headers)) {
@@ -153,7 +153,7 @@ export function resendConfigFromEnv(env: Record<string, string | undefined> = pr
   const apiKey = env.RESEND_API_KEY?.trim();
   if (!apiKey || !/^re_[A-Za-z0-9_]+$/.test(apiKey)) throw new Error("RESEND_API_KEY missing or not a re_… API key");
   const fromAddress = env.EMAIL_FROM_ADDRESS?.trim().toLowerCase();
-  if (!fromAddress || !EMAIL_RE.test(fromAddress))
+  if (!fromAddress || !SENDABLE_EMAIL_RE.test(fromAddress))
     throw new Error("EMAIL_FROM_ADDRESS missing or not a plain email address");
   return { apiKey, fromAddress };
 }
