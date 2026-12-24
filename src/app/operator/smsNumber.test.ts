@@ -150,11 +150,23 @@ it("shows field errors and keeps what was typed, escaped", async () => {
   expect(await stored(b.locationId)).toBeNull();
 });
 
-it("warns while Twilio is not set up, because texts would wait instead of going by email", async () => {
-  vi.stubEnv("TWILIO_ACCOUNT_SID", "");
+it("refuses a number while Twilio is not set up, because texts would wait instead of going by email", async () => {
   const cookie = await signedIn();
-  const page = await smsNumber.GET(get(cookie), ctx(await created(cookie)));
-  expect(await page.text()).toContain("Texting is not set up on this server yet");
+  const a = await created(cookie);
+  await smsNumber.POST(post({ smsNumber: N1 }, { cookie }), ctx(a));
+
+  vi.stubEnv("TWILIO_ACCOUNT_SID", "");
+  const page = await (await smsNumber.GET(get(cookie), ctx(a))).text();
+  expect(page).toContain("Texting is not set up on this server yet");
+  expect(page).toContain("Remove the number below");
+  const refused = await smsNumber.POST(post({ smsNumber: N2 }, { cookie }), ctx(a));
+  expect(refused.status).toBe(400);
+  expect(await refused.text()).toContain('id="sms-smsNumber-error">Texting is not set up on this server yet');
+  expect(await stored(a.locationId)).toBe(N1);
+
+  // Clearing still works.
+  expect((await smsNumber.POST(post({ smsNumber: "" }, { cookie }), ctx(a))).status).toBe(303);
+  expect(await stored(a.locationId)).toBeNull();
 });
 
 it("is not found for another business's location, and read-only once offboarded", async () => {

@@ -16,6 +16,7 @@ export const smsNumberNotice = (key: string | null) => (key && Object.hasOwn(SAV
 
 export const SMS_NUMBER_ERRORS = {
   invalid: "Enter a US phone number, such as (201) 555-0123, or leave it empty.",
+  twilio_off: "Texting is not set up on this server yet, so a number cannot be saved. Leave it empty for now.",
   in_use:
     "Another location already uses this number. Each location needs its own. An offboarded business keeps its number until its data is deleted.",
 } as const;
@@ -27,7 +28,9 @@ export const smsNumberPage = (
   const base = `/operator/businesses/${t.businessId}`;
   const waiting = opts.twilioReady
     ? ""
-    : `<p><strong>Texting is not set up on this server yet.</strong> With a number saved here, new requests to customers with a phone number do not go by email: they wait, and are skipped 72 hours after they were due. Leave this empty until it is set up.</p>`;
+    : `<p><strong>Texting is not set up on this server yet.</strong> A number cannot be saved until it is: requests to customers with a phone number would wait and be skipped 72 hours after they were due, instead of going by email.${
+        t.location.smsNumber ? " Remove the number below so new requests go by email." : ""
+      }</p>`;
   return html(
     opts.error ? 400 : 200,
     `Texting number: ${t.location.name}`,

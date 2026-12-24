@@ -39,6 +39,8 @@ export async function POST(req: Request, ctx: Ctx) {
     // A form without the field changes nothing; only an empty field clears the number.
     const parsed = f.all("smsNumber").length ? parseSmsNumber(f.get("smsNumber")) : undefined;
     if (parsed === undefined) return page(SMS_NUMBER_ERRORS.invalid);
+    // Owner 2026-12-23: without Twilio, a saved number would leave requests waiting instead of going by email.
+    if (parsed && !twilioReady()) return page(SMS_NUMBER_ERRORS.twilio_off);
     const r = await saveSmsNumber(session, id, locationId, parsed);
     if (r.ok) return redirect(`/operator/businesses/${id}/locations/${locationId}/sms-number?saved=${r.change}`);
     if (r.reason === "in_use") return page(SMS_NUMBER_ERRORS.in_use);

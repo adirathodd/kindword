@@ -1,5 +1,6 @@
 // End-to-end tests of the operator Google Sheet page (SPEC FR-2a, FR-3) through the real route handlers, against the
 // Postgres in DATABASE_URL. Fake data only; the sheet reader is a fake, so no call reaches Google.
+import { randomBytes } from "node:crypto";
 import { eq, like } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -291,5 +292,25 @@ describe("Google Sheet setup and read now", () => {
     const body = await (await readNow.POST(post({}, { cookie }), ctx(p))).text();
     expect(body).toContain("Skipped: the same row ID, phone number or email is on an earlier row of this sheet");
     expect(body).toContain("1 row: 3");
+  });
+  // Audit F-169-1: a bad row ID cell is a rejected row with a reason, not a read that stops at it every time.
+  it("rejects a row ID too long to store and reads the rows after it", async () => {
+    const cookie = await signedIn();
+    const a = await withAttestation(cookie);
+    const p = { id: a.id, locationId: a.locationId };
+    expect((await sheet.POST(post(sheetForm(a.attestationId), { cookie }), ctx(p))).status).toBe(303);
+    const day = recent();
+    fake.reader = {
+      readRows: async () => [
+        HEADER,
+        [randomBytes(3000).toString("base64url"), "Dee Example", "", "dee@example.test", day, "", "", ""],
+        ["r2\0", "Eve Example", "", "eve@example.test", day, "", "", ""],
+      ],
+    };
+    const r = await readNow.POST(post({}, { cookie }), ctx(p));
+    expect(r.status).toBe(200);
+    const body = await r.text();
+    expect(body).toContain("2 rows read: 1 added, 0 skipped, 1 rejected.");
+    expect(body).toContain("Rejected: the row ID is longer than 500 characters");
   });
 });
