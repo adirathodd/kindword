@@ -109,6 +109,10 @@ async function fullBusiness(offboardedDaysAgo: number) {
 beforeAll(() => migrate(db, { migrationsFolder: "./drizzle" }));
 afterAll(async () => {
   await db.delete(s.suppressionList).where(like(s.suppressionList.source, `offboard-${RUN}`));
+  if (businessIds.length) {
+    await db.delete(s.offboardedOptOuts).where(inArray(s.offboardedOptOuts.businessId, businessIds));
+    await db.delete(s.offboardedAttestations).where(inArray(s.offboardedAttestations.businessId, businessIds));
+  }
   const left = businessIds.length
     ? await db.select({ id: s.businesses.id }).from(s.businesses).where(inArray(s.businesses.id, businessIds))
     : [];
@@ -335,6 +339,27 @@ describe("purgeOffboardedBusinesses", () => {
     expect(await count(db.select().from(s.suppressionList).where(eq(s.suppressionList.locationId, f.locationId)))).toBe(
       0,
     );
+    // Its own opt-out and attestation outlive it (O-158-3), with who they were for.
+    const [optOut, ...moreOptOuts] = await db
+      .select()
+      .from(s.offboardedOptOuts)
+      .where(eq(s.offboardedOptOuts.businessId, f.businessId));
+    expect(moreOptOuts).toEqual([]); // not the platform-wide one
+    expect(optOut).toMatchObject({
+      locationId: f.locationId,
+      channel: "sms",
+      source: "test",
+      offboardedAt: daysAgo(29),
+    });
+    expect(optOut.address).toMatch(/^\+1201555/);
+    expect(optOut.businessName).toMatch(/^Offboard Test Roofing/);
+    const attestations = await db
+      .select()
+      .from(s.offboardedAttestations)
+      .where(eq(s.offboardedAttestations.businessId, f.businessId));
+    expect(attestations).toEqual([
+      expect.objectContaining({ documentRef: "attest.pdf", signedAt: daysAgo(90), offboardedAt: daysAgo(29) }),
+    ]);
     // The platform-wide opt-out for this customer's email still blocks every other business.
     expect(await count(db.select().from(s.suppressionList).where(eq(s.suppressionList.address, f.email)))).toBe(1);
 
@@ -400,6 +425,10 @@ describe("purgeOffboardedBusinesses", () => {
       expect(await get(stuck.businessId)).toBeDefined();
       expect(await db.select().from(s.customers).where(eq(s.customers.id, stuck.customerId))).toHaveLength(1);
       expect(await db.select().from(s.auditLog).where(eq(s.auditLog.entityId, stuck.businessId))).toHaveLength(0);
+      // Nor are its opt-outs copied yet, so the later run copies them once (O-158-3).
+      expect(
+        await db.select().from(s.offboardedOptOuts).where(eq(s.offboardedOptOuts.businessId, stuck.businessId)),
+      ).toHaveLength(0);
 
       const lines = errors.mock.calls.map((c) => c.join(" "));
       // P0001: the SQLSTATE of a plpgsql raise, from the pg error drizzle wraps.

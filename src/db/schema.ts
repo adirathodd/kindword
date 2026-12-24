@@ -623,6 +623,41 @@ export const consentEvidence = pgTable(
   ],
 );
 
+// What outlives an offboarded business (SPEC Retention, O-158-3, decided 2026-12-23; a lawyer should check). The purge
+// that deletes the business (src/retention/businesses.ts) copies its location-level opt-outs and its consent
+// attestations here in the same transaction. No foreign keys on purpose: the business and its locations are gone. id is
+// the original row's ID. Records only: no send reads them (platform-wide opt-outs keep blocking in suppression_list).
+// Deleted 5 (opt-outs) and 4 (attestations) years after offboarded_at (src/retention/consent.ts).
+export const offboardedOptOuts = pgTable(
+  "offboarded_opt_outs",
+  {
+    id: uuid("id").primaryKey(),
+    businessId: uuid("business_id").notNull(),
+    businessName: text("business_name").notNull(),
+    locationId: uuid("location_id").notNull(),
+    channel: channel("channel").notNull(),
+    address: text("address").notNull(), // normalized phone (E.164) or email
+    source: text("source").notNull(),
+    optedOutAt: ts("opted_out_at").notNull(),
+    offboardedAt: ts("offboarded_at").notNull(),
+  },
+  (t) => [index().on(t.offboardedAt)],
+);
+
+export const offboardedAttestations = pgTable(
+  "offboarded_attestations",
+  {
+    id: uuid("id").primaryKey(),
+    businessId: uuid("business_id").notNull(),
+    businessName: text("business_name").notNull(),
+    signedAt: ts("signed_at").notNull(),
+    documentRef: text("document_ref").notNull(),
+    listDescription: text("list_description").notNull(),
+    offboardedAt: ts("offboarded_at").notNull(),
+  },
+  (t) => [index().on(t.offboardedAt)],
+);
+
 export const smsOptIns = pgTable(
   "sms_opt_ins",
   {

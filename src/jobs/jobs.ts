@@ -178,7 +178,7 @@ export const JOBS: Record<string, () => Promise<JobResult>> = {
       customers: async () => ({ customers: (await purgeExpiredCustomers()).customers }),
       businesses: async () => ({ businesses: (await purgeOffboardedBusinesses()).businesses }),
       waitlist: async () => ({ ...(await purgeExpiredWaitlist()) }), // D-8: 12 months after the latest request
-      consent: async () => ({ ...(await purgeExpiredConsentEvidence()) }), // D-13: 4 years after the last text
+      consent: async () => ({ ...(await purgeExpiredConsentEvidence()) }), // D-13, O-158-3: 4 or 5 years
       // Delivery receipts that never matched a review request (audit O-66-1): IDs and status only, kept one day.
       receipts: async () => ({ receipts: await purgePendingReceipts() }),
     }),
