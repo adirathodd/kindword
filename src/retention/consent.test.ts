@@ -85,8 +85,9 @@ it("keeps an opt-in 4 years after the opt-out confirmation sent to it (F-133-1)"
   });
   // 1: opted out by text recently (confirmed: kept); 2: opted out by text more than 4 years and 5 minutes ago
   // (deleted); 3: opted out recently by email (no text: deleted); 4: no opt-out (deleted); 5: opted out by text
-  // exactly 4 years ago, so its confirmation may have gone out up to 5 minutes later, inside the window (kept).
-  await db.insert(s.smsOptIns).values([optIn(1), optIn(2), optIn(3), optIn(4), optIn(5)]);
+  // exactly 4 years ago, so its confirmation may have gone out up to 5 minutes later, inside the window (kept); 6: like
+  // 1, then deleted on request (FR-20, kept); 7: deleted on request with no opt-out by text (deleted).
+  await db.insert(s.smsOptIns).values([optIn(1), optIn(2), optIn(3), optIn(4), optIn(5), optIn(6), optIn(7)]);
   await db.insert(s.suppressionList).values([
     { locationId: l.id, channel: "sms", address: phone(1), source: "customer_sms", createdAt: RECENT },
     {
@@ -98,8 +99,16 @@ it("keeps an opt-in 4 years after the opt-out confirmation sent to it (F-133-1)"
     },
     { locationId: l.id, channel: "sms", address: phone(5), source: "customer_sms", createdAt: OLD },
     { locationId: l.id, channel: "email", address: phone(3), source: "customer_email", createdAt: RECENT },
+    {
+      locationId: l.id,
+      channel: "sms",
+      address: phone(6),
+      source: "customer_sms,deletion_request",
+      createdAt: RECENT,
+    },
+    { locationId: l.id, channel: "sms", address: phone(7), source: "deletion_request", createdAt: RECENT },
   ]);
   await purgeExpiredConsentEvidence({ now: NOW });
   const ins = await db.select().from(s.smsOptIns).where(eq(s.smsOptIns.locationId, l.id));
-  expect(ins.map((r) => r.normalizedPhone).sort()).toEqual([phone(1), phone(5)]);
+  expect(ins.map((r) => r.normalizedPhone).sort()).toEqual([phone(1), phone(5), phone(6)]);
 });

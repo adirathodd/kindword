@@ -308,6 +308,14 @@ describe("sendMonthlyReports", () => {
       { locationId: t.locationId, channel: "email", address: optedOut, source: "test", createdAt: at },
       { locationId: null, channel: "email", address: optedOut, source: "test", createdAt: at }, // platform-wide
       { locationId: other.locationId, channel: "email", address: optedOut, source: "test", createdAt: at },
+      // A deletion request (FR-20) is not an opt-out from messages, so it is not counted.
+      {
+        locationId: t.locationId,
+        channel: "email",
+        address: `deleted-${optedOut}`,
+        source: "deletion_request",
+        createdAt: at,
+      },
     ]);
     await approval(t, NOV("04T12:00:00Z"), 30);
     await approval(t, NOV("12T12:00:00Z"), 90);

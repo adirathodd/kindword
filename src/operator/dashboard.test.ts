@@ -194,6 +194,14 @@ describe("send counts", () => {
         source: "test",
         createdAt,
       });
+    // A deletion request (FR-20) is not an opt-out from messages, so it is not counted.
+    await db.insert(s.suppressionList).values({
+      locationId: l.locationId,
+      channel: "email",
+      address: `deleted-${l.locationId}@example.test`,
+      source: "deletion_request",
+      createdAt: ago(DAY),
+    });
     const { sent: figures } = businessIn(await load(), l.businessId)!.locations[0];
     expect(figures.days7).toEqual({ requests: 2, reminders: 1, texts: 1, emails: 2, clicks: 1, optOuts: 1 });
     expect(figures.days30).toEqual({ requests: 3, reminders: 1, texts: 2, emails: 2, clicks: 2, optOuts: 2 });

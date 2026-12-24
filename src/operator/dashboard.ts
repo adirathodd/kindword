@@ -17,6 +17,7 @@ import {
   inArray,
   lte,
   ne,
+  not,
   notExists,
   sql,
   type SQL,
@@ -33,6 +34,7 @@ import {
   visits,
 } from "../db/schema";
 import { OVERDUE_MS, WAITING_FOR_OWNER } from "../inbox/inbox";
+import { onlyDeletionMark } from "../optout/deletionBlock";
 import { POST_FAILURE_ACTIONS } from "../reviews/post";
 import { JOB_MAX_AGE_MS, jobsGaveUp, jobsStatus, type JobState } from "../jobs/status";
 import {
@@ -167,7 +169,7 @@ async function sendCounts(db: Db, now: Date, days: number) {
     await db
       .select({ locationId: suppressionList.locationId, optOuts: count() })
       .from(suppressionList)
-      .where(and(gte(suppressionList.createdAt, since), lte(suppressionList.createdAt, now)))
+      .where(and(gte(suppressionList.createdAt, since), lte(suppressionList.createdAt, now), not(onlyDeletionMark)))
       .groupBy(suppressionList.locationId),
   );
   return (locationId: string): SendCounts => ({ ...NO_SENDS, ...sends.get(locationId), ...optOuts.get(locationId) });
