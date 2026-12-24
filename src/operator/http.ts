@@ -20,6 +20,8 @@ import {
 } from "../ui/components";
 import { html, redirect } from "../ui/page";
 import { getOperatorSession, operatorConfigFromEnv, type OperatorSession } from "./auth";
+import type { RepliesWaiting } from "./manualPosts";
+import { repliesWaitingLine } from "./manualPostsPage";
 import {
   LANGUAGES,
   MAX_BUSINESS_NAME,
@@ -152,6 +154,7 @@ const emails = (list: string[], empty: string) =>
 
 export const businessListPage = (
   rows: { id: string; name: string; vertical: string; status: string; locations: number }[],
+  waiting: RepliesWaiting[] = [],
 ) =>
   page(
     200,
@@ -163,7 +166,7 @@ export const businessListPage = (
               (b) =>
                 `<article><a class="name" href="/operator/businesses/${e(b.id)}">${e(b.name)}</a><p class="meta">${statusChip(b.status)} · ${e(verticalLabel(b.vertical))} · ${b.locations === 1 ? "1 location" : `${b.locations} locations`}${
                   b.locations === 0 ? " (add one to finish setup)" : ""
-                }</p></article>`,
+                }</p>${repliesWaitingLine(waiting.filter((w) => w.businessId === b.id))}</article>`,
             )
             .join("")
         : '<p class="empty">No businesses yet.</p>'
@@ -357,6 +360,7 @@ export const businessPage = (
     statusErrors?: StatusErrors;
     status?: number;
     attestation?: { values: AttestationValues; errors: AttestationErrors };
+    repliesWaiting?: RepliesWaiting[];
   } = {},
 ) => {
   const savedNotice = opts.notice ? notice(opts.notice) : "";
@@ -384,7 +388,7 @@ export const businessPage = (
     `${savedNotice}${fieldErrors ? formError(FIX) : ""}${
       // A refused status change is reported at the top, where the page opens; the field error sits by the box.
       opts.statusErrors ? formError(opts.statusErrors.form ?? opts.statusErrors.confirm) : ""
-    }<p>${statusChip(b.status)}</p><form method="post" action="/operator/businesses/${e(b.id)}">${businessFields(
+    }<p>${statusChip(b.status)}</p>${repliesWaitingLine(opts.repliesWaiting ?? [])}<form method="post" action="/operator/businesses/${e(b.id)}">${businessFields(
       biz,
       opts.businessErrors,
     )}<button type="submit" class="primary">Save business</button></form><h2>Locations</h2>${

@@ -118,7 +118,9 @@ export function manualReviewPage(
     title,
     `${meta}${notice}${hasFieldErrors ? alert("Fix the fields marked below.") : ""}${
       opts.formError ? alert(FORM_ERRORS[opts.formError]) : ""
-    }<p>Use this while the location is not connected to Google. Copy one new review from the business's Google profile. It gets a reply draft for the owner to approve, just like a review read from Google, and a review of 2 stars or lower also gets the owner's immediate email.</p><p class="meta">Add only reviews the business has not replied to. The review and its draft are deleted 30 days after you add it.</p>${
+    }<p>Use this while the location is not connected to Google. Copy one new review from the business's Google profile. It gets a reply draft for the owner to approve, just like a review read from Google, and a review of 2 stars or lower also gets the owner's immediate email.</p><p class="meta">Add only reviews the business has not replied to. The review and its draft are deleted 30 days after you add it.</p><p><a href="/operator/businesses/${e(t.businessId)}/locations/${e(
+      t.locationId,
+    )}/replies">Post approved replies by hand</a></p>${
       t.status === "paused"
         ? '<p class="meta">This business is paused: a review added now gets its reply draft only after the business is resumed. The owner&#39;s email for a review of 2 stars or lower still goes out.</p>'
         : ""
