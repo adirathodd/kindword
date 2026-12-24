@@ -146,4 +146,4 @@ Failed reply posts (2026-12-24, D-21) changed, in `docs/SPEC.md`: the **Implemen
 
 Re-read before each post (2026-12-24, D-21) changed, in `docs/SPEC.md`: the **Implementation status** row FR-15, the Google OAuth provider note under Integrations (the GET of one review is built) and the D-21 item under **Decisions needed** (all built). Copy all three into the Claude Doc.
 
-Going live with texting needs an attestation (2026-12-24) changed, in `docs/SPEC.md`: the **Implementation status** FR-1 row (what the app checks before a business goes live) and, under **Decisions needed**, the "Operator status changes" item (the attestation check is built). Copy both into the Claude Doc.
+Going live with texting needs an attestation (2026-12-24) changed, in `docs/SPEC.md`: the **Implementation status** FR-1 row (what the app checks before a business goes live) and, under **Decisions needed**, the "Operator status changes" item (the attestation check is built) and point (2) of the "Location texting number" item. Copy all three into the Claude Doc.
