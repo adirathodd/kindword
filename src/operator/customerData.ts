@@ -7,7 +7,8 @@
 // Kept, the same as the 12-month customer purge (src/retention/customers.ts) keeps them:
 // - suppression_list: an opt-out must keep blocking every future send (FR-8); deleting never lifts one.
 // - consent_evidence: proof of consent for every number we texted, kept 4 years after the last text (D-13).
-// - sms_opt_ins (opt-in page sign-ups) and consent_attestations: consent records, deleted with the business at day 29.
+// - sms_opt_ins (opt-in page sign-ups) and consent_attestations: consent records, deleted with the business at day 29
+//   (a copy of the attestations is kept 4 years, src/retention/businesses.ts).
 // - customer_data_exports: when a copy was asked for and by whom; deleted with the business at day 29.
 // - customer_data_deletions: when this deletion was asked for and by whom; deleted with the business at day 29.
 // - audit_log: IDs and actions only (FR-19), with the date of the request but not the name.

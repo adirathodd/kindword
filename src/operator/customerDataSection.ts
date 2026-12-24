@@ -40,7 +40,7 @@ export function customerDataSection(businessId: string, v: CustomerDataView) {
     v.deletions.map((x) => ({ ...x, at: x.recordedAt })),
   );
   if (!v.customers)
-    return `<h2 id="customer-data">Customer data</h2><p>No customer records are stored for this business. Opt-outs, opt-in page sign-ups, the owner's consent attestations and the proof of consent for numbers that were texted are kept until the business is deleted (opt-outs and that proof longer).</p>${copies}${deletions}`;
+    return `<h2 id="customer-data">Customer data</h2><p>No customer records are stored for this business. Opt-outs, opt-in page sign-ups, the owner's consent attestations and the proof of consent for numbers that were texted are kept until the business is deleted (all but the sign-ups for years after that).</p>${copies}${deletions}`;
   const stored = v.customers === 1 ? "1 customer is" : `${v.customers} customers are`;
   // One form: a ticked box (its error under it), then the button.
   const form = (o: { path: string; id: string; label: string; button: string; error?: string; fields?: string }) => {

@@ -13,6 +13,8 @@
 // What is kept, on purpose:
 // - Platform-wide opt-outs (suppression_list rows with no location): an opt-out must keep blocking that phone or email
 //   for every other business (FR-8).
+// - Copies of its location-level opt-outs (5 years) and consent attestations (4 years), both counted from offboarding
+//   (O-158-3, decided 2026-12-23): see keepRecords. src/retention/consent.ts deletes them.
 // - audit_log: IDs and actions only (FR-19), with no foreign key, so it survives. One row per deleted business.
 //
 // offboarded_at is set by a database trigger when status becomes offboarded and cleared if it changes back
@@ -26,7 +28,17 @@
 // offboarding time, not 30 days later. Deleting the business deletes our encrypted copy of the token.
 import { and, asc, eq, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
-import { accountBusinesses, auditLog, businesses, ownerAccounts } from "../db/schema";
+import {
+  accountBusinesses,
+  auditLog,
+  businesses,
+  consentAttestations,
+  locations,
+  offboardedAttestations,
+  offboardedOptOuts,
+  ownerAccounts,
+  suppressionList,
+} from "../db/schema";
 import {
   countsTowardStop,
   logPurgeFailure,
@@ -92,6 +104,7 @@ async function purgeOne(db: Db, id: string, cutoff: Date): Promise<boolean> {
       .for("update");
     if (!b) return false;
     await moveLogins(tx, b.id, cutoff);
+    await keepRecords(tx, b.id);
     await tx.delete(businesses).where(inArray(businesses.id, [b.id]));
     await tx.insert(auditLog).values({
       entity: "business",
@@ -105,6 +118,45 @@ async function purgeOne(db: Db, id: string, cutoff: Date): Promise<boolean> {
 }
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+// Copies what outlives the business, in the purge's transaction: a failure rolls the copy back with the delete, and a
+// business is never deleted without it. offboarded_at is set for every business the purge picks.
+async function keepRecords(tx: Tx, businessId: string) {
+  const offboardedAt = sql<Date>`${businesses.offboardedAt}`.as("offboarded_at");
+  await tx.insert(offboardedOptOuts).select(
+    tx
+      .select({
+        id: suppressionList.id,
+        businessId: sql<string>`${businesses.id}`.as("business_id"),
+        businessName: sql<string>`${businesses.name}`.as("business_name"),
+        locationId: sql<string>`${locations.id}`.as("location_id"),
+        channel: suppressionList.channel,
+        address: suppressionList.address,
+        source: suppressionList.source,
+        optedOutAt: suppressionList.createdAt,
+        offboardedAt,
+      })
+      .from(suppressionList)
+      .innerJoin(locations, eq(locations.id, suppressionList.locationId))
+      .innerJoin(businesses, eq(businesses.id, locations.businessId))
+      .where(eq(businesses.id, businessId)),
+  );
+  await tx.insert(offboardedAttestations).select(
+    tx
+      .select({
+        id: consentAttestations.id,
+        businessId: consentAttestations.businessId,
+        businessName: sql<string>`${businesses.name}`.as("business_name"),
+        signedAt: consentAttestations.signedAt,
+        documentRef: consentAttestations.documentRef,
+        listDescription: consentAttestations.listDescription,
+        offboardedAt,
+      })
+      .from(consentAttestations)
+      .innerJoin(businesses, eq(businesses.id, consentAttestations.businessId))
+      .where(eq(businesses.id, businessId)),
+  );
+}
 
 // FR-25 (owner decision 2026-11-30): before a business is deleted, each login that signed up with it
 // (owner_accounts.business_id) is moved to another business it is linked to, so it keeps access to that business,

@@ -118,6 +118,9 @@ describe("privacy pages state the SPEC retention periods", () => {
     expect(body).toContain("A record of an opt-out is kept, even after a deletion");
     expect(body).toContain("kept for 4 years after our last text"); // D-13
     expect(body).toContain("deleted within 30 days, except those consent records");
+    expect(body).toContain("agreed to texts (kept for 4 years after it stops)"); // O-158-3
+    expect(body).toMatch(/This covers .+ only; to stop texts from every business that uses Kindword, reply STOP/); // FR-20
+    expect(body).toContain("we delete this record 5 years later"); // O-158-3
     expect(body).toContain(`href="/sms/${live}"`); // the opt-in sign-up it keeps
     for (const r of stale) expect(body).not.toMatch(r);
   });
@@ -128,14 +131,17 @@ describe("privacy pages state the SPEC retention periods", () => {
     expect(body).toContain("deleted 12 months after the customer's last visit");
     expect(body).toContain("including its customers and owner accounts, is deleted within 30 days");
     expect(body).toContain("Opt-out records are kept, even after a deletion");
+    expect(body).toContain("a do-not-contact record for that business only"); // FR-20
+    expect(body).toContain("agreed to texts (kept for 4 years after it leaves)"); // O-158-3
+    expect(body).toContain("its own opt-out and do-not-contact records are deleted 5 years later"); // O-158-3
     expect(body).toContain("kept for 4 years after the last text"); // D-13
     expect(body).toContain("Waitlist requests: deleted 12 months after your latest request"); // D-8
     for (const r of stale) expect(body).not.toMatch(r);
   });
 
   it("both pages carry the new versions", async () => {
-    expect(SMS_TERMS_VERSION).toBe("2026-11-29-draft");
-    expect(TERMS_VERSION).toBe("2026-12-21-draft");
+    expect(SMS_TERMS_VERSION).toBe("2026-12-24-draft");
+    expect(TERMS_VERSION).toBe("2026-12-24-draft");
     expect(await (await get(privacyGet, live)).text()).toContain(`Version ${SMS_TERMS_VERSION}`);
     expect(await kwPrivacy().text()).toContain(`Version ${TERMS_VERSION}`);
   });
@@ -144,9 +150,9 @@ describe("privacy pages state the SPEC retention periods", () => {
   it("the effective dates match the versions", async () => {
     const body = async (fn: Handler) => (await get(fn, live)).text();
     for (const page of [await body(termsGet), await body(privacyGet)])
-      expect(page).toContain("Effective November 29, 2026 (draft)");
+      expect(page).toContain("Effective December 24, 2026 (draft)");
     for (const page of [await kwTerms().text(), await kwPrivacy().text()])
-      expect(page).toContain("Effective December 21, 2026 (draft)");
+      expect(page).toContain("Effective December 24, 2026 (draft)");
   });
 });
 
