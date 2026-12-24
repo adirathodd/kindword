@@ -16,7 +16,7 @@
 import { createHash } from "node:crypto";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
-import { auditLog, businesses, locations, oauthTokens, reviews } from "../db/schema";
+import { auditLog, businesses, locations, oauthTokens, replyDrafts, reviews } from "../db/schema";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
 import type { Fields } from "./businesses";
@@ -102,7 +102,8 @@ export type ManualReviewTarget = {
 };
 
 // A location the poll reads: the same test as pollReviews' targets (Google location ID and an active, unrevoked token).
-const polledLocation = (db: Pick<Db, "select">, locationId: string) =>
+// locationId may be another table's column, for use inside exists() (./manualPosts.ts).
+export const polledLocation = (db: Pick<Db, "select">, locationId: string | typeof replyDrafts.locationId) =>
   db
     .select({ id: oauthTokens.id })
     .from(oauthTokens)

@@ -1,25 +1,25 @@
 {
-  "sync_id": "sync-2026-12-03-01",
-  "synced_at": "2026-12-03 (scheduled)",
+  "sync_id": "sync-2026-12-06-07",
+  "synced_at": "2026-12-06, about 20:00-20:30 UTC (scheduled)",
   "repository": "adirathodd/review-automation (GitHub API name: adirathodd/kindword)",
   "target_branch": "main",
-  "audited_sha": "95d9394dbf3df0c3a92aad51867dcd248c3e41d8",
+  "audited_sha": "163c328cd7633a370f8733d31916b3c51088ac2a",
   "main_moved_during_run": false,
   "previous_sync": {
-    "sync_id": "sync-2026-12-02-01",
-    "audited_sha": "05e4210d42c12fa8020063b3e0faa081f6683287",
+    "sync_id": "sync-2026-12-03-01",
+    "audited_sha": "95d9394dbf3df0c3a92aad51867dcd248c3e41d8",
     "status": "complete_with_documented_discrepancies",
-    "pr": "#157 (merged as ed6f00c); rerun sync-2026-12-02-03 merged as #160 (95d9394)"
+    "pr": "#162 (merged as 6a4a2ac); reruns #168 (425f919) and #170 (163c328); reruns sync-2026-12-04-01 to sync-2026-12-06-06 made no changes (Notion log only)"
   },
-  "commits_reviewed": "05e4210..95d9394: #153 (599890c, F-51-1/F-51-2 fixes), #154 (249b222, audit record), #155 (812fcd4, operator CSV upload and attestations), #158 (daa60bd, operator status changes), #159 (3b7ffe4, manual review paste), #161 (f15ae58, deletion on request), #151 (45f2123, inbox redesign and src/ui), #152 (b108ab7, business switcher and Settings), #156 (1e8a6f5, no picker, public/owner/app.js, CSP script-src 'self'), #157 and #160 (SPEC sync records). No migrations. Open PRs #49 and #149 not used as evidence",
+  "commits_reviewed": "95d9394..163c328, all merged 2026-12-06 19:25-19:43 UTC: #163 (42a5b57, F-155-1), #164 (761f719, F-158-1), #165 (a8ed5f9, F-159-1), #166 (a69e234, F-156-2), #167 (913aa71, audit record audit-2026-12-03-01), #169 (c0b7549, operator Google Sheet setup and read-now, FR-2a), #162, #168, #170 (SPEC sync records). No migrations. Open PRs #49, #149, #171, #172 not used as evidence",
   "sources_of_truth": {
     "spec": "docs/SPEC.md and the Claude Doc https://claude.ai/artifact/2MP1j84JD2TXC7B8SwriPs, always kept in sync (D-1)",
     "status_and_priorities": "Notion: Kindword (v1.0), https://app.notion.com/p/420000200ba98170a686ee8e3cb40d3d",
     "sync_log": "Notion: SPEC sync log, https://app.notion.com/p/421000200ba9812c94dccabe099500f0",
     "doc_status": "No Claude Docs connector in this session; edits the Doc still needs: docs/sync/proposed-spec-changes.md"
   },
-  "evidence": "Code read on main 95d9394: src/app/account/route.ts (busiest-location inbox, ?business/?location within the account, 404 otherwise, ownNavigation check kept, noLocationsPage), src/accounts/http.ts (settingsPage, switcher hrefs, businessNotFound), src/inbox/http.ts (switcher only for fromAccount sessions, label = nickname else official name), src/inbox/inbox.ts (waitingCounts counts only), src/app/inbox/drafts/[id]/route.ts (Approve with text = edit; approve_anyway keeps confirmed), src/ui/page.ts (CSP script-src 'self'; connect-src 'self'), src/operator/status.ts (moves onboarding->live, live<->paused, any->offboarded with confirmation, row lock, stale check, audit). FR-1/2/3/11/19/20/23 rows written by #155/#158/#159/#161 spot-checked against src/operator. CI check green on 95d9394. Tests not run locally (no node_modules; Node 22 here, Argon2 needs 24.7+); PR bodies record 929-940 passing tests on Node 24",
-  "requirements_reviewed": "All Implementation status rows re-read. FR-1, FR-2, FR-3, FR-11, FR-13, FR-14, FR-19, FR-20, FR-23, FR-24, FR-25 and Retention checked against the merged PRs; other rows have no code change in their areas since 05e4210",
+  "evidence": "Code read on main 163c328: src/intake/importCsv.ts (text transform strips NUL, F-155-1 fixed); src/requests/requests.ts (send claim takes businesses FOR KEY SHARE SKIP LOCKED and uses that status; src/operator/status.ts takes FOR UPDATE, which conflicts, so F-158-1 fixed); manual-paste route rethrows with the SQLSTATE only and manualReviews.ts strips control characters (F-159-1 fixed); public/owner/app.js appends the submitter by hand and submits natively without ev.submitter (F-156-2 fixed); src/operator/sheetSource.ts, sheetSourcePage.ts, sheet routes (setup per location, attestation required, offboarded refused under FOR UPDATE, new sheet clears last_row_id and last_read_at, IDs-only audit rows sheet_source/sheet_read/sheet_read_stopped); src/intake/pollSheet.ts:42 rowId = cells[idCol]?.trim() with no NUL strip or length limit (F-169-1 present). CI check green on 163c328. Tests not run locally (#171 records 1066/1066 on main 163c328, Node 24)",
+  "requirements_reviewed": "All Implementation status rows re-read. FR-1, FR-2, FR-2a, FR-11, FR-14, FR-19, FR-20 checked against the merged code; other rows have no code change in their areas since 95d9394",
   "requirements": {
     "implemented": [
       "FR-1",
@@ -38,43 +38,29 @@
     "partial": ["FR-2", "FR-2a", "FR-5", "FR-11", "FR-13", "FR-17", "FR-19", "FR-20", "FR-23", "FR-24", "FR-25"],
     "not_implemented": ["FR-15", "FR-18"],
     "later": ["FR-4", "FR-21"],
-    "noncompliant": [
-      "FR-14 (F-156-2, fix #166 open)",
-      "FR-11 (F-159-1, review text can reach logs; fix #165 open)",
-      "FR-2 (F-155-1, fix #163 open)",
-      "FR-20 (F-158-1, fix #164 open)"
-    ],
+    "noncompliant": ["FR-2a (F-169-1, medium, fix #171 open)"],
     "status_changes_since_last_sync": {
-      "FR-1": "Implemented with two bugs -> Implemented (#153 fixed F-51-1, F-51-2; #158 adds status changes). Notion: Done",
-      "FR-2": "Partial -> Partial; operator CSV upload built (#155). Remaining: Sheet source setup (FR-2a), live check",
-      "FR-11": "Partial -> Partial; manual paste built (#159). Remaining: Google connect step, manual posting (FR-15)",
-      "FR-20": "Partial -> Partial; offboard action (#158) and deletion on request (#161). Remaining: Google revoke, export",
-      "FR-13": "Partial -> Partial; inbox redesign, no picker (#151, #156)",
-      "FR-24": "Partial -> Partial; Settings page (#152). Remaining: DRAFT terms wording (FR-23)",
-      "FR-25": "Partial -> Partial; switcher replaces the picker (#152, #156). Remaining: drop owner_accounts.business_id"
+      "FR-14": "Implemented, one bug (F-156-2) -> Implemented (#166 merged). The row on main already said so (#168 updated before merge)",
+      "FR-2, FR-11, FR-20": "stay Partial; bugs F-155-1, F-159-1, F-158-1 fixed on main (#163, #165, #164)",
+      "FR-2a": "Partial -> Partial; operator Sheet setup and read-now built (#169). New bug F-169-1. Remaining: removing a sheet source (if wanted), a live check with a real shared sheet (Week 1 gate)"
     },
-    "bugs_on_main": [],
-    "spec_drift_fixed": [
-      "FR-13 and FR-25 requirement text, Overview and D-2 item still described the /account picker that #156 removed (owner decision 2026-12-01 recorded in #156; owner merged)"
+    "bugs_on_main": [
+      "F-169-1 (medium, audit-2026-12-06-01, fix #171 open): a NUL or over-long row_id cell stops every Sheet read at that row"
     ],
+    "spec_drift_fixed": ["#169 changed SPEC.md without a proposed-spec-changes.md entry; entry added"],
     "copy_mismatches": [
       "FR-23: Kindword terms 'Your account' says nothing is imported until live; contradicts S-5 and D-7 (DRAFT wording)"
     ]
   },
   "spec_changes": [
-    "Header line and Implementation status first sentence -> 95d9394 (2026-12-03)",
-    "Overview, FR-13 and FR-25 requirement text: top-bar switcher and busiest-location inbox replace the /account picker (owner decision 2026-12-01, #156)",
-    "Decisions needed, D-2 item: one sentence recording the 2026-12-01 change",
-    "Implementation status FR-13, FR-14, FR-24, FR-25 rows: #151, #152, #156 described"
+    "Header line and Implementation status first sentence -> 163c328 (2026-12-06)",
+    "FR-2a status row: F-169-1 sentence (fix #171 open; 500-character row ID limit is #171's default, O-169-1)",
+    "FR-2 status row: #163 does not cover the Sheet's row ID cell",
+    "proposed-spec-changes.md: entries for #169 and this sync"
   ],
-  "doc_edits_pending": "docs/sync/proposed-spec-changes.md (now also lists #155, #158, #159, #161, which changed SPEC.md without an entry)",
-  "notion_changes": "See the SPEC sync log entry sync-2026-12-03-01",
-  "open_documentation_prs": [
-    "this PR (sync-2026-12-03-01)",
-    "sync-2026-12-03-02 stacked PR into #162's branch",
-    "#167 (audit record audit-2026-12-03-01)",
-    "sync-2026-12-04-07 stacked PR into #168's branch"
-  ],
+  "doc_edits_pending": "docs/sync/proposed-spec-changes.md",
+  "notion_changes": "See the SPEC sync log entry sync-2026-12-06-07",
+  "open_documentation_prs": ["this PR (sync-2026-12-06-07)", "#172 (audit record audit-2026-12-06-01)"],
   "open_decisions": [
     "Employer check",
     "Report data (ask Google)",
@@ -89,7 +75,9 @@
     "Customer data deletion on request defaults (#161)",
     "Copying review text from Google by hand (#159, lawyer)",
     "Pasted reviews when a location is later connected (#159)",
-    "Confirm the FR-13/FR-25 wording for the 2026-12-01 no-picker decision (#156) in this PR"
+    "Sheet setup points (8) to (10) and removing a sheet source (#169)",
+    "O-169-1: row ID length limit (#171 picks 500 characters)",
+    "O-158-3: what the offboarding purge keeps vs the offboard page copy"
   ],
   "open_observations": [
     "O-1 no E.164 check on locations.sms_number",
@@ -103,56 +91,28 @@
     "O-139-1 (audit #145): a review that hit MAX_DRAFT_FAILURES is not re-drafted when the Google reply is removed",
     "O-140-1 (audit #145): once a disabled login is moved to a business, that business's owner emails and sign-in links stop",
     "O-142-1 (audit #147): a new column is listed in every Drizzle INSERT, so code live before its migration fails with 42703; window for 0023 has closed. For future additive columns, tolerate 42703 or migrate first",
-    "O-156-1: public/owner/app.js has no automated test (checked by hand in #156)",
-    "O-152-1: #152 and #156 PR bodies record one local test failing on a dirty local database (src/db/schema.test.ts); CI green"
+    "O-152-1: #152 and #156 PR bodies record one local test failing on a dirty local database (src/db/schema.test.ts); CI green",
+    "O-169-2 (benign): saving a sheet holds businesses FOR UPDATE briefly; a send claim during it skips and stays due",
+    "O-169-3 (UX): parseSheetId refuses an address pasted without https://",
+    "O-156-1 resolved: #166 adds src/app/inbox/ownerScript.test.ts for public/owner/app.js"
   ],
   "owner_actions": [
-    "Review and merge #163, #164, #165, #166 (audit fixes), then #167 (audit record)",
-    "Review and merge this PR (confirm the FR-13/FR-25 wording for your 2026-12-01 decision)",
-    "Decide D-22 and the #155, #158, #159, #161 defaults",
+    "Review and merge #171 (F-169-1 fix) and #172 (audit record); confirm the 500-character row ID limit",
+    "Review and merge this PR",
+    "Decide D-22, O-158-3 and the #155, #158, #159, #161 and #169 defaults",
     "Copy the pending edits in docs/sync/proposed-spec-changes.md into the Claude Doc",
     "Lawyer: D-13, D-18 wording, #155 consent points, #159 manual copying, #161 deletion defaults",
+    "Share a real test sheet with the service account and press Read the sheet now (Week 1 gate), after #171",
     "Point an uptime monitor at GET /api/status/jobs (#62)",
     "Resend webhook for email.delivered (#66)",
     "Correct the Kindword terms 'Your account' sentence (FR-23)",
     "Set OPERATOR_EMAIL, OPERATOR_PASSWORD_HASH and OPERATOR_TOTP_SECRET in Vercel Production (npm run operator:setup) to turn operator sign-in on"
   ],
-  "cross_check": "audit-2026-12-02-01 (#154, merged) findings F-51-1 and F-51-2 fixed by #153 on main; no audit yet covers 05e4210..95d9394",
+  "cross_check": "audit-2026-12-03-01 (#167, merged): F-155-1, F-156-2, F-158-1, F-159-1 fixed on main by #163-#166 (verified by code read). audit-2026-12-06-01 (#172, open) covers 95d9394..163c328: F-169-1 confirmed on main by code read",
   "status": "complete_with_documented_discrepancies",
-  "next_sync_starts_after": "95d9394dbf3df0c3a92aad51867dcd248c3e41d8",
+  "next_sync_starts_after": "163c328cd7633a370f8733d31916b3c51088ac2a",
   "decisions_recorded": [
-    "Owner 2026-12-01 (#156): /account opens the busiest inbox; top-bar switcher replaces the picker; Waiting/Done tabs; owner pages may load one same-origin script"
+    "Owner merged #162, #168 and #170 on 2026-12-06: the no-picker wording for FR-13 and FR-25 (2026-12-01 decision) and the superseded 2026-11-30 item are confirmed"
   ],
-  "reruns_at_same_sha": [
-    {
-      "sync_id": "sync-2026-12-03-02",
-      "synced_at": "2026-12-03 (scheduled rerun)",
-      "main_moved_during_run": false,
-      "trigger": "audit-2026-12-03-01 (record PR #167, open) reported four bugs on main 95d9394 after sync-2026-12-03-01 said none were known",
-      "checked": "git ls-remote main = 95d9394 at start and end. Each finding re-read on main: F-155-1 importCsv text transform keeps NUL (src/intake/importCsv.ts:57); F-156-2 public/owner/app.js:63 new FormData(form, submitter); F-158-1 send claim locks only review_requests (.for('update', { of: reviewRequests })) and checks b.status unlocked (src/requests/requests.ts:353-397); F-159-1 manual-paste POST route has no catch around pasteReview. Tests not run (fix PRs #163-#166 carry the regression tests). #162 clean, no reviews",
-      "status_changes": {
-        "FR-14": "Implemented -> Implemented, one bug (noncompliant; F-156-2, fix #166 open)",
-        "FR-2, FR-11, FR-20": "stay Partial; bug sentence added (F-155-1, F-159-1, F-158-1)"
-      },
-      "spec_changes": "FR-2, FR-11, FR-14, FR-20 Implementation status rows (bug sentences); proposed-spec-changes.md entry",
-      "notion_changes": "New Build and launch to-do 'Review and merge the audit-2026-12-03-01 fixes (#163-#166) and the audit record #167'; new Spec updates to-do for O-158-3 (retention of opt-outs, sms_opt_ins and attestations after offboarding vs offboard page copy); SPEC sync log entry",
-      "bugs_on_main": [
-        "F-155-1 (low, fix #163)",
-        "F-156-2 (medium, fix #166)",
-        "F-158-1 (low, fix #164)",
-        "F-159-1 (medium, hard constraint: review text in logs, fix #165)"
-      ],
-      "status": "complete_with_documented_discrepancies"
-    },
-    {
-      "sync_id": "sync-2026-12-04-07",
-      "synced_at": "2026-12-04 ~17:40-18:10 UTC (scheduled rerun)",
-      "main_moved_during_run": false,
-      "checked": "Reruns sync-2026-12-04-01 to -06 earlier today made no changes and are logged only in the Notion SPEC sync log. git ls-remote main = 95d9394 at start and end; no commits since sync-2026-12-03-01. #162 and #168 clean, no reviews or comments. Open PRs #49, #149, #163-#167, #169 not used as evidence. Re-read on main: src/app/account/route.ts (most-waiting location, ?business/?location, noLocationsPage), src/accounts/http.ts (accountBar switcher, Settings 'Set up by Kindword' block), src/inbox/http.ts switchGroups (a business with no locations is a heading with no items). Notion Kindword (v1.0) to-dos for #156 wording, audit-2026-12-03-01 fixes and O-158-3 match. Tests not run (no code changed since the last run)",
-      "spec_changes": "Decisions needed, decided item '/account with one location across several businesses' (2026-11-30): marked superseded by the 2026-12-01 choice (#156), which #162 left contradicting the new D-2, FR-13 and FR-25 text; FR-25 status row: how a business with no location yet is reached now (Settings switcher or /account?business=<id>)",
-      "status_changes": "none",
-      "notion_changes": "Updated the 'Confirm the no-picker wording' to-do with the superseded item and the no-location reachability point; SPEC sync log entry",
-      "status": "complete_with_documented_discrepancies"
-    }
-  ]
+  "reruns_at_same_sha": []
 }

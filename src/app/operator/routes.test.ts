@@ -12,6 +12,7 @@ import * as locations from "./businesses/[id]/locations/route";
 import * as logins from "./businesses/[id]/logins/route";
 import * as business from "./businesses/[id]/route";
 import * as newBusiness from "./businesses/new/route";
+import * as dashboard from "./dashboard/route";
 import * as home from "./route";
 import * as signIn from "./sign-in/route";
 import * as signOut from "./sign-out/route";
@@ -145,6 +146,7 @@ describe("access control", () => {
     ]) {
       const responses = [
         await home.GET(get(cookie)),
+        await dashboard.GET(get(cookie)),
         await newBusiness.GET(get(cookie)),
         await newBusiness.POST(post(bizForm(), { cookie })),
         await business.GET(get(cookie), ctx({ id })),
@@ -240,6 +242,32 @@ describe("businesses and locations", () => {
     expect(b).toMatchObject({ name: "Route Test HVAC Co", languages: ["en", "es"], status: "onboarding" });
   });
 
+  it("sets the owner's name and email on the new-business and edit forms, and keeps what was typed on an error", async () => {
+    const cookie = await signedIn();
+    const row = async (id: string) => (await db.select().from(s.businesses).where(eq(s.businesses.id, id)).limit(1))[0];
+    const bad = await newBusiness.POST(
+      post(bizForm({ name: "Route Test Owner Bad", ownerName: "Pat", ownerEmail: "pat@nowhere" }), { cookie }),
+    );
+    expect(bad.status).toBe(400);
+    const badPage = await bad.text();
+    expect(badPage).toContain('<p class="field-error" id="b-ownerEmail-error">Enter one valid email address.</p>');
+    expect(badPage).toContain('value="pat@nowhere"');
+    expect(await db.select().from(s.businesses).where(eq(s.businesses.name, "Route Test Owner Bad"))).toEqual([]);
+
+    const id = await created(cookie, { ownerName: "Pat <Owner>", ownerEmail: "Pat@route-test.example.test" });
+    expect(await row(id)).toMatchObject({ ownerName: "Pat <Owner>", ownerEmail: "pat@route-test.example.test" });
+    const view = await (await business.GET(get(cookie), ctx({ id }))).text();
+    expect(view).toContain('value="pat@route-test.example.test"');
+    expect(view).toContain('value="Pat &lt;Owner&gt;"');
+
+    // A form opened before these fields existed does not clear them.
+    expect((await business.POST(post(bizForm(), { cookie }), ctx({ id }))).status).toBe(303);
+    expect((await row(id)).ownerEmail).toBe("pat@route-test.example.test");
+    const cleared = await business.POST(post(bizForm({ ownerName: "", ownerEmail: "" }), { cookie }), ctx({ id }));
+    expect(cleared.status).toBe(303);
+    expect(await row(id)).toMatchObject({ ownerName: null, ownerEmail: null });
+  });
+
   it("does not let one business's page edit another business's location", async () => {
     const cookie = await signedIn();
     const a = await created(cookie, { name: "Route Test A" });
@@ -261,6 +289,22 @@ describe("businesses and locations", () => {
     const cookie = await signedIn();
     for (const id of ["00000000-0000-4000-8000-00000000beef", "nope"])
       expect((await business.GET(get(cookie), ctx({ id }))).status).toBe(404);
+  });
+});
+
+describe("dashboard (FR-18)", () => {
+  it("is linked from the business list and shows jobs, problems and the business with no script", async () => {
+    const cookie = await signedIn();
+    const id = await created(cookie, { name: "Route Test Dashboard" });
+    expect(await (await home.GET(get(cookie))).text()).toContain('href="/operator/dashboard"');
+    const res = await dashboard.GET(get(cookie));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const body = await res.text();
+    for (const text of ["Problems", "Scheduled jobs", "Check Google reviews", "Newark", "Review requests waiting"])
+      expect(body).toContain(text);
+    expect(body).toContain(`href="/operator/businesses/${id}"`);
+    expect(body).not.toContain("<script");
   });
 });
 

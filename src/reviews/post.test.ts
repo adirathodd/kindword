@@ -28,10 +28,29 @@ class FakePoster implements ReplyPoster {
 const businessIds: string[] = [];
 const locationIds: string[] = [];
 let n = 0;
+async function account(businessId: string, over: Partial<typeof s.ownerAccounts.$inferInsert> = {}) {
+  const email = `post-${businessId}@example.com`;
+  const [a] = await db
+    .insert(s.ownerAccounts)
+    .values({
+      businessId,
+      name: "Pat Example",
+      email,
+      normalizedEmail: email,
+      passwordHash: "x",
+      emailVerifiedAt: NOW,
+      termsVersion: "test",
+      termsAcceptedAt: NOW,
+      ...over,
+    })
+    .returning();
+  return a;
+}
 async function location(
   opts: {
     status?: (typeof s.businessStatus.enumValues)[number];
     token?: "active" | "revoked" | "none" | "garbled";
+    login?: "verified" | "unverified" | "disabled" | "none"; // the business's own sign-up login (D-20)
   } = {},
 ) {
   const [b] = await db
@@ -39,6 +58,12 @@ async function location(
     .values({ name: "Post Test Plumbing", vertical: "plumbing", status: opts.status ?? "live" })
     .returning();
   businessIds.push(b.id);
+  const login = opts.login ?? "verified";
+  if (login !== "none")
+    await account(b.id, {
+      emailVerifiedAt: login === "unverified" ? null : NOW,
+      disabledAt: login === "disabled" ? NOW : null,
+    });
   const googleLocationId = `accounts/88/locations/${Date.now()}${++n}`;
   const [l] = await db
     .insert(s.locations)
@@ -68,7 +93,7 @@ async function location(
       tokenExpiresAt: NOW,
     })
     .returning();
-  return { locationId: l.id, googleLocationId, sessionId: session.id };
+  return { businessId: b.id, locationId: l.id, googleLocationId, sessionId: session.id };
 }
 
 type Loc = Awaited<ReturnType<typeof location>>;
@@ -204,6 +229,31 @@ describe("postApprovedReplies", () => {
       expect(poster.for(d.googleReviewId)).toEqual([]);
       expect((await draftRow(d.draftId)).status).toBe("approved");
     }
+  });
+
+  it("posts only with a recorded authorization: a confirmed sign-up login or a linked login with a reference (D-20)", async () => {
+    const poster = new FakePoster();
+    for (const login of ["none", "unverified", "disabled"] as const) {
+      const d = await draft(await location({ login }));
+      expect((await run(poster)).waiting).toContainEqual({ draftId: d.draftId, code: "no_authorization" });
+      expect(await draftRow(d.draftId)).toMatchObject({ status: "approved", postedAt: null });
+      expect(await auditOf(d.draftId)).toHaveLength(0);
+    }
+    expect(poster.calls).toHaveLength(0);
+
+    // A business the operator added: another business's owner covers it only through a link with a reference.
+    const own = await location({ login: "none" });
+    const login = await account(own.businessId, { emailVerifiedAt: null });
+    const added = await location({ login: "none" });
+    const [mine, theirs] = [await draft(own), await draft(added)];
+    await run(poster);
+    expect(poster.calls).toHaveLength(0);
+    await db
+      .insert(s.accountBusinesses)
+      .values({ accountId: login.id, businessId: added.businessId, authorizationRef: "DOC-1" });
+    await run(poster);
+    expect(poster.calls.map((c) => c.reviewId)).toEqual([theirs.googleReviewId]);
+    expect((await draftRow(mine.draftId)).status).toBe("approved"); // the reference is for the linked business only
   });
 
   it("stops posting as soon as the business is paused, even in the middle of a run", async () => {

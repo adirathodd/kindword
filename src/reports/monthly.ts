@@ -206,8 +206,8 @@ export async function ownFigures(db: Pick<Db, "select">, locationId: string, sta
           lt(auditLog.at, end),
         ),
       ),
-    // Posts also come from the audit log (src/reviews/post.ts, or src/reviews/poll.ts for a post it settles, writes one
-    // reply_posted row per draft), so a post early
+    // Posts also come from the audit log (one reply_posted row per draft, whether src/reviews/post.ts posted it,
+    // src/reviews/poll.ts settled it or the operator recorded it, src/operator/manualPosts.ts), so a post early
     // in the month still counts after its draft is purged (audit O-53-1).
     db
       .select({ n: countDistinct(auditLog.entityId) })

@@ -43,7 +43,7 @@ export type Recipient = {
 
 // Locations whose owner can be emailed: an owner email on file, the business not offboarded, and no disabled
 // account. Same eligibility as the emailed sign-in link (src/inbox/linkRequest.ts).
-export async function recipients(db: Db, locationIds?: string[]): Promise<Recipient[]> {
+export async function recipients(db: Pick<Db, "select">, locationIds?: string[]): Promise<Recipient[]> {
   const rows = await db
     .select({
       locationId: locations.id,

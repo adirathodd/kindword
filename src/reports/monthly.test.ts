@@ -165,7 +165,7 @@ async function approval(t: T, at: Date, minutes: number) {
   });
 }
 
-// A post as src/reviews/post.ts records it: the draft marked posted and one reply_posted audit row. purged: the draft
+// A recorded post: the draft marked posted and one reply_posted audit row. purged: the draft
 // and review are gone (FR-22), so only the audit row is left.
 async function postedDraft(t: T, postedAt: Date, opts: { purged?: boolean } = {}) {
   let draftId: string = randomUUID();

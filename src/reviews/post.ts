@@ -7,6 +7,10 @@
 //   the whole step when polling failed, so has_reply is never older than the last 15-minute poll.
 //   The business status is read again under a lock before each post, like the send claim (F-158-1): a pause or
 //   offboarding waits for an open post or is seen by it, so nothing is posted once it shows as done.
+// - Written authorization (D-20, owner 2026-12-23): a post needs the business's recorded authorization, which is either
+//   its own sign-up login (it accepted the terms, which authorize posting, and confirmed its email) or a login the
+//   operator linked with a reference to the signed document (D-18). Without one, replies stay approved. A disabled
+//   login does not count.
 // - A review the operator pasted by hand (FR-11 fallback) has no Google review ID, so it is never posted to, even once
 //   its location is connected: the draft stays approved, to be posted by hand.
 // - Idempotent (SPEC Reliability): each draft is locked (FOR UPDATE SKIP LOCKED) and re-checked as approved and
@@ -24,9 +28,18 @@
 //   deleted on Google is purged within 30 days (FR-22), which deletes its draft.
 // - Each run stops taking new drafts after POST_BUDGET_MS so a slow Google cannot run the job past its time limit.
 // Audit rows carry IDs and short codes only, never reply text, review text, names or tokens.
-import { and, asc, eq, isNotNull, isNull, notLike } from "drizzle-orm";
+import { and, asc, eq, exists, isNotNull, isNull, notLike, or, sql } from "drizzle-orm";
 import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
-import { auditLog, businesses, locations, oauthTokens, replyDrafts, reviews } from "../db/schema";
+import {
+  accountBusinesses,
+  auditLog,
+  businesses,
+  locations,
+  oauthTokens,
+  ownerAccounts,
+  replyDrafts,
+  reviews,
+} from "../db/schema";
 import { GoogleReviewsError, type ReplyPoster } from "../google/businessProfile";
 import { decryptRefreshToken } from "../google/tokenCrypto";
 import { MANUAL_REVIEW_PREFIX } from "../operator/manualReviews";
@@ -55,6 +68,27 @@ export type PostResult = {
   waiting: PostOutcome[]; // still approved: the next run tries again
 };
 
+// Whether the business on the row has authorized us in writing to post its replies (D-20).
+const authorizedToPost = (db: Pick<Db, "select">) =>
+  exists(
+    db
+      .select({ x: sql`1` })
+      .from(ownerAccounts)
+      .leftJoin(
+        accountBusinesses,
+        and(eq(accountBusinesses.accountId, ownerAccounts.id), eq(accountBusinesses.businessId, businesses.id)),
+      )
+      .where(
+        and(
+          isNull(ownerAccounts.disabledAt),
+          or(
+            and(eq(ownerAccounts.businessId, businesses.id), isNotNull(ownerAccounts.emailVerifiedAt)),
+            isNotNull(accountBusinesses.authorizationRef),
+          ),
+        ),
+      ),
+  );
+
 export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): Promise<PostResult> {
   const now = deps.now ?? new Date();
   const clock = deps.clock ?? Date.now;
@@ -67,6 +101,7 @@ export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): P
       googleLocationId: locations.googleLocationId,
       tokenId: oauthTokens.id,
       encrypted: oauthTokens.encryptedRefreshToken,
+      authorized: sql<boolean>`${authorizedToPost(db)}`,
     })
     .from(replyDrafts)
     .innerJoin(reviews, eq(reviews.id, replyDrafts.reviewId))
@@ -94,6 +129,10 @@ export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): P
 
   for (const d of due) {
     const wait = (code: string) => result.waiting.push({ draftId: d.draftId, code });
+    if (!d.authorized) {
+      wait("no_authorization");
+      continue;
+    }
     if (clock() >= deadline) {
       wait("time_budget");
       continue;

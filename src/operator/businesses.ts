@@ -1,15 +1,18 @@
 // Operator setup of businesses and locations (SPEC FR-1, Flow 1 step 1): name, Google review link, time zone,
-// languages and tone notes, plus the approved facts the reply drafter may use (src/reviews/draft.ts). A new business
+// languages and tone notes, plus the approved facts the reply drafter may use (src/reviews/draft.ts) and the owner's
+// name and email, where owner emails and emailed sign-in links go (D-15). A new business
 // starts in onboarding; nothing here changes a business's status (going live is Flow 1 step 5, its own item). An
 // offboarded business is read-only (owner 2026-12-01, D-22): its data is being deleted (Security, Retention).
 // Every function takes the operator session (src/operator/auth.ts); audit rows carry IDs and field names only.
-import { and, asc, count, eq } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNull, ne, or } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import { linkBusinessToAccount, normalizeEmail, type LinkResult } from "../accounts/accounts";
-import { accountBusinesses, auditLog, businesses, locations, ownerAccounts } from "../db/schema";
+import { accountBusinesses, auditLog, businesses, locations, ownerAccounts, ownerSessions } from "../db/schema";
+import { SENDABLE_EMAIL_RE } from "../email/resend";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
 import { listAttestations } from "./intake";
+import { ownerSignIns } from "./ownerSignIns";
 
 // Home services only (SPEC Decisions: no healthcare or finance). home_services is the self-serve sign-up default.
 export const VERTICALS = [
@@ -40,6 +43,8 @@ const MAX_NAME = 120; // location names
 // The same limit as self-serve sign-up (src/accounts/accounts.ts signUp), so the operator can save a signed-up
 // business without renaming it (Flow 1 step 1, D-22; audit F-51-1).
 export const MAX_BUSINESS_NAME = 200;
+export const MAX_OWNER_NAME = 200; // as self-serve sign-up
+export const MAX_OWNER_EMAIL = 254;
 const MAX_TONE = 1000;
 const MAX_FACTS = 2000;
 const MAX_LINK = 500;
@@ -51,9 +56,16 @@ export type BusinessInput = {
   languages: string[];
   toneNotes: string | null;
   approvedFacts: string | null;
+  // The owner's contact: where the digest, low-rating email, monthly report and emailed sign-in links go (D-15).
+  // Left out when the form did not have the field, so what is stored stays; null clears it.
+  ownerName?: string | null;
+  ownerEmail?: string | null;
 };
 export type LocationInput = { name: string; reviewLink: string; timezone: string };
 type Parsed<T> = { ok: true; value: T } | { ok: false; errors: Partial<Record<keyof T, string>> };
+
+// Not allowed in a name or address (a NUL also makes the database refuse the row).
+const CONTROL_RE = /\p{Cc}/u;
 
 const text = (s: string) => s.replace(/\r\n/g, "\n").trim();
 const optional = (s: string) => text(s) || null;
@@ -73,8 +85,21 @@ export function parseBusinessInput(f: Fields): Parsed<BusinessInput> {
   const approvedFacts = optional(f.get("approvedFacts"));
   if (approvedFacts && approvedFacts.length > MAX_FACTS)
     errors.approvedFacts = `Keep approved facts under ${MAX_FACTS} characters.`;
+  const owner: Pick<BusinessInput, "ownerName" | "ownerEmail"> = {};
+  if (f.all("ownerName").length) {
+    owner.ownerName = optional(f.get("ownerName"));
+    if (owner.ownerName && (owner.ownerName.length > MAX_OWNER_NAME || CONTROL_RE.test(owner.ownerName)))
+      errors.ownerName = `Enter a name of up to ${MAX_OWNER_NAME} characters.`;
+  }
+  if (f.all("ownerEmail").length) {
+    // Lower case, as sign-up stores it; the address must be one the email sender accepts.
+    owner.ownerEmail = normalizeEmail(f.get("ownerEmail")) || null;
+    const m = owner.ownerEmail;
+    if (m && (m.length > MAX_OWNER_EMAIL || CONTROL_RE.test(m) || !SENDABLE_EMAIL_RE.test(m)))
+      errors.ownerEmail = "Enter one valid email address.";
+  }
   if (Object.keys(errors).length) return { ok: false, errors };
-  return { ok: true, value: { name, vertical, languages, toneNotes, approvedFacts } };
+  return { ok: true, value: { name, vertical, languages, toneNotes, approvedFacts, ...owner } };
 }
 
 export const TIME_ZONE_ERROR = "Choose a time zone such as America/New_York.";
@@ -154,6 +179,8 @@ export async function getBusiness(id: string, db: Db = defaultDb) {
       languages: businesses.languages,
       toneNotes: businesses.toneNotes,
       approvedFacts: businesses.approvedFacts,
+      ownerName: businesses.ownerName,
+      ownerEmail: businesses.ownerEmail,
       status: businesses.status,
     })
     .from(businesses)
@@ -169,7 +196,13 @@ export async function getBusiness(id: string, db: Db = defaultDb) {
     .from(locations)
     .where(eq(locations.businessId, id))
     .orderBy(asc(locations.name));
-  return { ...b, locations: locs, logins: await linkedLogins(id, db), attestations: await listAttestations(id, db) };
+  return {
+    ...b,
+    locations: locs,
+    logins: await linkedLogins(id, db),
+    signIns: await ownerSignIns(id, {}, db),
+    attestations: await listAttestations(id, db),
+  };
 }
 
 export async function createBusinessWithLocation(
@@ -194,7 +227,48 @@ export async function createBusinessWithLocation(
   });
 }
 
-// True when the business exists and is not offboarded. Status is never changed here.
+// Ends the business's inbox sessions and unused sign-in links that were emailed to an address other than its owner
+// email now, so a replaced contact without a login can no longer approve replies. Inboxes opened from an owner login
+// (/account) stay: those follow the login's link to the business, not this address.
+async function endSessionsOfOldAddress(
+  session: OperatorSession,
+  businessId: string,
+  ownerEmail: string | null,
+  now: Date,
+  tx: Pick<Db, "select" | "update" | "insert">,
+) {
+  const rows = await tx
+    .update(ownerSessions)
+    .set({ revokedAt: now })
+    .where(
+      and(
+        inArray(
+          ownerSessions.locationId,
+          tx.select({ id: locations.id }).from(locations).where(eq(locations.businessId, businessId)),
+        ),
+        eq(ownerSessions.openedFromAccount, false),
+        ownerEmail ? ne(ownerSessions.ownerEmail, ownerEmail) : undefined,
+        isNull(ownerSessions.revokedAt),
+        or(gt(ownerSessions.sessionExpiresAt, now), gt(ownerSessions.tokenExpiresAt, now)),
+      ),
+    )
+    .returning({ id: ownerSessions.id, locationId: ownerSessions.locationId });
+  if (rows.length)
+    await tx.insert(auditLog).values(
+      rows.map((r) => ({
+        locationId: r.locationId,
+        entity: "owner_session",
+        entityId: r.id,
+        action: "revoked",
+        actor: actor(session),
+        detail: "reason=owner_email_changed",
+        at: now,
+      })),
+    );
+}
+
+// True when the business exists and is not offboarded. Status is never changed here. A changed or cleared owner email
+// also ends the sessions and links emailed to the old address.
 export async function updateBusiness(
   session: OperatorSession,
   id: string,
@@ -211,6 +285,8 @@ export async function updateBusiness(
       (k) => JSON.stringify(old[k]) !== JSON.stringify(b[k]),
     );
     await tx.update(businesses).set(b).where(eq(businesses.id, id));
+    if (b.ownerEmail !== undefined && old.ownerEmail && normalizeEmail(old.ownerEmail) !== b.ownerEmail)
+      await endSessionsOfOldAddress(session, id, b.ownerEmail, now, tx);
     await tx.insert(auditLog).values({
       entity: "business",
       entityId: id,

@@ -99,9 +99,21 @@ async function sendLinks(email: string, deps: LinkRequestDeps, now: Date, db: Db
     if (!mine.length) continue; // no inbox yet (still in setup); the account page covers that
     if (linked.has(b.businessId)) continue; // linked to a disabled login
     const accountId = account && account.businessId === b.businessId ? account.id : undefined;
-    const links = [];
-    for (const l of mine)
-      links.push({ name: l.name, ...(await createSignInLink(l.id, { baseUrl: deps.baseUrl, now, accountId }, db)) });
+    // All of a business's links are made under one lock on it, and only if the address is still its owner email, so
+    // a change by the operator meanwhile cannot leave the old address with a working link.
+    const links = await db.transaction(async (tx) => {
+      const [still] = await tx
+        .select({ id: businesses.id })
+        .from(businesses)
+        .where(and(eq(businesses.id, b.businessId), sql`lower(trim(${businesses.ownerEmail})) = ${email}`))
+        .for("share");
+      const made = [];
+      if (still)
+        for (const l of mine)
+          made.push({ name: l.name, ...(await createSignInLink(l.id, { baseUrl: deps.baseUrl, now, accountId }, tx)) });
+      return made;
+    });
+    if (!links.length) continue;
     // FR-13: the same response whether or not the email belongs to an owner, including when the email provider
     // fails (only a known email reaches this send, so a thrown error would answer differently). The unsent links
     // are single use and expire in 15 minutes; the owner can ask again. No address or error text is logged.
