@@ -367,6 +367,8 @@
       "drizzle_kit_generate": "no schema changes",
       "regression_fails_without_fix": "1 test"
     },
+    "fix_206_on_04d401f": { "vitest": "1268/1268" },
+    "main_04d401f_plus_this_record": { "format_check": "pass", "lint": "pass", "vitest": "1268/1268" },
     "combined_206_204_200": {
       "merge": "clean",
       "vitest": "1269/1269",
