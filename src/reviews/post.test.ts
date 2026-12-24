@@ -281,6 +281,11 @@ describe("postApprovedReplies", () => {
   it("stops posting as soon as the business is paused, even in the middle of a run", async () => {
     const l = await location();
     const [first, second] = [await draft(l), await draft(l)];
+    // Replies go out in approval order; with the same approval time for both, either could be first.
+    await db
+      .update(s.replyDrafts)
+      .set({ approvedAt: new Date(NOW.getTime() - 1000) })
+      .where(eq(s.replyDrafts.id, first.draftId));
     const [{ businessId }] = await db
       .select({ businessId: s.locations.businessId })
       .from(s.locations)
