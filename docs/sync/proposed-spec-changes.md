@@ -108,3 +108,7 @@ sync-2026-12-03-02 (rerun at main 95d9394, stacked on #162) changed four **Imple
 Merged on 2026-12-06 after #163 to #166 landed: the FR-2, FR-11, FR-14 and FR-20 rows now say each bug is fixed (FR-14 is back to Implemented). Use that wording in the Doc instead of the "fix in open" wording above.
 
 sync-2026-12-04-07 (rerun at main 95d9394, stacked on #168) changed, in `docs/SPEC.md`: under **Decisions needed**, the decided item "/account with one location across several businesses" (adds a closing sentence: superseded on 2026-12-01 by #156, and how a business with no location yet is reached now), and the **FR-25** status row (a sentence after "the business picker and business page from #126 are gone."). Copy both from `docs/SPEC.md` together with #162's edits.
+
+#169 (operator Google Sheet setup, merged 2026-12-06) changed `docs/SPEC.md` without an entry here (found by sync-2026-12-06-07): the **Implementation status** FR-1, FR-2a, FR-19 and FR-20 rows, and points (8) to (10) of the open item "Consent attestations and CSV upload" under **Decisions needed**. Copy them from `docs/SPEC.md` into the Claude Doc.
+
+sync-2026-12-06-07 (SPEC sync at main 163c328) changed, in `docs/SPEC.md`: the header line and the first sentence of **Implementation status** (now 163c328, 2026-12-06); the **FR-2a** row (a last sentence on bug F-169-1, fix in open #171) and the **FR-2** row (a last sentence: #163 does not cover the Sheet's row ID cell). Copy them from `docs/SPEC.md` into the Claude Doc. When #171 merges, the FR-2a sentence should say the bug is fixed by #171.
