@@ -13,7 +13,7 @@ export const SHEET_COLUMNS = [...COLUMNS, "row_id"];
 
 // The confirmation after a redirect; fixed messages only, never echoed input.
 const SAVED: Record<string, string> = {
-  created: "Sheet saved. It is read every 15 minutes from now on.",
+  created: "Sheet saved. It is read every hour from now on.",
   createdNotSetUp: "Sheet saved. It is read once reading sheets is set up on this server.",
   updated: "Sheet saved. The next read uses these settings.",
   unchanged: "Nothing changed.",
@@ -80,7 +80,7 @@ function state(t: SheetTarget) {
   if (!s) return '<p class="empty">No sheet yet. Save one below.</p>';
   if (!s.attestationId || !s.consentWordingVersion)
     return '<p class="empty">This sheet is not read: choose its consent attestation and wording version, then save.</p>';
-  return `<p class="meta">Read every 15 minutes. ${
+  return `<p class="meta">Read every hour. ${
     s.lastReadAt ? `Last read ${e(when(s.lastReadAt, t.location.timezone))}.` : "Not read yet."
   }</p>`;
 }
@@ -125,7 +125,7 @@ function form(t: SheetTarget, attestations: Attestation[], v: SheetValues, error
 function readNow(t: SheetTarget) {
   const s = t.source;
   if (!s || !s.attestationId || !s.consentWordingVersion) return "";
-  return `<h2>One-off read</h2><p>Reads the sheet once, now, and lists each row's result. The 15-minute reads go on as before.</p><form method="post" action="/operator/businesses/${e(
+  return `<h2>One-off read</h2><p>Reads the sheet once, now, and lists each row's result. The hourly reads go on as before.</p><form method="post" action="/operator/businesses/${e(
     t.businessId,
   )}/locations/${e(t.location.id)}/sheet/read"><button type="submit">Read the sheet now</button></form>`;
 }

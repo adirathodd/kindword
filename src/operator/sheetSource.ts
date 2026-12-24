@@ -1,4 +1,4 @@
-// Operator Google Sheet setup for one location (SPEC FR-2a, Flow 1 steps 2 and 4): which shared sheet the 15-minute
+// Operator Google Sheet setup for one location (SPEC FR-2a, Flow 1 steps 2 and 4): which shared sheet the hourly
 // sheet-intake job reads, and the consent attestation and wording version that apply to every row read from it (the
 // sheet is not read until both are set; data model sheet_sources). The operator can also read the sheet once now to
 // see each row's result, with row numbers and reasons only. The row rules are FR-2's (src/intake/pollSheet.ts).
@@ -216,7 +216,7 @@ export type ReadOutcome =
   | { ok: false; error: "row_failed"; row: number | null }
   | { ok: false; error: "sheets_error"; code: string };
 
-// Reads the location's sheet once, now, with the same rules and the same pollSheet as the 15-minute job. Running at
+// Reads the location's sheet once, now, with the same rules and the same pollSheet as the hourly job. Running at
 // the same time as the job is safe: rows are imported one at a time under the importer's per-location lock and a
 // row ID already imported is skipped. One audit row with IDs and counts (sheet_read), or the row number a read
 // stopped at (sheet_read_stopped). Google errors carry a short code only (GoogleSheetsError).

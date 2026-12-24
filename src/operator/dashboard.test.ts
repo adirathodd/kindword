@@ -143,11 +143,11 @@ describe("queue", () => {
     expect(businessIn(d, gone.businessId)).toBeUndefined();
   });
 
-  it("flags a set-up sheet that has not been read for an hour, not one still being set up", async () => {
+  it("flags a set-up sheet that has not been read for 3 hours, not one still being set up", async () => {
     const [stale, fresh, unfinished, unread] = [await location(), await location(), await location(), await location()];
     for (const [l, lastReadAt, ready] of [
-      [stale, ago(2 * HOUR), true],
-      [fresh, ago(HOUR / 2), true],
+      [stale, ago(4 * HOUR), true],
+      [fresh, ago(2 * HOUR), true],
       [unfinished, null, false],
       [unread, null, true], // just saved: not late
     ] as const) {
@@ -169,8 +169,8 @@ describe("queue", () => {
     }
     const d = await load();
     const sheet = (l: { businessId: string }) => businessIn(d, l.businessId)!.locations[0].sheet;
-    expect(sheet(stale)).toEqual({ lastReadAt: ago(2 * HOUR), late: true });
-    expect(sheet(fresh)).toEqual({ lastReadAt: ago(HOUR / 2), late: false });
+    expect(sheet(stale)).toEqual({ lastReadAt: ago(4 * HOUR), late: true });
+    expect(sheet(fresh)).toEqual({ lastReadAt: ago(2 * HOUR), late: false });
     expect(sheet(unfinished)).toBeNull();
     expect(sheet(unread)).toEqual({ lastReadAt: null, late: false });
   });

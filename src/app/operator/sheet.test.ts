@@ -196,7 +196,7 @@ describe("Google Sheet setup and read now", () => {
     expect(src).toMatchObject({ sheetId: SHEET_ID, attestationId: att.id, consentWordingVersion: "estimate-v2" });
 
     const saved = await (await sheet.GET(get(cookie, `/x?saved=created`), ctx(p))).text();
-    expect(saved).toContain("Sheet saved. It is read every 15 minutes from now on.");
+    expect(saved).toContain("Sheet saved. It is read every hour from now on.");
     expect(saved).toContain(`value="${SHEET_ID}"`);
     expect(saved).toContain("Not read yet.");
     expect(saved).toContain(`action="/operator/businesses/${id}/locations/${locationId}/sheet/read"`);
@@ -209,7 +209,7 @@ describe("Google Sheet setup and read now", () => {
     fake.email = null;
     const notSetUp = await (await sheet.GET(get(cookie, `/x?saved=created`), ctx(p))).text();
     expect(notSetUp).toContain("It is read once reading sheets is set up on this server.");
-    expect(notSetUp).not.toContain("read every 15 minutes from now on");
+    expect(notSetUp).not.toContain("read every hour from now on");
     const off = await readNow.POST(post({}, { cookie }), ctx(p));
     expect(off.status).toBe(502);
     expect(await off.text()).toContain("Reading sheets is not set up on this server yet.");

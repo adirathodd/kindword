@@ -82,7 +82,7 @@ const count = <T extends string>(xs: T[]) =>
   xs.reduce<Record<string, number>>((m, x) => ((m[x] = (m[x] ?? 0) + 1), m), {});
 
 export const JOBS: Record<string, () => Promise<JobResult>> = {
-  // FR-2a: every 15 minutes. Sheets the operator has not finished configuring report not_configured.
+  // FR-2a: every hour. Sheets the operator has not finished configuring report not_configured.
   "sheet-intake": () =>
     steps({
       poll: async () => {
@@ -155,7 +155,7 @@ export const JOBS: Record<string, () => Promise<JobResult>> = {
     });
   },
 
-  // FR-13: hourly; each location gets its digest on the first run at or after DIGEST_HOUR local time.
+  // FR-13: hourly from 8 to 11 a.m. Eastern; each location gets its digest on the first run at or after DIGEST_HOUR local time.
   "owner-digest": () =>
     steps({
       digest: async () => ({
@@ -180,7 +180,7 @@ export const JOBS: Record<string, () => Promise<JobResult>> = {
       receipts: async () => ({ receipts: await purgePendingReceipts() }),
     }),
 
-  // FR-17: hourly; each location gets last month's report on the first run at or after DIGEST_HOUR local time on
+  // FR-17: hourly from 8 to 11 a.m. Eastern; each location gets last month's report on the first run at or after DIGEST_HOUR local time on
   // the 1st. Idempotent: per-location advisory lock, one audit row per month (month only), idempotency key.
   "monthly-report": () =>
     steps({
@@ -203,7 +203,7 @@ export const JOBS: Record<string, () => Promise<JobResult>> = {
     }),
 
   // SPEC Reliability: alert the operator when a send fails, a Google token expires, or the review check has not run
-  // in 3 hours. Every 15 minutes, on its own schedule so a stopped or misconfigured reviews job is still noticed.
+  // in 3 hours. Every hour, on its own schedule so a stopped or misconfigured reviews job is still noticed.
   "operator-alerts": () =>
     steps({
       alerts: async () => {
@@ -217,7 +217,7 @@ export const JOBS: Record<string, () => Promise<JobResult>> = {
     }),
 
   // FR-8, Flow 2 step 4 (audit F-9-2): the inbound webhook publishes this job with a 100 s delay when its confirmation
-  // send fails; the 15-minute schedule only marks anything left over as expired.
+  // send fails; the hourly schedule only marks anything left over as expired.
   "optout-confirmations": () =>
     steps({
       send: async () => {

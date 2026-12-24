@@ -1,5 +1,5 @@
 // Operator reads a location's Google Sheet once, now, to see each row's result (SPEC FR-2a; the same pollSheet and
-// row rules as the 15-minute sheet-intake job). The page shows row numbers and reasons only.
+// row rules as the hourly sheet-intake job). The page shows row numbers and reasons only.
 import { getBusiness } from "../../../../../../../../operator/businesses";
 import { bizValues, notFound, offboardedPage, requireOperator } from "../../../../../../../../operator/http";
 import { readSheetNow, sheetTarget, sheetValues } from "../../../../../../../../operator/sheetSource";

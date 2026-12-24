@@ -23,20 +23,21 @@ export const JOB_RUN_ACTIONS = { ok: "job_ran", failed: "job_ran_failed" } as co
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 
-// How long each job may go without a run before the check reports it late. Each limit leaves room for several
-// missed ticks and the queue's retries, so one slow or dropped delivery does not page anyone:
-// - every 15 minutes (vercel.json "*/15 * * * *"): late after 1 hour (4 ticks);
-// - hourly ("0 * * * *", "10 * * * *"): late after 3 hours;
-// - daily at 06:30 UTC ("30 6 * * *"): late after 26 hours.
-// A test keeps this list in step with vercel.json's schedules.
+// How long each job may go without a run before the check reports it late. Each limit leaves room for a missed tick,
+// Vercel's start delay of up to 15 minutes and the queue's retries, so one slow delivery does not page anyone.
+// The schedules (vercel.json) stay under the Vercel Hobby limit of 5,000 runs a month for the whole team; past it,
+// Vercel skips every run until the next billing period. A test checks the count and keeps this list in step.
+// - every hour: late after 3 hours;
+// - every 30 minutes, 9 a.m. to 7:30 p.m. Eastern (the texting window): late after 16 hours, to cover the night;
+// - 8 to 11 a.m. Eastern (8 a.m. local in each mainland US time zone) and daily: late after 26 hours.
 export const JOB_MAX_AGE_MS: Record<string, number> = {
-  "sheet-intake": HOUR,
-  "review-requests": HOUR,
-  reviews: HOUR,
-  "operator-alerts": HOUR,
-  "optout-confirmations": HOUR,
-  "owner-digest": 3 * HOUR,
-  "monthly-report": 3 * HOUR,
+  "sheet-intake": 3 * HOUR,
+  "review-requests": 16 * HOUR,
+  reviews: 3 * HOUR,
+  "operator-alerts": 3 * HOUR,
+  "optout-confirmations": 3 * HOUR,
+  "owner-digest": 26 * HOUR,
+  "monthly-report": 26 * HOUR,
   purge: 26 * HOUR,
 };
 // Old audit_log runs older than this are not read: every limit above is shorter, so they cannot change the answer.

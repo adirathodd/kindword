@@ -30,7 +30,7 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const PROBLEM_DAYS = 7;
-// Sheets are read every 15 minutes; late after the same time as the job that reads them.
+// Sheets are read every hour; late after the same time as the job that reads them.
 const SHEET_LATE_MS = JOB_MAX_AGE_MS["sheet-intake"];
 
 export type Queue = {

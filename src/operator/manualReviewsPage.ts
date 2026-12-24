@@ -12,7 +12,7 @@ export const emptyManualReview: ManualReviewValues = { rating: "", reviewerName:
 
 // The confirmation after a redirect; fixed messages only, never echoed input.
 const SAVED: Record<string, string> = {
-  review: "Review added. Its reply draft reaches the owner's inbox after the next drafting run, within 15 minutes.",
+  review: "Review added. Its reply draft reaches the owner's inbox after the next drafting run, within about an hour.",
   reviewPaused:
     "Review added. This business is paused, so the review gets a reply draft only after the business is resumed.",
 };
@@ -109,7 +109,7 @@ export function manualReviewPage(
     return html(
       status,
       title,
-      `${meta}${notice}${opts.formError ? alert(FORM_ERRORS.polled) : ""}<p>This location is connected to Google. Its new reviews are read automatically every 15 minutes, so there is nothing to add by hand.</p>`,
+      `${meta}${notice}${opts.formError ? alert(FORM_ERRORS.polled) : ""}<p>This location is connected to Google. Its new reviews are read automatically every hour, so there is nothing to add by hand.</p>`,
       {},
       top(t),
     );
