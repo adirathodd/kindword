@@ -38,20 +38,12 @@
 //   reply_post_blocked. Waiting for an authorization, for the business to be live or for the next batch is not.
 // - Each run stops taking new drafts after POST_BUDGET_MS so a slow Google cannot run the job past its time limit.
 // Audit rows carry IDs and short codes only, never reply text, review text, names or tokens.
-import { and, asc, eq, exists, gte, inArray, isNotNull, isNull, lte, min, notLike, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, min, notLike, sql } from "drizzle-orm";
 import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
-import {
-  accountBusinesses,
-  auditLog,
-  businesses,
-  locations,
-  oauthTokens,
-  ownerAccounts,
-  replyDrafts,
-  reviews,
-} from "../db/schema";
+import { auditLog, businesses, locations, oauthTokens, replyDrafts, reviews } from "../db/schema";
 import { GoogleReviewsError, REPLY_REFUSED, type GoogleReview, type ReplyPoster } from "../google/businessProfile";
 import { decryptRefreshToken } from "../google/tokenCrypto";
+import { authorizedToPost } from "./authorization";
 import { settleAnswered } from "./poll";
 import { MANUAL_REVIEW_PREFIX } from "../operator/manualReviews";
 
@@ -82,27 +74,6 @@ export type PostResult = {
   failed: PostOutcome[]; // marked failed: back in the owner's inbox, not posted unless approved again
   waiting: PostOutcome[]; // still approved: the next run tries again
 };
-
-// Whether the business on the row has authorized us in writing to post its replies (D-20).
-const authorizedToPost = (db: Pick<Db, "select">) =>
-  exists(
-    db
-      .select({ x: sql`1` })
-      .from(ownerAccounts)
-      .leftJoin(
-        accountBusinesses,
-        and(eq(accountBusinesses.accountId, ownerAccounts.id), eq(accountBusinesses.businessId, businesses.id)),
-      )
-      .where(
-        and(
-          isNull(ownerAccounts.disabledAt),
-          or(
-            and(eq(ownerAccounts.businessId, businesses.id), isNotNull(ownerAccounts.emailVerifiedAt)),
-            isNotNull(accountBusinesses.authorizationRef),
-          ),
-        ),
-      ),
-  );
 
 // Of the replies that could not be posted in this run, records the first failure of each since its approval, and marks
 // failed the ones failing for RETRY_MS. Returns those drafts' IDs.

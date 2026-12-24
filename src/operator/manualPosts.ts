@@ -6,6 +6,8 @@
 //   (./manualReviews.ts; Google's ID for it is unknown), or any review of a location the poll does not read (no Google
 //   location ID, or no active, unrevoked token). A review read from a connected location is left to FR-15's posting.
 // - Only while the business is live: nothing reaches customers before that or during a pause (FR-24, D-7).
+// - Only with the business's recorded written authorization, the same one automatic posting needs (D-20, owner
+//   2026-12-23; ../reviews/authorization.ts). Without it a reply is counted, but never shown or recorded.
 // - Two outcomes, each recorded once under a lock:
 //   posted    the reply is on Google: the draft becomes posted, so it shows as Posted in the owner's inbox and counts
 //             in the monthly report (FR-17);
@@ -13,10 +15,11 @@
 //             poll does for a connected location (D-6), so nobody posts over the owner's reply.
 //   Either way the review now has a reply on Google (has_reply).
 // Audit rows carry IDs and fixed words only, never review text, reviewer names or reply text, and nothing here logs.
-import { and, asc, count, eq, exists, isNotNull, isNull, like, not, or } from "drizzle-orm";
+import { and, asc, count, eq, exists, isNotNull, isNull, like, min, not, or, sql } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, businesses, locations, replyDrafts, reviews } from "../db/schema";
 import { UUID_RE } from "../web/request";
+import { authorizedToPost } from "../reviews/authorization";
 import { DEFAULT_MARGIN_MS, RETENTION_DAYS } from "../reviews/purge";
 import type { OperatorSession } from "./auth";
 import { MANUAL_REVIEW_PREFIX, polledLocation } from "./manualReviews";
@@ -49,7 +52,17 @@ const reviewOfDraft = and(eq(reviews.id, replyDrafts.reviewId), eq(reviews.locat
 // The purge may take a review from this long after its last fetch; one day less is always a full day to post in.
 const POST_BY_MS = (RETENTION_DAYS - 1) * 24 * 60 * 60 * 1000 - DEFAULT_MARGIN_MS;
 
-// Oldest approval first. The caller has checked that the location belongs to the business on the page.
+// Whether the business has authorized us in writing to post its replies (D-20).
+export async function postingAuthorized(businessId: string, db: Db = defaultDb): Promise<boolean> {
+  const rows = await db
+    .select({ id: businesses.id })
+    .from(businesses)
+    .where(and(eq(businesses.id, businessId), authorizedToPost(db)));
+  return rows.length > 0;
+}
+
+// Oldest approval first. The caller has checked that the location belongs to the business on the page, and the page
+// shows them only for a live business with an authorization (./manualPostsPage.ts).
 export async function repliesToPost(locationId: string, db: Db = defaultDb): Promise<ReplyToPost[]> {
   const rows = await db
     .select({
@@ -74,16 +87,31 @@ export async function repliesToPost(locationId: string, db: Db = defaultDb): Pro
   }));
 }
 
-export type RepliesWaiting = { businessId: string; locationId: string; locationName: string; replies: number };
+export type RepliesWaiting = {
+  businessId: string;
+  businessName: string;
+  locationId: string;
+  locationName: string;
+  replies: number;
+  postBy: Date; // the earliest of their post-by days
+  authorized: boolean; // false: they wait for a written authorization (D-20) and cannot be posted
+};
 
-// Live businesses' locations with replies to post, for the business list and the business page. Counts only.
-export async function repliesWaiting(businessId?: string, db: Db = defaultDb): Promise<RepliesWaiting[]> {
-  return db
+// Live businesses' locations with replies to post, for the business list, the business page and the operator's daily
+// email (src/notifications/repliesToPost.ts). Counts and names only.
+export async function repliesWaiting(
+  businessId?: string,
+  db: Pick<Db, "select"> = defaultDb,
+): Promise<RepliesWaiting[]> {
+  const rows = await db
     .select({
       businessId: businesses.id,
+      businessName: businesses.name,
       locationId: locations.id,
       locationName: locations.name,
       replies: count(replyDrafts.id),
+      oldestFetch: min(reviews.fetchedAt),
+      authorized: sql<boolean>`${authorizedToPost(db)}`,
     })
     .from(replyDrafts)
     .innerJoin(reviews, reviewOfDraft)
@@ -97,14 +125,16 @@ export async function repliesWaiting(businessId?: string, db: Db = defaultDb): P
       ),
     )
     .groupBy(businesses.id, locations.id)
-    .orderBy(asc(locations.name));
+    .orderBy(asc(businesses.name), asc(locations.name), asc(locations.id));
+  return rows.map(({ oldestFetch, ...r }) => ({ ...r, postBy: new Date(oldestFetch!.getTime() + POST_BY_MS) }));
 }
 
 export type PostOutcome = "posted" | "answered";
 export type RecordResult =
-  // not_found: no such location of this business. not_live: the business is not live. not_waiting: no such reply here,
+  // not_found: no such location of this business. not_live: the business is not live. not_authorized:
+  // no written authorization on record (D-20). not_waiting: no such reply here,
   // or it was already recorded, closed or purged, or its location is connected to Google now.
-  { ok: true } | { ok: false; reason: "not_found" | "not_live" | "not_waiting" };
+  { ok: true } | { ok: false; reason: "not_found" | "not_live" | "not_authorized" | "not_waiting" };
 
 export async function recordManualPost(
   session: OperatorSession,
@@ -121,13 +151,14 @@ export async function recordManualPost(
   return db.transaction(async (tx) => {
     // A share lock on the business, like the review paste: a pause or offboarding that commits first is seen here.
     const [biz] = await tx
-      .select({ status: businesses.status })
+      .select({ status: businesses.status, authorized: sql<boolean>`${authorizedToPost(tx)}` })
       .from(businesses)
       .innerJoin(locations, eq(locations.businessId, businesses.id))
       .where(and(eq(businesses.id, businessId), eq(locations.id, locationId)))
       .for("share", { of: businesses });
     if (!biz) return { ok: false, reason: "not_found" } as const;
     if (biz.status !== "live") return { ok: false, reason: "not_live" } as const;
+    if (!biz.authorized) return { ok: false, reason: "not_authorized" } as const;
     // The review first, then its draft: the order the poll and the purge take them in. A second submit waits on the
     // review and then finds the draft already recorded.
     const [review] = await tx
