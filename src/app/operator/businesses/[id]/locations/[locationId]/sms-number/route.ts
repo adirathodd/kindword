@@ -43,7 +43,7 @@ export async function POST(req: Request, ctx: Ctx) {
     if (parsed && !twilioReady()) return page(SMS_NUMBER_ERRORS.twilio_off);
     const r = await saveSmsNumber(session, id, locationId, parsed);
     if (r.ok) return redirect(`/operator/businesses/${id}/locations/${locationId}/sms-number?saved=${r.change}`);
-    if (r.reason === "in_use") return page(SMS_NUMBER_ERRORS.in_use);
+    if (r.reason === "in_use" || r.reason === "no_attestation") return page(SMS_NUMBER_ERRORS[r.reason]);
     return r.reason === "offboarded" ? readOnly(id) : notFound();
   });
 }

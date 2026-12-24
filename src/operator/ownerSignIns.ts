@@ -7,7 +7,7 @@
 //     at /account could open the inbox again.
 // Inbox sessions of other businesses the same login covers stay open: this action is about one business. No password or
 // link to the business changes, so the owner can sign in again at once; a known password needs a reset as well.
-// Allowed for an offboarded business too: its reviews stay readable in the inbox until the purge.
+// Offboarding does this by itself (./status.ts, owner 2026-12-23). Allowed for an offboarded business too: its reviews stay readable in the inbox until the purge.
 // Audit rows carry IDs only.
 import { and, asc, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
@@ -95,7 +95,7 @@ export async function endOwnerSignIns(
   session: OperatorSession,
   businessId: string,
   opts: { now?: Date } = {},
-  db: Db = defaultDb,
+  db: Pick<Db, "transaction"> = defaultDb,
 ): Promise<{ ended: number } | null> {
   if (!UUID_RE.test(businessId)) return null;
   const now = opts.now ?? new Date();

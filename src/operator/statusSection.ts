@@ -1,6 +1,6 @@
 // The status part of an operator's business page (SPEC Flow 1 step 5, FR-20; moves in ./status.ts). Same page rules
 // as the rest of the operator area: no scripts, every value escaped, same-origin form posts only.
-import { check, fieldError } from "../ui/components";
+import { field, input } from "../ui/components";
 import { escapeHtml as e } from "../ui/escape";
 import { STATUS_MOVES, type BusinessStatus } from "./status";
 
@@ -11,9 +11,10 @@ const form = (id: string, from: string, to: string, body: string) =>
     from,
   )}"><input type="hidden" name="to" value="${e(to)}">${body}</form>`;
 
-// Flow 1 steps 1 to 4, shown before the switch; the operator checks them, the app does not.
+// Flow 1 steps 1 to 4, shown before the switch; the operator checks them. The app checks only the attestation, and
+// only for a business that will text (./status.ts).
 const GO_LIVE_CHECKLIST = [
-  "The owner's signed consent attestation is on file, and the opt-in, SMS terms and privacy pages are published.",
+  "The owner's signed consent attestation is recorded here (Kindword checks this one if a location has a texting number), and the opt-in, SMS terms and privacy pages are published.",
   "The business's 10DLC brand and campaign are approved, or you have agreed with the owner to start by email only until they are.",
   "The owner's Google Business Profile is connected, or the manual fallback is set up.",
   "A first customer list is loaded, a test request reached the owner's own email (Send a test request, under Locations) and phone (Kindword cannot send the test text yet), and the owner can sign in.",
@@ -40,7 +41,7 @@ const MOVE: Record<string, { title: string; text: string; button: string; primar
   },
 };
 
-export function statusSection(b: { id: string; status: string }, errors: StatusErrors = {}) {
+export function statusSection(b: { id: string; name: string; status: string }, errors: StatusErrors = {}) {
   const from = b.status as BusinessStatus;
   const moves = STATUS_MOVES[from] ?? [];
   if (!moves.length) return "";
@@ -61,18 +62,15 @@ export function statusSection(b: { id: string; status: string }, errors: StatusE
       )}`;
     })
     .join("");
-  const confirmIds = ["offboard-confirm-hint", errors.confirm && "offboard-confirm-error"].filter(Boolean).join(" ");
   const offboard = moves.includes("offboarded")
-    ? `<h2>Offboard</h2><p id="offboard-confirm-hint">Every review request, reminder and owner email stops (a customer who opts out still gets the confirmation), customer lists and the Google Sheet are no longer read, and Google reviews are no longer checked. Within 30 days everything for this business is deleted except opt-outs, consent records and the audit log; an owner login also linked to another business moves there. The business becomes read-only here and cannot be switched back. Kindword does not yet revoke its Google access: remove that from the owner's Business Profile by hand.</p>${form(
+    ? `<h2>Offboard</h2><p>Every review request, reminder and owner email stops (a customer who opts out still gets the confirmation), customer lists and the Google Sheet are no longer read, and Google reviews are no longer checked. Everyone signed in for this business is signed out, including from their Kindword account on every device. Within 30 days everything for this business is deleted except opt-outs, consent records and the audit log; an owner login also linked to another business moves there. The business becomes read-only here and cannot be switched back. Kindword does not yet revoke its Google access: remove that from the owner's Business Profile by hand.</p>${form(
         b.id,
         from,
         "offboarded",
-        `<div class="field">${check(
-          `<input type="checkbox" name="confirm" value="yes" required aria-describedby="${confirmIds}"${
-            errors.confirm ? ' aria-invalid="true" autofocus' : ""
-          }>`,
-          "I want to offboard this business and delete its data in 30 days.",
-        )}${fieldError("offboard-confirm-error", errors.confirm)}</div><button type="submit">Offboard business</button>`,
+        `${field("offboard-confirm", "Business name", input("confirm", "text", "", ' required autocomplete="off"'), {
+          hint: `Type ${b.name} to offboard this business and delete its data in 30 days.`,
+          error: errors.confirm,
+        })}<button type="submit">Offboard business</button>`,
       )}`
     : "";
   return `<div id="status">${parts}${offboard}</div>`;

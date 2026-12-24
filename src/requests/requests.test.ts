@@ -1579,7 +1579,6 @@ describe("a status change while a send is being claimed (FR-20, audit F-158-1)",
     const pausing = changeBusinessStatus({ sessionId: "s" }, t.businessId, {
       from: "live",
       to: "paused",
-      confirmed: false,
     }).then((r) => ((pauseDone = true), r));
     await new Promise((r) => setTimeout(r, 300));
     expect(pauseDone).toBe(false); // the pause waits for the open claim instead of reporting done ahead of it
