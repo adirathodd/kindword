@@ -15,6 +15,7 @@ The Claude Doc (https://claude.ai/artifact/2MP1j84JD2TXC7B8SwriPs) was last brou
 | sync-2026-11-26-05 (SPEC sync at main 6a3b21d)          | FR-8, FR-13, FR-17, FR-19                                                                    |
 | D-19 carrier-failure fallback (audit-2026-11-26-04)     | FR-6, FR-17, FR-19                                                                           |
 | #51 (operator sign-in and business setup, FR-1)         | FR-1                                                                                         |
+| #49 (post approved replies, FR-15)                      | FR-11, FR-14, FR-15, FR-17, FR-19, Google least privilege (Provider notes)                   |
 
 sync-2026-11-26-02 also changed two lines outside the table: the header line ("Last synced against main f3d6d49") and a new item under **Decisions needed**, "Consent evidence retention (D-13, …)", added after D-12.
 
@@ -28,6 +29,8 @@ sync-2026-11-26-05 also moved the header line to 6a3b21d.
 
 sync-2026-11-27-01 (SPEC sync at main 113f99f) moved the header line to 113f99f and the first sentence under **Implementation status** to "Status of each requirement on main at 113f99f (2026-11-27)." No row changed.
 #51 also added "Operator access (D-22, …)" under **Decisions needed**, after the last D item.
+
+#49 also changed **Decisions needed**: it appended two sentences to the D-6 item's "Built:" line (our own unrecorded post is marked posted; the poster never posts to a review the last poll saw with a reply), and added "Written authorization to post (D-20, …)" and "Failed reply posts (D-21, …)" after "Operator access (D-22, …)". On 2026-12-23 D-20 was decided and built (the sign-up terms, or a linked login's authorization reference, are the authorization): copy the D-20 item and the FR-14, FR-15 and FR-17 rows as they now stand in `docs/SPEC.md`.
 
 When a later PR changes `docs/SPEC.md`, make the same edit in the Doc, or list it here.
 
@@ -124,5 +127,9 @@ sync-2026-12-06-07 (SPEC sync at main 163c328) changed, in `docs/SPEC.md`: the h
 Posting replies by hand (feature run 2026-12-23, FR-15 manual fallback) changed the **Implementation status** rows FR-11 (the "marking an approved reply as posted by hand" item removed from Missing, and when a pasted review is drafted twice), FR-14 (who posts), FR-15 (now Partial), FR-17 (replies posted are counted from the audit log) and FR-19 (posts recorded by the operator), and added an open item under **Decisions needed**, "Posting replies by hand (FR-15 fallback, FR-14, D-6)", as the last item. Copy all six from `docs/SPEC.md`.
 
 #175 (customer data export, FR-20, 2026-12-15) changed, in `docs/SPEC.md`: the **Implementation status** FR-19 and FR-20 rows, and a new open item under **Decisions needed**, "Customer data export (FR-20, Security; …)", after "Customer data deletion on request". Copy all three from `docs/SPEC.md` into the Claude Doc.
+
+#149 (operator dashboard, FR-18, 2026-12-15) changed, in `docs/SPEC.md`: the **Implementation status** FR-18 row (now Implemented), the **Data model** job\_runs row (a gave-up row per job), and a new open item at the end of **Decisions needed**, "Operator dashboard defaults (D-23, FR-18, Reliability)". Copy all three from `docs/SPEC.md` into the Claude Doc.
+
+#49, refreshed 2026-12-15 at main 163c328: the FR-15 row also says that the business status is re-read under a lock before each post, and that a review pasted by hand (#159) is never posted to and its approved reply waits to be posted by hand. Copy the FR-11, FR-14, FR-15, FR-17 and FR-19 rows from `docs/SPEC.md` as they now stand.
 
 Owner decisions 2026-12-23 (branch chore/spec-decisions-2026-12-23): **already applied in the Doc (rev 344)**. Eight items under **Decisions needed** (operator access, deletion on request, status changes, texting number, attestations and CSV upload, opt-outs and attestations after offboarding, pasted reviews, Google location ID), Flow 1 step 4, the Provider note on Google endpoints, the Security Retention line and the Fake or spam signups risk row. The Doc's items are shorter: they leave out the background kept in `docs/SPEC.md`. The Doc's Retention line still lacks the 2026-11-30 sentence on the opt-out confirmation text.

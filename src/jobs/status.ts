@@ -59,6 +59,30 @@ export async function recordJobRun(name: string, ok: boolean, db: Db = defaultDb
     });
 }
 
+// A job whose every delivery failed, so the queue dropped the message (FR-18, Reliability: "permanently failed jobs
+// appear on the operator dashboard"). One more job_runs row per job, under its own name and overwritten each time;
+// jobsStatus reads known job names only, so the outside check never sees it.
+const GAVE_UP = "gave-up/";
+export const recordJobGaveUp = (name: string, db: Db = defaultDb, now: Date = new Date()) =>
+  recordJobRun(`${GAVE_UP}${name}`, false, db, now);
+
+// When each job last gave up, from `since` on.
+export async function jobsGaveUp(since: Date, db: Db = defaultDb): Promise<Map<string, Date>> {
+  const rows = await db
+    .select({ name: jobRuns.name, at: jobRuns.lastRunAt })
+    .from(jobRuns)
+    .where(
+      and(
+        inArray(
+          jobRuns.name,
+          Object.keys(JOB_MAX_AGE_MS).map((n) => GAVE_UP + n),
+        ),
+        gt(jobRuns.lastRunAt, since),
+      ),
+    );
+  return new Map(rows.map((r) => [r.name.slice(GAVE_UP.length), r.at]));
+}
+
 export type JobState = "ok" | "late" | "never";
 export type JobsStatus = {
   ok: boolean;

@@ -65,6 +65,15 @@ const CARE_ICON =
 // The "needs extra care" note on a flagged draft. bodyHtml is trusted markup.
 export const careNote = (bodyHtml: string) => `<div class="care" role="note">${CARE_ICON}<div>${bodyHtml}</div></div>`;
 
+// A table of short values: the first cell of each row is its header. caption is read out, not shown. Cells are trusted
+// markup (escape any values in them); it scrolls sideways on a narrow screen.
+export const table = (caption: string, head: string[], rows: string[][]) =>
+  `<div class="table" tabindex="0" role="region" aria-label="${e(caption)}"><table><caption class="sr">${e(caption)}</caption><thead><tr>${head
+    .map((h) => (h ? `<th scope="col">${e(h)}</th>` : "<td></td>"))
+    .join("")}</tr></thead><tbody>${rows
+    .map(([first, ...rest]) => `<tr><th scope="row">${first}</th>${rest.map((c) => `<td>${c}</td>`).join("")}</tr>`)
+    .join("")}</tbody></table></div>`;
+
 // ---- navigation ---------------------------------------------------------------------------------------------------
 
 export const backLink = (href: string, text: string) =>

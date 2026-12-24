@@ -1,0 +1,325 @@
+// The operator dashboard's figures (SPEC FR-18). Runs against the Postgres in DATABASE_URL. Fake data only:
+// example.test addresses, 555-01xx numbers, made-up IDs.
+import { randomUUID } from "node:crypto";
+import { eq, inArray } from "drizzle-orm";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { db } from "../db/client";
+import * as s from "../db/schema";
+import { recordJobGaveUp, recordJobRun } from "../jobs/status";
+import { ALERT_ACTIONS } from "../notifications/operatorAlerts";
+import { loadDashboard } from "./dashboard";
+import { dashboardPage } from "./dashboardPage";
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+const NOW = new Date("2026-12-15T15:00:00Z");
+const ago = (ms: number) => new Date(NOW.getTime() - ms);
+
+const businessIds: string[] = [];
+let n = 0;
+async function location(status: (typeof s.businessStatus.enumValues)[number] = "live", name?: string) {
+  const [b] = await db
+    .insert(s.businesses)
+    .values({ name: name ?? `Dashboard Test ${++n}`, vertical: "plumbing", status })
+    .returning();
+  businessIds.push(b.id);
+  const [l] = await db
+    .insert(s.locations)
+    .values({ businessId: b.id, name: "Main St", timezone: "America/New_York", reviewLink: "https://g.page/r/t" })
+    .returning();
+  return { businessId: b.id, locationId: l.id, name: b.name };
+}
+
+type Req = Partial<typeof s.reviewRequests.$inferInsert>;
+async function request(locationId: string, over: Req = {}) {
+  const [{ businessId }] = await db
+    .select({ businessId: s.locations.businessId })
+    .from(s.locations)
+    .where(eq(s.locations.id, locationId));
+  const [c] = await db
+    .insert(s.customers)
+    .values({
+      locationId,
+      businessId,
+      name: "Pat Secret",
+      email: `pat${++n}@example.test`,
+      normalizedEmail: `pat${n}@example.test`,
+    })
+    .returning();
+  const [v] = await db
+    .insert(s.visits)
+    .values({ locationId, customerId: c.id, visitAt: ago(40 * DAY), source: "csv", externalVisitId: randomUUID() })
+    .returning();
+  const [r] = await db
+    .insert(s.reviewRequests)
+    .values({ visitId: v.id, scheduledFor: ago(HOUR), channel: "email", attempt: 1, ...over })
+    .returning();
+  return r.id;
+}
+
+async function draft(locationId: string, status: (typeof s.draftStatus.enumValues)[number], createdAt = ago(HOUR)) {
+  const [r] = await db
+    .insert(s.reviews)
+    .values({
+      locationId,
+      googleReviewId: `dash-${randomUUID()}`,
+      rating: 5,
+      text: "Secret review text",
+      reviewerName: "Sam Secret",
+      fetchedAt: ago(HOUR),
+    })
+    .returning();
+  await db.insert(s.replyDrafts).values({
+    reviewId: r.id,
+    locationId,
+    draftText: "Secret reply text",
+    status,
+    model: "fake",
+    promptVersion: 1,
+    createdAt,
+  });
+  return r.id;
+}
+
+const audit = (locationId: string, entity: string, entityId: string, action: string, detail: string | null, at: Date) =>
+  db.insert(s.auditLog).values({ locationId, entity, entityId, action, actor: "test", detail, at });
+
+const load = () => loadDashboard(NOW);
+const businessIn = (d: Awaited<ReturnType<typeof load>>, id: string) => d.businesses.find((b) => b.id === id);
+const problemsFor = (d: Awaited<ReturnType<typeof load>>, locationId: string) =>
+  d.problems.flatMap((p) => p.items.filter((i) => i.includes(locationId)).map((i) => `${p.title} | ${i}`));
+
+beforeAll(() => migrate(db, { migrationsFolder: "./drizzle" }));
+afterAll(async () => {
+  if (businessIds.length) await db.delete(s.businesses).where(inArray(s.businesses.id, businessIds));
+  await db.delete(s.jobRuns).where(inArray(s.jobRuns.name, ["gave-up/reviews", "gave-up/purge"]));
+});
+
+describe("queue", () => {
+  it("counts scheduled and due requests, drafts with the owner and approved replies, per location", async () => {
+    const l = await location();
+    await request(l.locationId, { scheduledFor: ago(3 * HOUR) });
+    await request(l.locationId, { scheduledFor: ago(HOUR) });
+    await request(l.locationId, { scheduledFor: new Date(NOW.getTime() + HOUR) });
+    await request(l.locationId, { status: "skipped", skipReason: "stale" });
+    await draft(l.locationId, "awaiting_owner");
+    await draft(l.locationId, "held", ago(49 * HOUR)); // overdue after 48 hours
+    await draft(l.locationId, "approved");
+    await draft(l.locationId, "approved");
+    await draft(l.locationId, "rejected");
+    const other = await location();
+
+    const d = await load();
+    expect(businessIn(d, l.businessId)!.locations).toMatchObject([
+      {
+        id: l.locationId,
+        queue: {
+          scheduled: 3,
+          due: 2,
+          oldestDue: ago(3 * HOUR),
+          draftsWaiting: 2,
+          draftsOverdue: 1,
+          repliesApproved: 2,
+        },
+      },
+    ]);
+    expect(businessIn(d, other.businessId)!.locations[0].queue).toEqual({
+      scheduled: 0,
+      due: 0,
+      oldestDue: null,
+      draftsWaiting: 0,
+      draftsOverdue: 0,
+      repliesApproved: 0,
+    });
+  });
+
+  it("lists a business with no location, and leaves out offboarded ones", async () => {
+    const [b] = await db.insert(s.businesses).values({ name: "Dashboard Empty", vertical: "hvac" }).returning();
+    businessIds.push(b.id);
+    const gone = await location("offboarded");
+    const d = await load();
+    expect(businessIn(d, b.id)).toMatchObject({ name: "Dashboard Empty", status: "onboarding", locations: [] });
+    expect(businessIn(d, gone.businessId)).toBeUndefined();
+  });
+
+  it("flags a set-up sheet that has not been read for an hour, not one still being set up", async () => {
+    const [stale, fresh, unfinished, unread] = [await location(), await location(), await location(), await location()];
+    for (const [l, lastReadAt, ready] of [
+      [stale, ago(2 * HOUR), true],
+      [fresh, ago(HOUR / 2), true],
+      [unfinished, null, false],
+      [unread, null, true], // just saved: not late
+    ] as const) {
+      const [a] = await db
+        .insert(s.consentAttestations)
+        .values({
+          businessId: l.businessId,
+          signedAt: ago(DAY),
+          documentRef: "doc-1",
+          listDescription: "signed estimates",
+        })
+        .returning();
+      await db.insert(s.sheetSources).values({
+        locationId: l.locationId,
+        sheetId: "sheet",
+        lastReadAt,
+        ...(ready ? { attestationId: a.id, consentWordingVersion: "v1" } : {}),
+      });
+    }
+    const d = await load();
+    const sheet = (l: { businessId: string }) => businessIn(d, l.businessId)!.locations[0].sheet;
+    expect(sheet(stale)).toEqual({ lastReadAt: ago(2 * HOUR), late: true });
+    expect(sheet(fresh)).toEqual({ lastReadAt: ago(HOUR / 2), late: false });
+    expect(sheet(unfinished)).toBeNull();
+    expect(sheet(unread)).toEqual({ lastReadAt: null, late: false });
+  });
+});
+
+describe("send counts", () => {
+  it("counts sends, clicks and opt-outs in the last 7 and 30 days", async () => {
+    const l = await location();
+    const sent = (sentAt: Date, over: Req = {}) => request(l.locationId, { status: "sent", sentAt, ...over });
+    await sent(ago(DAY), { channel: "sms", clickedAt: ago(HOUR) });
+    await sent(ago(2 * DAY));
+    await sent(ago(3 * DAY), { attempt: 2 });
+    await sent(ago(20 * DAY), { channel: "sms", clickedAt: ago(19 * DAY) });
+    await sent(ago(31 * DAY));
+    await request(l.locationId, { status: "failed" });
+    for (const [i, createdAt] of [ago(DAY), ago(10 * DAY), ago(40 * DAY)].entries())
+      await db.insert(s.suppressionList).values({
+        locationId: l.locationId,
+        channel: "email",
+        address: `out${i}-${l.locationId}@example.test`,
+        source: "test",
+        createdAt,
+      });
+    const { sent: figures } = businessIn(await load(), l.businessId)!.locations[0];
+    expect(figures.days7).toEqual({ requests: 2, reminders: 1, texts: 1, emails: 2, clicks: 1, optOuts: 1 });
+    expect(figures.days30).toEqual({ requests: 3, reminders: 1, texts: 2, emails: 2, clicks: 2, optOuts: 2 });
+  });
+});
+
+describe("problems", () => {
+  it("keeps showing a failed send after the operator was emailed about it, for 7 days", async () => {
+    const l = await location();
+    const [recent, old] = [randomUUID(), randomUUID()];
+    const detail = "attempt=1;channel=sms;error=provider_rejected";
+    await audit(l.locationId, "review_request", recent, "failed", detail, ago(DAY));
+    await audit(l.locationId, "review_request", recent, ALERT_ACTIONS.send_failed, null, ago(DAY - HOUR));
+    await audit(l.locationId, "review_request", old, "failed", detail, ago(8 * DAY));
+    const found = problemsFor(await load(), l.locationId);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("1 send (text, refused by the provider)");
+  });
+
+  it("keeps showing Google access that stopped working until it is fixed", async () => {
+    const l = await location();
+    const [t] = await db
+      .insert(s.oauthTokens)
+      .values({ locationId: l.locationId, encryptedRefreshToken: "x", scopes: ["x"], status: "refresh_failed" })
+      .returning();
+    await audit(l.locationId, "location", l.locationId, "review_poll_failed", "code=token_revoked", ago(20 * DAY));
+    await audit(l.locationId, "oauth_token", t.id, ALERT_ACTIONS.token_expired, null, ago(20 * DAY));
+    expect(problemsFor(await load(), l.locationId)).toEqual([expect.stringContaining("Google access stopped working")]);
+  });
+
+  it("shows failed review checks by code and reviews the model could not draft for", async () => {
+    const l = await location();
+    for (const h of [1, 2, 3])
+      await audit(l.locationId, "location", l.locationId, "review_poll_failed", "code=timeout", ago(h * HOUR));
+    const review = randomUUID();
+    for (const h of [1, 2])
+      await audit(
+        l.locationId,
+        "review",
+        review,
+        "draft_failed",
+        `reason=refused;model=m;prompt_version=${h}`, // one review, whatever the prompt version
+        ago(h * HOUR),
+      );
+    // This one failed once, then got its draft on a later run.
+    const drafted = await draft(l.locationId, "awaiting_owner");
+    await audit(l.locationId, "review", drafted, "draft_failed", "reason=refused;model=m", ago(2 * HOUR));
+    const found = problemsFor(await load(), l.locationId);
+    expect(found).toEqual([
+      expect.stringMatching(/^Review checks that failed \| .*: 3 failed checks \(timeout\)/),
+      expect.stringMatching(/^Reply drafts that failed \| .*: 1 review \(refused\)/),
+    ]);
+  });
+
+  it("shows a review check that stopped, and a failed owner email, after the operator was emailed", async () => {
+    const l = await location();
+    await db
+      .update(s.locations)
+      .set({ googleLocationId: `dash-${l.locationId}`, googleConnectedAt: ago(5 * DAY) })
+      .where(eq(s.locations.id, l.locationId));
+    await db
+      .insert(s.oauthTokens)
+      .values({ locationId: l.locationId, encryptedRefreshToken: "x", scopes: ["x"], status: "active" });
+    await audit(l.locationId, "location", l.locationId, ALERT_ACTIONS.review_check_stale, "hours=3", ago(4 * DAY));
+    const email = "kind=digest;period=2026-12-14";
+    await audit(l.locationId, "location", l.locationId, "owner_email_failed", `${email};error=timeout`, ago(DAY));
+    await audit(l.locationId, "location", l.locationId, ALERT_ACTIONS.owner_email_failed, email, ago(DAY));
+    const found = problemsFor(await load(), l.locationId);
+    expect(found).toEqual([
+      expect.stringContaining("never checked successfully"),
+      expect.stringContaining("daily digest for 2026-12-14, 1 failed attempt (timeout). Retried on every run."),
+    ]);
+  });
+
+  it("shows a send with no recorded outcome, not one that was recorded", async () => {
+    const l = await location();
+    const lost = await request(l.locationId, { status: "sent", sentAt: ago(DAY) });
+    await audit(l.locationId, "review_request", lost, ALERT_ACTIONS.send_unrecorded, "channel=email", ago(DAY));
+    const fine = await request(l.locationId, { status: "sent", sentAt: ago(DAY) });
+    await audit(l.locationId, "review_request", fine, "sent", "attempt=1", ago(DAY));
+    const found = problemsFor(await load(), l.locationId);
+    expect(found).toEqual([expect.stringContaining(`(request ${lost})`)]);
+  });
+
+  it("does not repeat a refused Google token as failed review checks", async () => {
+    const l = await location();
+    await audit(l.locationId, "location", l.locationId, "review_poll_failed", "code=token_revoked", ago(HOUR));
+    expect(problemsFor(await load(), l.locationId)).toEqual([]);
+  });
+
+  it("leaves offboarded businesses out", async () => {
+    const l = await location("offboarded");
+    await audit(l.locationId, "location", l.locationId, "review_poll_failed", "code=timeout", ago(HOUR));
+    await audit(l.locationId, "review_request", randomUUID(), "failed", "channel=sms;error=x", ago(HOUR));
+    expect(problemsFor(await load(), l.locationId)).toEqual([]);
+  });
+});
+
+describe("jobs", () => {
+  it("shows each job's last run, and a job that gave up for 7 days", async () => {
+    await recordJobRun("reviews", false, db, ago(HOUR / 4));
+    await recordJobGaveUp("reviews", db, ago(HOUR / 4));
+    await recordJobGaveUp("purge", db, ago(8 * DAY));
+    const d = await load();
+    const job = (name: string) => d.jobs.find((j) => j.name === name)!;
+    expect(d.jobs.map((j) => j.name)).not.toContain("gave-up/reviews");
+    expect(job("reviews").gaveUpAt).toEqual(ago(HOUR / 4));
+    expect(job("purge").gaveUpAt).toBeNull();
+  });
+});
+
+describe("page", () => {
+  it("escapes names and carries no customer, review or reply content", async () => {
+    const l = await location("live", "Dashboard <b>Air</b>");
+    await request(l.locationId, { scheduledFor: ago(HOUR) });
+    await draft(l.locationId, "awaiting_owner");
+    const body = await dashboardPage(await load()).text();
+    expect(body).toContain("Dashboard &lt;b&gt;Air&lt;/b&gt;");
+    expect(body).not.toContain("<b>Air</b>");
+    expect(body).not.toMatch(/Secret|@example\.test/);
+  });
+
+  it("says so when there is nothing to show", async () => {
+    const d = await load();
+    const body = await dashboardPage({ ...d, businesses: [], problems: [] }).text();
+    expect(body).toContain("No businesses yet.");
+    expect(body).toContain("No problems in the last 7 days.");
+  });
+});
