@@ -23,6 +23,7 @@ import { DELETION_SOURCE, withDeletionMark } from "../optout/deletionBlock";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
 import type { Fields } from "./businesses";
+import { operatorToday } from "./fields";
 
 export const REQUESTED_BY = ["customer", "business"] as const;
 export type RequestedBy = (typeof REQUESTED_BY)[number];
@@ -39,9 +40,6 @@ export const deletionValues = (f?: Fields): DeletionValues => ({
   requestedBy: f?.get("requestedBy") ?? "",
 });
 
-// The operator works in New York, so "today" is the date there.
-const today = (now: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(now);
-
 export function parseDeletionInput(
   f: Fields,
   now = new Date(),
@@ -56,7 +54,7 @@ export function parseDeletionInput(
   const receivedOn = f.get("receivedOn").trim();
   if (!z.iso.date().safeParse(receivedOn).success || receivedOn < "2000")
     errors.receivedOn = "Enter the date the request was received, as YYYY-MM-DD.";
-  else if (receivedOn > today(now)) errors.receivedOn = "The date can't be in the future.";
+  else if (receivedOn > operatorToday(now)) errors.receivedOn = "The date can't be in the future.";
   const requestedBy = REQUESTED_BY.find((r) => r === f.get("requestedBy"));
   if (!requestedBy) errors.requestedBy = "Choose who sent the request.";
   if (Object.keys(errors).length) return { ok: false, errors };

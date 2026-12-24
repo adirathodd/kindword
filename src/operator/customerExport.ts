@@ -33,6 +33,7 @@ import {
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
 import type { Fields } from "./businesses";
+import { operatorToday } from "./fields";
 
 export const EXPORT_COLUMNS = [
   "location",
@@ -70,7 +71,7 @@ export function parseDataRequest(
   // An impossible date such as 2026-02-30 is invalid or rolls over to another day.
   if (!day || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== requestedOn || requestedOn < "2000")
     errors.requestedOn = "Enter the date the business asked, as YYYY-MM-DD.";
-  else if (day > now) errors.requestedOn = "The date can't be in the future.";
+  else if (requestedOn > operatorToday(now)) errors.requestedOn = "The date can't be in the future.";
   const requestedBy = cleanLine(f.get("requestedBy")); // plain text, 1 to 200 characters on one line
   if (!requestedBy) errors.requestedBy = `Enter who asked: 1 to ${REQUESTED_BY_MAX} characters on one line.`;
   if (f.get("confirm") !== "yes") errors.confirm = confirmError;

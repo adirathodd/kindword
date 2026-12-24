@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { db } from "../db/client";
 import * as s from "../db/schema";
 import type { EmailMessage, EmailProvider } from "../email/provider";
+import { ResendSendError } from "../email/resend";
 import { sendRepliesToPostEmail } from "./repliesToPost";
 
 const BASE = "https://app.example.test";
@@ -166,6 +167,25 @@ describe("sendRepliesToPostEmail", () => {
     expect(await sendRows()).toEqual([]);
     expect((await run(email, dec(10, "14:30"))).sent).toBe(1);
     expect(email.sent[0].idempotencyKey).toBe(`operator-replies-to-post/${YEAR}-12-10`);
+  });
+
+  it("counts the day as sent when Resend says this day's email already went out with other content", async () => {
+    await waiting();
+    let tries = 0;
+    const refusing = (code: string): EmailProvider => ({
+      async send() {
+        tries++;
+        throw new ResendSendError(409, code, true);
+      },
+    });
+    const go = (code: string, now = NOW) =>
+      sendRepliesToPostEmail({ email: refusing(code), operatorEmail: OPERATOR, baseUrl: BASE, now });
+    await expect(go("concurrent_idempotent_requests")).rejects.toThrow("409"); // still in flight: try again
+    expect(await sendRows()).toEqual([]);
+    await go("invalid_idempotent_request");
+    expect(await sendRows()).toHaveLength(1);
+    await go("invalid_idempotent_request", dec(10, "14:30"));
+    expect(tries).toBe(2);
   });
 
   it("sends nothing when no reply is waiting", async () => {

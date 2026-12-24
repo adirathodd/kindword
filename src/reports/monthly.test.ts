@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, 
 import { db } from "../db/client";
 import * as s from "../db/schema";
 import type { EmailMessage, EmailProvider } from "../email/provider";
+import { ResendSendError } from "../email/resend";
 import {
   GoogleReviewsError,
   type GoogleReview,
@@ -466,6 +467,17 @@ describe("sendMonthlyReports", () => {
     await run(new Date(NOW.getTime() + HOUR));
     expect(to(email, t.locationId)).toHaveLength(1);
     expect(await sentAudit(t.locationId)).toHaveLength(1);
+  });
+
+  it("counts the month as sent when Resend says its report already went out with other content", async () => {
+    const t = await tenant();
+    await request(t, { attempt: 1, sentAt: NOV("05T15:00:00Z") });
+    vi.spyOn(email, "send").mockRejectedValue(new ResendSendError(409, "invalid_idempotent_request", true));
+    await run();
+    vi.restoreAllMocks();
+    expect(await sentAudit(t.locationId)).toHaveLength(1);
+    await run(new Date(NOW.getTime() + HOUR));
+    expect(to(email, t.locationId)).toHaveLength(0);
   });
 
   it("two runs at once send one report", async () => {

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, 
 import { db } from "../db/client";
 import * as s from "../db/schema";
 import type { EmailMessage, EmailProvider } from "../email/provider";
+import { ResendSendError } from "../email/resend";
 import {
   DIGEST_HOUR,
   localDayAndHour,
@@ -248,6 +249,27 @@ describe("sendDailyDigests", () => {
     expect(to(email, okLoc)).toHaveLength(1);
   });
 
+  it("counts the day as sent when a lost answer is followed by a changed retry", async () => {
+    const loc = await tenant();
+    await draft(loc);
+    const all = new FakeResend();
+    const mine = { loseNext: true }; // only this location's answer is lost
+    const resend: EmailProvider = {
+      async send(m) {
+        if (m.idempotencyKey?.includes(loc)) [all.loseNext, mine.loseNext] = [mine.loseNext, false];
+        await all.send(m);
+      },
+    };
+    await sendDailyDigests({ email: resend, baseUrl: BASE, now: NOW });
+    expect(await audit(loc, "owner_digest_sent")).toHaveLength(0);
+    for (const h of [1, 2])
+      // the text says how long a reply has waited, so it differs every hour
+      await sendDailyDigests({ email: resend, baseUrl: BASE, now: new Date(NOW.getTime() + h * HOUR) });
+    expect(all.delivered.filter((m) => m.idempotencyKey?.includes(loc))).toHaveLength(1);
+    expect(await audit(loc, "owner_digest_sent")).toHaveLength(1);
+    expect(await audit(loc, "owner_email_failed")).toHaveLength(1); // the first try only
+  });
+
   it("sends once when two runs race", async () => {
     const loc = await tenant();
     await draft(loc);
@@ -298,7 +320,7 @@ class FakeResend implements EmailProvider {
     const earlier = this.seen.get(key);
     if (earlier !== undefined && earlier !== body) {
       this.refused++;
-      throw new Error("409 invalid_idempotent_request");
+      throw new ResendSendError(409, "invalid_idempotent_request", true);
     }
     if (earlier === undefined) {
       this.seen.set(key, body);

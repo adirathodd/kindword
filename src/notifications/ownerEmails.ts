@@ -20,7 +20,7 @@ import { createHash } from "node:crypto";
 import { and, asc, eq, inArray, isNull, lte, ne, notExists, sql } from "drizzle-orm";
 import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
 import { auditLog, businesses, locations, ownerAccounts, replyDrafts, reviews } from "../db/schema";
-import type { EmailMessage, EmailProvider } from "../email/provider";
+import { sendOncePerPeriod, type EmailMessage, type EmailProvider } from "../email/provider";
 import { escapeHtml as e } from "../ui/escape";
 import { OVERDUE_MS, WAITING_FOR_OWNER } from "../inbox/inbox";
 import { recordOwnerEmailFailure, utcDay } from "./sendFailures";
@@ -213,7 +213,7 @@ export async function sendDailyDigests(
           )
           .orderBy(asc(replyDrafts.createdAt));
         if (!drafts.length) return false; // the owner cleared the inbox since the first query
-        await deps.email.send(digestEmail(r, drafts, day, deps.baseUrl, now));
+        await sendOncePerPeriod(deps.email, digestEmail(r, drafts, day, deps.baseUrl, now));
         await tx.insert(auditLog).values({
           locationId: r.locationId,
           entity: "location",

@@ -9,6 +9,7 @@ import { auditLog, businesses, consentAttestations, locations } from "../db/sche
 import { importCsv, type ImportResult, type RowResult } from "../intake/importCsv";
 import type { OperatorSession } from "./auth";
 import type { Fields } from "./businesses";
+import { operatorToday } from "./fields";
 
 // About 2,500 rows. Each row is its own transaction, so this keeps one upload well inside the function time limit.
 export const MAX_CSV_BYTES = 250_000;
@@ -49,7 +50,7 @@ export function parseAttestationInput(
     signedAt.getUTCFullYear() < 2000
   )
     errors.signedAt = "Enter the date the owner signed, as YYYY-MM-DD.";
-  else if (signedAt > now) errors.signedAt = "The signing date can't be in the future.";
+  else if (raw > operatorToday(now)) errors.signedAt = "The signing date can't be in the future.";
   const documentRef = f.get("documentRef").trim();
   if (!documentRef || documentRef.length > MAX_REF || !oneLine(documentRef))
     errors.documentRef = `Enter the signed document's reference: 1 to ${MAX_REF} characters on one line.`;

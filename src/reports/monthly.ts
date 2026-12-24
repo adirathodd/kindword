@@ -23,7 +23,7 @@
 import { and, count, countDistinct, eq, exists, gte, isNotNull, isNull, lt, not, sql } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, locations, oauthTokens, reviewRequests, suppressionList, visits } from "../db/schema";
-import type { EmailMessage, EmailProvider } from "../email/provider";
+import { sendOncePerPeriod, type EmailMessage, type EmailProvider } from "../email/provider";
 import { GoogleReviewsError, type GoogleReview, type ReviewSource } from "../google/businessProfile";
 import { decryptRefreshToken } from "../google/tokenCrypto";
 import { escapeHtml as e } from "../ui/escape";
@@ -395,7 +395,7 @@ export async function sendMonthlyReports(
         if ((await alreadySent(tx, r.locationId, period.key)).length) return false;
         const own = await ownFigures(tx, r.locationId, period.start, period.end);
         if (google.kind === "not_connected" && !hasActivity(own)) return false; // nothing to report
-        await deps.email.send(monthlyReportEmail(r, period, own, google, deps.baseUrl));
+        await sendOncePerPeriod(deps.email, monthlyReportEmail(r, period, own, google, deps.baseUrl));
         await tx.insert(auditLog).values({
           locationId: r.locationId,
           entity: "location",
