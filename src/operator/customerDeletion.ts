@@ -192,21 +192,31 @@ async function deleteMatches(
       )
       .onConflictDoNothing()
       .returning({ id: suppressionList.id });
-    const theirs = and(
-      inArray(
-        suppressionList.locationId,
-        locs.map((l) => l.id),
-      ),
-      or(
-        phones.length ? and(eq(suppressionList.channel, "sms"), inArray(suppressionList.address, phones)) : undefined,
-        emails.length ? and(eq(suppressionList.channel, "email"), inArray(suppressionList.address, emails)) : undefined,
-      ),
-    );
+    const optOutsOf = (a: { phones: string[]; emails: string[] }) =>
+      and(
+        inArray(
+          suppressionList.locationId,
+          locs.map((l) => l.id),
+        ),
+        or(
+          a.phones.length
+            ? and(eq(suppressionList.channel, "sms"), inArray(suppressionList.address, a.phones))
+            : undefined,
+          a.emails.length
+            ? and(eq(suppressionList.channel, "email"), inArray(suppressionList.address, a.emails))
+            : undefined,
+        ),
+      );
     // An address that had already opted out keeps its row, its date and its source, and gets the mark added.
     const added = await tx
       .update(suppressionList)
       .set({ source: sql`${suppressionList.source} || ${withDeletionMark("")}` })
-      .where(and(theirs, sql`right(${suppressionList.source}, ${DELETION_SOURCE.length}) <> ${DELETION_SOURCE}`))
+      .where(
+        and(
+          optOutsOf({ phones, emails }),
+          sql`right(${suppressionList.source}, ${DELETION_SOURCE.length}) <> ${DELETION_SOURCE}`,
+        ),
+      )
       .returning({ id: suppressionList.id });
 
     const deleted = rows.length
@@ -222,10 +232,11 @@ async function deleteMatches(
       : [];
     // The request is recorded once per date and sender. ref is an opt-out row's ID: it tells two people's requests
     // apart without naming either. Someone already blocked who asks again gets a new row; a repeat submit does not.
+    // It comes from the addresses entered, not the ones found: a repeat submit no longer finds the customer's others.
     const [{ ref }] = await tx
       .select({ ref: sql<string>`min(${suppressionList.id}::text)` })
       .from(suppressionList)
-      .where(theirs);
+      .where(optOutsOf(contacts([], input)));
     const request = `received=${input.receivedOn};from=${input.requestedBy};ref=${ref}`;
     const recorded = await tx.$count(
       auditLog,

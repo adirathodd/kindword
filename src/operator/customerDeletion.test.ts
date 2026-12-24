@@ -206,6 +206,26 @@ describe("deleteCustomerOnRequest (FR-20)", () => {
     for (const secret of [p.phone, p.email, "Pat Example"]) expect(all).not.toContain(secret);
   });
 
+  it("a repeat submit writes nothing when only one of the customer's addresses was entered", async () => {
+    const b = await business("live", 2);
+    const p = person();
+    await upload(b, p);
+    // An earlier email opt-out whose ID sorts first: the repeat no longer finds this address through the customer.
+    await db.insert(s.suppressionList).values({
+      id: `00000000${crypto.randomUUID().slice(8)}`,
+      locationId: b.locs[0],
+      channel: "email",
+      address: p.email,
+      source: "customer_email",
+    });
+    const shown = (await findCustomer(b.id, input({ phone: p.phone }))).map((m) => m.id);
+    const submit = () => deleteCustomerOnRequest(SESSION, b.id, input({ phone: p.phone }), shown);
+    expect(await submit()).toEqual({ ok: true, deleted: 1 });
+    expect(await submit()).toEqual({ ok: true, deleted: 0 });
+    const requests = (await audits()).filter((a) => a.entityId === b.id && a.action === "customer_deletion_request");
+    expect(requests.map((a) => a.detail)).toEqual([expect.stringMatching(/;customers=1$/)]);
+  });
+
   it("records a later request for someone already blocked", async () => {
     const b = await business();
     const [p, q] = [person(), person()];
