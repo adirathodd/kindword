@@ -135,9 +135,34 @@ describe("privacy pages state the SPEC retention periods", () => {
 
   it("both pages carry the new versions", async () => {
     expect(SMS_TERMS_VERSION).toBe("2026-11-29-draft");
-    expect(TERMS_VERSION).toBe("2026-11-29-draft");
+    expect(TERMS_VERSION).toBe("2026-12-21-draft");
     expect(await (await get(privacyGet, live)).text()).toContain(`Version ${SMS_TERMS_VERSION}`);
     expect(await kwPrivacy().text()).toContain(`Version ${TERMS_VERSION}`);
+  });
+
+  // Each page's effective date moves with its own version: a Kindword terms change must not re-date the SMS pages.
+  it("the effective dates match the versions", async () => {
+    const body = async (fn: Handler) => (await get(fn, live)).text();
+    for (const page of [await body(termsGet), await body(privacyGet)])
+      expect(page).toContain("Effective November 29, 2026 (draft)");
+    for (const page of [await kwTerms().text(), await kwPrivacy().text()])
+      expect(page).toContain("Effective December 21, 2026 (draft)");
+  });
+});
+
+// SPEC FR-24, Flow 0 step 3 (S-5, D-7): only sending to customers waits for live. Imports, Google review reads and
+// owner emails happen during onboarding, so the terms accepted at sign-up must not deny them.
+describe("Kindword terms describe onboarding as the SPEC does", () => {
+  it("says nothing goes to customers before live, and what does happen during setup", async () => {
+    const body = await kwTerms().text();
+    expect(body).toContain(
+      "Nothing is sent to your customers until we finish setup with you and switch your business to live.",
+    );
+    expect(body).toContain(
+      "During setup we may load the customer lists you give us, read your Google reviews and email you about them",
+    );
+    expect(body).not.toMatch(/nothing is imported/i);
+    expect(body).toContain(`Version ${TERMS_VERSION}`);
   });
 });
 

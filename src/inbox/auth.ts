@@ -43,14 +43,25 @@ export function inboxBaseUrl(env: Record<string, string | undefined> = process.e
 export async function createSignInLink(
   locationId: string,
   opts: { baseUrl: string; now?: Date; accountId?: string },
-  db: Db = defaultDb,
+  db: Pick<Db, "transaction"> = defaultDb,
 ): Promise<{ url: string; ownerEmail: string; businessName: string; locationName: string; expiresAt: Date }> {
+  // One transaction, with the business row locked: an operator changing the owner email either waits and then ends
+  // this link too, or has finished and the link goes to the new address (src/operator/businesses.ts).
+  return db.transaction((tx) => createLinkIn(tx, locationId, opts));
+}
+
+async function createLinkIn(
+  db: Pick<Db, "select" | "insert">,
+  locationId: string,
+  opts: { baseUrl: string; now?: Date; accountId?: string },
+) {
   const now = opts.now ?? new Date();
   const [loc] = await db
     .select({ ownerEmail: businesses.ownerEmail, businessName: businesses.name, locationName: locations.name })
     .from(locations)
     .innerJoin(businesses, eq(businesses.id, locations.businessId))
-    .where(eq(locations.id, locationId));
+    .where(eq(locations.id, locationId))
+    .for("share", { of: businesses });
   if (!loc) throw new Error("Location not found");
   const ownerEmail = loc.ownerEmail?.trim().toLowerCase();
   if (!ownerEmail) throw new NoOwnerEmailError();
@@ -223,8 +234,13 @@ export async function signOut(
   return { fromAccount: row.openedFromAccount };
 }
 
-// Operator action: ends every session and unused sign-in link for the location (e.g. a leaked link, offboarding).
-export async function revokeOwnerSessions(locationId: string, opts: { now?: Date } = {}, db: Db = defaultDb) {
+// Operator action: ends every session and unused sign-in link for the location (e.g. a leaked link). The operator area
+// calls it for each of a business's locations (src/operator/ownerSignIns.ts). Returns how many it ended.
+export async function revokeOwnerSessions(
+  locationId: string,
+  opts: { now?: Date; actor?: string } = {},
+  db: Pick<Db, "update" | "insert"> = defaultDb,
+) {
   const now = opts.now ?? new Date();
   const rows = await db
     .update(ownerSessions)
@@ -244,7 +260,8 @@ export async function revokeOwnerSessions(locationId: string, opts: { now?: Date
         entity: "owner_session",
         entityId: r.id,
         action: "revoked",
-        actor: "operator",
+        actor: opts.actor ?? "operator",
+        at: now,
       })),
     );
   return rows.length;

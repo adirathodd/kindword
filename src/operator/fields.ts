@@ -9,7 +9,7 @@ export const prefixed = (f: Fields, prefix: string): Fields => ({
 
 // The confirmation after a redirect; only fixed messages, never echoed input.
 const SAVED: Record<string, string> = {
-  created: "Business added. It is in onboarding; nothing is sent until it is switched to live.",
+  created: "Business added. It is in onboarding; nothing is sent to customers until it is switched to live.",
   business: "Business saved.",
   location: "Location saved.",
   login: "Login linked. The owner now sees this business when signed in.",
@@ -18,6 +18,7 @@ const SAVED: Record<string, string> = {
   paused: "The business is paused. No review requests go out until you resume it.",
   offboarded:
     "The business is offboarded. Review requests and owner emails have stopped, and its data is deleted within 30 days.",
+  "signed-out": "Everyone is signed out of this business.",
   attestation: "Consent attestation recorded. Choose it when you upload this list.",
 };
 export const savedNotice = (key: string | null) => (key && Object.hasOwn(SAVED, key) ? SAVED[key] : null);

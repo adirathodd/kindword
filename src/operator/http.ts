@@ -20,9 +20,13 @@ import {
 } from "../ui/components";
 import { html, redirect } from "../ui/page";
 import { getOperatorSession, operatorConfigFromEnv, type OperatorSession } from "./auth";
+import type { RepliesWaiting } from "./manualPosts";
+import { repliesWaitingLine } from "./manualPostsPage";
 import {
   LANGUAGES,
   MAX_BUSINESS_NAME,
+  MAX_OWNER_EMAIL,
+  MAX_OWNER_NAME,
   VERTICALS,
   type BusinessInput,
   type Fields,
@@ -37,8 +41,10 @@ import {
   type UploadErrors,
   type UploadValues,
 } from "./intake";
-import { COLUMNS, type RowResult } from "../intake/importCsv";
+import { COLUMNS, MAX_ROW_ID, type RowResult } from "../intake/importCsv";
 import { statusSection, type StatusErrors } from "./statusSection";
+import { ownerSignInsSection } from "./ownerSignInsSection";
+import type { OwnerSignIns } from "./ownerSignIns";
 import { customerDataSection, type CustomerDataView } from "./customerDataSection";
 
 export const OPERATOR_COOKIE = "operator_session";
@@ -152,6 +158,7 @@ const emails = (list: string[], empty: string) =>
 
 export const businessListPage = (
   rows: { id: string; name: string; vertical: string; status: string; locations: number }[],
+  waiting: RepliesWaiting[] = [],
 ) =>
   page(
     200,
@@ -163,7 +170,7 @@ export const businessListPage = (
               (b) =>
                 `<article><a class="name" href="/operator/businesses/${e(b.id)}">${e(b.name)}</a><p class="meta">${statusChip(b.status)} · ${e(verticalLabel(b.vertical))} · ${b.locations === 1 ? "1 location" : `${b.locations} locations`}${
                   b.locations === 0 ? " (add one to finish setup)" : ""
-                }</p></article>`,
+                }</p>${repliesWaitingLine(waiting.filter((w) => w.businessId === b.id))}</article>`,
             )
             .join("")
         : '<p class="empty">No businesses yet.</p>'
@@ -171,7 +178,15 @@ export const businessListPage = (
     false,
   );
 
-type BizValues = { name: string; vertical: string; languages: string[]; toneNotes: string; approvedFacts: string };
+type BizValues = {
+  name: string;
+  vertical: string;
+  languages: string[];
+  toneNotes: string;
+  approvedFacts: string;
+  ownerName: string;
+  ownerEmail: string;
+};
 type LocValues = { name: string; reviewLink: string; timezone: string };
 type Errors<T> = Partial<Record<keyof T, string>>;
 
@@ -183,6 +198,8 @@ export const bizValues = (b?: Partial<BusinessInput> | null, f?: Fields): BizVal
         languages: f.all("languages"),
         toneNotes: f.get("toneNotes"),
         approvedFacts: f.get("approvedFacts"),
+        ownerName: f.get("ownerName"),
+        ownerEmail: f.get("ownerEmail"),
       }
     : {
         name: b?.name ?? "",
@@ -190,6 +207,8 @@ export const bizValues = (b?: Partial<BusinessInput> | null, f?: Fields): BizVal
         languages: b?.languages ?? ["en"],
         toneNotes: b?.toneNotes ?? "",
         approvedFacts: b?.approvedFacts ?? "",
+        ownerName: b?.ownerName ?? "",
+        ownerEmail: b?.ownerEmail ?? "",
       };
 export const locValues = (l?: Partial<LocationInput> | null, f?: Fields): LocValues =>
   f
@@ -242,7 +261,20 @@ function businessFields(v: BizValues, errors: Errors<BusinessInput> = {}) {
   })}${field("b-approvedFacts", "Approved facts", textArea("approvedFacts", v.approvedFacts, 2000), {
     hint: "The only business facts a reply may use, such as hours or the phone or email for taking a complaint offline.",
     error: errors.approvedFacts,
-  })}`;
+  })}${field(
+    "b-ownerName",
+    "Owner name (optional)",
+    textInput("ownerName", v.ownerName, ` maxlength="${MAX_OWNER_NAME}" autocomplete="off"`),
+    { error: errors.ownerName },
+  )}${field(
+    "b-ownerEmail",
+    "Owner email (optional)",
+    input("ownerEmail", "email", v.ownerEmail, ` maxlength="${MAX_OWNER_EMAIL}" autocomplete="off"`),
+    {
+      hint: "The daily digest, low-rating emails, monthly report and emailed sign-in links go here. Whoever reads this inbox can approve replies, so use a person the business has authorized. Left empty, none of these are sent. Changing it signs out anyone who signed in with a link sent to the old address; an owner login keeps its access.",
+      error: errors.ownerEmail,
+    },
+  )}`;
 }
 
 // id: a prefix that keeps this form's field IDs unique on the page; prefix: the field-name prefix ("location." on the
@@ -313,6 +345,7 @@ export type BusinessView = {
   id: string;
   status: string;
   logins: string[];
+  signIns: OwnerSignIns;
   locations: { id: string; name: string; reviewLink: string; timezone: string }[];
   attestations: Attestation[];
   customerData?: CustomerDataView; // offboarded only: shown on the read-only page (FR-20 deletion on request)
@@ -327,7 +360,7 @@ function readOnlyBusiness(b: BusinessView, biz: BizValues) {
   )}${row("Languages", languageLabels(biz.languages))}${row("Tone notes", biz.toneNotes)}${row(
     "Approved facts",
     biz.approvedFacts,
-  )}</dl></article><h2>Locations</h2>${
+  )}${row("Owner name", biz.ownerName)}${row("Owner email", biz.ownerEmail)}</dl></article><h2>Locations</h2>${
     b.locations
       .map(
         (l) =>
@@ -337,7 +370,7 @@ function readOnlyBusiness(b: BusinessView, biz: BizValues) {
           )}</dl></article>`,
       )
       .join("") || '<p class="empty">No locations.</p>'
-  }<h2>Owner logins</h2>${emails(b.logins, "None.")}${b.customerData ? customerDataSection(b.id, b.customerData) : ""}`;
+  }<h2>Owner logins</h2>${emails(b.logins, "None.")}${ownerSignInsSection(b.id, b.signIns, true)}${b.customerData ? customerDataSection(b.id, b.customerData) : ""}`;
 }
 
 // A form posted to an offboarded business: nothing changes, and the read-only page says why.
@@ -357,6 +390,7 @@ export const businessPage = (
     statusErrors?: StatusErrors;
     status?: number;
     attestation?: { values: AttestationValues; errors: AttestationErrors };
+    repliesWaiting?: RepliesWaiting[];
   } = {},
 ) => {
   const savedNotice = opts.notice ? notice(opts.notice) : "";
@@ -371,11 +405,15 @@ export const businessPage = (
         editing?.errors,
       )}<button type="submit">Save location</button></form><p><a href="/operator/businesses/${e(b.id)}/locations/${e(
         l.id,
+      )}/test-request">Send a test request</a> · <a href="/operator/businesses/${e(b.id)}/locations/${e(
+        l.id,
       )}/import">Upload customers from a CSV</a> · <a href="/operator/businesses/${e(b.id)}/locations/${e(
         l.id,
       )}/sheet">Read customers from a Google Sheet</a> · <a href="/operator/businesses/${e(b.id)}/locations/${e(
         l.id,
-      )}/reviews">Add a review by hand</a></p></article>`;
+      )}/reviews">Add a review by hand</a> · <a href="/operator/businesses/${e(b.id)}/locations/${e(
+        l.id,
+      )}/sms-number">Set the texting number</a></p></article>`;
     })
     .join("");
   return page(
@@ -384,7 +422,7 @@ export const businessPage = (
     `${savedNotice}${fieldErrors ? formError(FIX) : ""}${
       // A refused status change is reported at the top, where the page opens; the field error sits by the box.
       opts.statusErrors ? formError(opts.statusErrors.form ?? opts.statusErrors.confirm) : ""
-    }<p>${statusChip(b.status)}</p><form method="post" action="/operator/businesses/${e(b.id)}">${businessFields(
+    }<p>${statusChip(b.status)}</p>${repliesWaitingLine(opts.repliesWaiting ?? [])}<form method="post" action="/operator/businesses/${e(b.id)}">${businessFields(
       biz,
       opts.businessErrors,
     )}<button type="submit" class="primary">Save business</button></form><h2>Locations</h2>${
@@ -393,7 +431,7 @@ export const businessPage = (
       "new",
       opts.newLocation ?? locValues(),
       opts.newLocationErrors,
-    )}<button type="submit">Add location</button></form>${loginsSection(b, opts.link)}${attestationsSection(
+    )}<button type="submit">Add location</button></form>${loginsSection(b, opts.link)}${ownerSignInsSection(b.id, b.signIns)}${attestationsSection(
       b,
       opts.attestation,
     )}${statusSection(b, opts.statusErrors)}`,
@@ -458,6 +496,7 @@ const ROW_LABELS: Record<RowResult["reason"], string> = {
   duplicate_visit: "Skipped: this visit is already on file",
   attestation_invalid: "Rejected: the consent attestation does not belong to this business",
   missing_row_id: "Rejected: no row ID",
+  row_id_too_long: `Rejected: the row ID is longer than ${MAX_ROW_ID} characters`,
   invalid_phone: "Rejected: the phone number is not a valid US number",
   invalid_email: "Rejected: the email address is not valid",
   invalid_visit_time: "Rejected: the visit time is missing or not a date (use YYYY-MM-DD or M/D/YYYY)",

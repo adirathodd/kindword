@@ -10,6 +10,7 @@ import {
   requireOperator,
 } from "../../../../operator/http";
 import { savedNotice } from "../../../../operator/fields";
+import { repliesWaiting } from "../../../../operator/manualPosts";
 import { customerDataSummary } from "../../../../operator/customerData";
 
 export async function GET(req: Request, ctx: RouteContext<"/operator/businesses/[id]">) {
@@ -21,7 +22,10 @@ export async function GET(req: Request, ctx: RouteContext<"/operator/businesses/
       const d = await customerDataSummary(id);
       if (d) Object.assign(b, { customerData: { customers: d.customers } });
     }
-    return businessPage(b, bizValues(b), { notice: savedNotice(new URL(req.url).searchParams.get("saved")) });
+    return businessPage(b, bizValues(b), {
+      notice: savedNotice(new URL(req.url).searchParams.get("saved")),
+      repliesWaiting: await repliesWaiting(id),
+    });
   });
 }
 
