@@ -10,10 +10,11 @@
 //   opt-in with no consent_evidence row is kept 4 years after an opt-out texted to that location, whose confirmation
 //   (ours or Twilio's) goes out within CONFIRM_WINDOW_SECONDS of it and never later.
 // Idempotent: a rerun finds nothing left. Returns counts only.
-import { and, eq, gt, lte, notExists, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, lte, notExists, sql } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import { consentEvidence, smsOptIns, suppressionList } from "../db/schema";
 import { CONFIRM_WINDOW_SECONDS } from "../optout/confirmations";
+import { withDeletionMark } from "../optout/deletionBlock";
 
 export const CONSENT_RETENTION_YEARS = 4;
 
@@ -52,7 +53,7 @@ export async function purgeExpiredConsentEvidence(opts: { now?: Date } = {}, db:
                 eq(suppressionList.locationId, smsOptIns.locationId),
                 eq(suppressionList.channel, "sms"),
                 eq(suppressionList.address, smsOptIns.normalizedPhone),
-                eq(suppressionList.source, "customer_sms"),
+                inArray(suppressionList.source, ["customer_sms", withDeletionMark("customer_sms")]),
                 gt(suppressionList.createdAt, new Date(cutoff.getTime() - CONFIRM_WINDOW_SECONDS * 1000)),
               ),
             ),

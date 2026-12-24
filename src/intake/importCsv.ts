@@ -5,6 +5,7 @@ import Papa from "papaparse";
 import { z } from "zod";
 import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
 import { businesses, consentAttestations, consentMethod, customers, locations, visits } from "../db/schema";
+import { deletionRequested } from "../optout/deletionBlock";
 import { customerRetentionCutoff } from "../retention/customers";
 import { normalizePhone, parseTime } from "./normalize";
 
@@ -41,6 +42,7 @@ export type RowResult =
         | "no_contact"
         | "no_consent_no_email"
         | "contact_conflict"
+        | "deletion_requested"
         | "business_offboarded";
     };
 
@@ -221,6 +223,9 @@ export async function importRows(
           .where(eq(businesses.id, loc.businessId))
           .for("share");
         if (!biz || biz.status === "offboarded") return ["rejected", "business_offboarded"];
+        // FR-20 (decided 2026-12-23): a customer who asked this business for deletion is never added back. Checked on
+        // the phone even when it would be dropped, and under the lock the deletion takes.
+        if (await deletionRequested(loc.businessId, { phone, email }, tx)) return ["rejected", "deletion_requested"];
         // Match on the row's phone even when it will be dropped (used, never stored), so a person already on file
         // is not split into a second email-only customer and asked twice (FR-9).
         const matches = await tx
