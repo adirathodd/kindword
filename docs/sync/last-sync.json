@@ -3,22 +3,22 @@
   "synced_at": "2026-12-24, from about 05:46 UTC (scheduled)",
   "repository": "adirathodd/review-automation (GitHub API name: adirathodd/kindword)",
   "target_branch": "main",
-  "audited_sha": "d6e2ffbe6cea1976606463eb2ba6b243a028f367",
-  "main_moved_during_run": false,
+  "audited_sha": "2a4874b2873d9f5acb758844c70f5a72593103c5",
+  "main_moved_during_run": "yes: d6e2ffb -> 2a4874b (#188 merged); reviewed and included",
   "previous_sync": {
     "sync_id": "sync-2026-12-06-07",
     "audited_sha": "163c328cd7633a370f8733d31916b3c51088ac2a",
     "status": "complete_with_documented_discrepancies",
     "pr": "#173 (merged as db7063f); reruns sync-2026-12-06-08 to sync-2026-12-24-01 made no changes (Notion log only)"
   },
-  "commits_reviewed": "163c328..d6e2ffb, 18 commits: #171, #172, #173, #176 to #181, #175, #149, #49, #182, #183, #184, #185 (migration 0025), #186, #187. Open PR #188 (re-read before each post) not used as evidence",
+  "commits_reviewed": "163c328..2a4874b, 19 commits: #171, #172, #173, #176 to #181, #175, #149, #49, #182, #183, #184, #185 (migration 0025), #186, #187, #188",
   "sources_of_truth": {
     "spec": "docs/SPEC.md and the Claude Doc https://claude.ai/artifact/2MP1j84JD2TXC7B8SwriPs, always kept in sync (D-1)",
     "status_and_priorities": "Notion: Kindword (v1.0), https://app.notion.com/p/420000200ba98170a686ee8e3cb40d3d",
     "sync_log": "Notion: SPEC sync log, https://app.notion.com/p/421000200ba9812c94dccabe099500f0",
     "doc_status": "No Claude Docs connector in this session; edits the Doc still needs: docs/sync/proposed-spec-changes.md"
   },
-  "evidence": "Code of the merged PRs read on main d6e2ffb. Tests run locally on Node 24 with Postgres 16: 1,208 of 1,208 pass in 73 files; prettier, eslint and next build pass. CI check green on d6e2ffb; the Migrate production DB run for #185 succeeded. No live Google, Twilio or Resend call",
+  "evidence": "Code of the merged PRs read on main 2a4874b. Tests run locally on Node 24 with Postgres 16: 1,208 of 1,208 passed at d6e2ffb. On this branch with 2a4874b merged, 2 of 3 full runs passed 1,213 of 1,213; the other failed one test (see bugs_on_main). prettier and eslint pass; next build passed at d6e2ffb. CI check green on 2a4874b; the Migrate production DB run for #185 succeeded. No live Google, Twilio or Resend call",
   "requirements_reviewed": "All Implementation status rows re-read. Rows touched by the merged PRs (FR-1, FR-2a, FR-5, FR-6, FR-8, FR-11 to FR-15, FR-17 to FR-20, FR-22, FR-23, Retention, Google least privilege) checked against the code; the other rows have no code change in their areas",
   "requirements": {
     "implemented": [
@@ -46,7 +46,7 @@
       "Retention (Security): the offboarding purge deletes location-level opt-outs and attestations that the 2026-12-23 decision (O-158-3) keeps for 5 and 4 years"
     ],
     "status_changes_since_last_sync": {
-      "FR-15": "Not implemented -> Partial (#181 by hand, #49 automatic, #187 failed posts). Missing: re-read before each post (#188 open), by-hand authorization check and daily email, a live check",
+      "FR-15": "Not implemented -> Partial (#181 by hand, #49 automatic, #187 failed posts). #188 re-reads each review before its post. Missing: by-hand authorization check and daily email, a live check",
       "FR-18": "Not implemented -> Implemented (#149, #187)",
       "FR-5": "Partial -> Implemented (not live-tested): nothing in the requirement is missing; the Week 1 live gate is tracked in Notion",
       "FR-17": "Partial -> Implemented (not live-tested): the last gap, O-53-1, is closed (reply_posted audit rows)",
@@ -54,15 +54,16 @@
       "Retention (Security)": "Implemented -> Partial: new owner decision not built",
       "FR-2a": "stays Partial; F-169-1 fixed by #171. Remaining: a live check with a real sheet"
     },
-    "bugs_on_main": []
+    "bugs_on_main": [
+      "Test only, intermittent: src/reviews/post.test.ts, stops posting as soon as the business is paused, failed once in 9 local runs (3 full, 6 of that file). Cause not confirmed; no product fault shown. Notion to-do added"
+    ]
   },
   "spec_changes": [
-    "Header and status sentence -> d6e2ffb",
-    "Status rows FR-1, FR-2, FR-2a, FR-5, FR-11, FR-17, FR-19, FR-20, Retention, Google least privilege",
+    "Header and status sentence -> 2a4874b",
+    "Status rows FR-1, FR-2, FR-2a, FR-5, FR-11, FR-15, FR-17, FR-19, FR-20, Retention, Google least privilege",
     "Data model reply_drafts row",
     "New open item: Draft-ready target with hourly review checks",
-    "No requirement text changed",
-    "Left for the next sync, because open #188 edits the same line: the FR-15 row's Missing list should also name the by-hand authorization check and daily email"
+    "No requirement text changed"
   ],
   "doc_edits_pending": "docs/sync/proposed-spec-changes.md",
   "notion_changes": "See the SPEC sync log entry sync-2026-12-24-02",
@@ -75,8 +76,7 @@
     "Export: do-not-contact mark, request record, unknown sends",
     "By-hand posting: authorization check and daily email",
     "Google connect: two lookups, pasted-review clean-up",
-    "Test text to the owner (after Twilio)",
-    "Re-read before each post (#188 open)"
+    "Test text to the owner (after Twilio)"
   ],
   "open_decisions": [
     "Employer check",
@@ -115,6 +115,6 @@
     "Lawyer checks listed under open_decisions"
   ],
   "status": "complete_with_documented_discrepancies",
-  "next_sync_starts_after": "d6e2ffbe6cea1976606463eb2ba6b243a028f367",
+  "next_sync_starts_after": "2a4874b2873d9f5acb758844c70f5a72593103c5",
   "reruns_at_same_sha": []
 }
