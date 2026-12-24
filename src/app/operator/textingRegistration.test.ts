@@ -4,6 +4,7 @@ import { eq, like } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { hashPassword } from "../../accounts/password";
+import { SMS_TERMS_VERSION } from "../../compliance/compliance";
 import { db } from "../../db/client";
 import * as s from "../../db/schema";
 import { runReviewRequestJobs } from "../../requests/requests";
@@ -128,7 +129,7 @@ it("shows the opt-in page's own consent wording and version, and says it is a dr
   expect(optIn).toContain(wording);
   const version = /<dt>Wording version<\/dt><dd>([^<]+)</.exec(body)![1];
   expect(optIn).toContain(`Wording version ${version}`);
-  expect(body.includes("still a draft")).toBe(version.endsWith("-draft"));
+  expect(body.includes("still a draft")).toBe([version, SMS_TERMS_VERSION].some((v) => v.endsWith("-draft")));
 });
 
 it("shows the request and reminder exactly as they are sent, in both languages", async () => {
@@ -140,14 +141,14 @@ it("shows the request and reminder exactly as they are sent, in both languages",
 
   // The same business really sends: one English and one Spanish customer, the request and then the reminder.
   await db.update(s.businesses).set({ status: "live" }).where(eq(s.businesses.id, id));
-  await db.update(s.locations).set({ smsNumber: "+12015550180" }).where(eq(s.locations.id, locationId));
+  await db.update(s.locations).set({ smsNumber: "+12015550193" }).where(eq(s.locations.id, locationId));
   const visitAt = new Date("2026-12-01T15:00:00Z"); // 10 a.m. in New York
   const [att] = await db
     .insert(s.consentAttestations)
     .values({ businessId: id, signedAt: visitAt, documentRef: "ATT-R", listDescription: "Web form." })
     .returning();
   for (const [i, language] of ["en", "es"].entries()) {
-    const phone = `+1201555018${i + 1}`;
+    const phone = `+1201555019${i + 4}`;
     const [c] = await db
       .insert(s.customers)
       .values({
@@ -169,7 +170,7 @@ it("shows the request and reminder exactly as they are sent, in both languages",
   }
   const sent: string[] = [];
   const providers = {
-    sms: { send: async (from: string, _to: string, body: string) => void (from === "+12015550180" && sent.push(body)) },
+    sms: { send: async (from: string, _to: string, body: string) => void (from === "+12015550193" && sent.push(body)) },
     email: { send: async () => {} },
   } as unknown as Parameters<typeof runReviewRequestJobs>[0];
   const config = { baseUrl: BASE, postalAddress: "1 Test St" };

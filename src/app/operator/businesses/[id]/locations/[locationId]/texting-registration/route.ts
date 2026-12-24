@@ -1,4 +1,4 @@
-// The operator reads what a location's 10DLC campaign needs (SPEC FR-23, Flow 1 step 2; see
+// The operator reads what the 10DLC campaign needs from a location (SPEC FR-23, Flow 1 step 2; see
 // src/operator/textingRegistrationPage.ts). A location of another business is not found; an offboarded business shows
 // its read-only page, because its public pages are gone.
 import { loadProgram } from "../../../../../../../compliance/compliance";
