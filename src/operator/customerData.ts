@@ -8,6 +8,7 @@
 // - suppression_list: an opt-out must keep blocking every future send (FR-8); deleting never lifts one.
 // - consent_evidence: proof of consent for every number we texted, kept 4 years after the last text (D-13).
 // - sms_opt_ins (opt-in page sign-ups) and consent_attestations: consent records, deleted with the business at day 29.
+// - customer_data_exports: when a copy was asked for and by whom; deleted with the business at day 29.
 // - audit_log: IDs and actions only (FR-19).
 // Everything else (reviews, drafts, locations, the business itself) still goes with the offboarding purge.
 //
@@ -19,15 +20,16 @@ import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, businesses, customers, locations } from "../db/schema";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
+import { listExports, type ExportRecord } from "./customerExport";
 
 const BATCH = 500;
 
 // One batch's outcome: stopped (business gone or no longer offboarded), or how many were deleted.
 type Batch = { stop: "no_business" | "not_offboarded" } | { deleted: number; full: boolean };
 
-export type CustomerDataSummary = { status: string; customers: number };
+export type CustomerDataSummary = { status: string; customers: number; exports: ExportRecord[] };
 
-// How many customer rows a business still holds, or null for an unknown business.
+// How many customer rows a business still holds and the copies downloaded so far, or null for an unknown business.
 export async function customerDataSummary(businessId: string, db: Db = defaultDb): Promise<CustomerDataSummary | null> {
   if (!UUID_RE.test(businessId)) return null;
   const [b] = await db.select({ status: businesses.status }).from(businesses).where(eq(businesses.id, businessId));
@@ -36,7 +38,7 @@ export async function customerDataSummary(businessId: string, db: Db = defaultDb
     .select({ n: sql<number>`count(*)::int` })
     .from(customers)
     .where(eq(customers.businessId, businessId));
-  return { status: b.status, customers: n };
+  return { status: b.status, customers: n, exports: await listExports(businessId, db) };
 }
 
 export type DeleteCustomerDataResult =

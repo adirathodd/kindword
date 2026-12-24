@@ -172,6 +172,8 @@ describe("customer data on an offboarded business (FR-20)", () => {
   });
 });
 
+const ASKED = { confirm: "yes", requestedOn: "2026-01-05", requestedBy: "Dana <Owner>" };
+
 describe("exporting an offboarded business's customer data (FR-20)", () => {
   it("downloads a CSV after the ticked box, uncached, and changes nothing", async () => {
     const cookie = await signedIn();
@@ -179,7 +181,7 @@ describe("exporting an offboarded business's customer data (FR-20)", () => {
     const page = await (await business.GET(get(cookie), ctx({ id }))).text();
     expect(page).toContain(`action="/operator/businesses/${id}/customer-data/export"`);
 
-    const res = await customerExport.POST(post({ confirm: "yes" }, { cookie }), ctx({ id }));
+    const res = await customerExport.POST(post(ASKED, { cookie }), ctx({ id }));
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("text/csv; charset=utf-8");
     expect(res.headers.get("content-disposition")).toMatch(/^attachment; filename="customer-data-[\d-]{10}\.csv"$/);
@@ -188,22 +190,39 @@ describe("exporting an offboarded business's customer data (FR-20)", () => {
     expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]); // Excel reads the file as UTF-8
     expect(bytes.toString().trim().split("\r\n")).toHaveLength(3); // header and two customers
     expect(await stored(id)).toBe(2);
+    // The page then lists the copy, with who asked and when, escaped.
+    const after = await (await business.GET(get(cookie), ctx({ id }))).text();
+    expect(after).toContain("Copies downloaded");
+    expect(after).toContain("Dana &lt;Owner&gt;");
+    expect(after).toContain("2026-01-05");
   });
 
-  it("refuses without the ticked box (400), with the error on the export form only", async () => {
+  it("refuses without the ticked box (400), keeping what was typed, with the error on the export form only", async () => {
     const cookie = await signedIn();
     const id = await businessWith("offboarded", 1);
-    const res = await customerExport.POST(post({}, { cookie }), ctx({ id }));
+    const res = await customerExport.POST(post({ ...ASKED, confirm: "" }, { cookie }), ctx({ id }));
     expect(res.status).toBe(400);
     const body = await res.text();
     expect(body).toContain("Tick the box to confirm the business asked for a copy.");
     expect(body.match(/aria-invalid="true"/g)).toHaveLength(1);
+    expect(body).toContain('value="Dana &lt;Owner&gt;"');
+    expect(body).toContain('value="2026-01-05"');
     expect(body).not.toContain("custdata-route-");
+  });
+
+  it("refuses without the date and the name (400), with an error under each", async () => {
+    const cookie = await signedIn();
+    const id = await businessWith("offboarded", 1);
+    const res = await customerExport.POST(post({ confirm: "yes" }, { cookie }), ctx({ id }));
+    expect(res.status).toBe(400);
+    const body = await res.text();
+    expect(body).toContain('id="customer-export-on-error"');
+    expect(body).toContain('id="customer-export-by-error"');
   });
 
   it("refuses other statuses (409), unknown businesses (404), signed-out and cross-site posts", async () => {
     const cookie = await signedIn();
-    const yes = { confirm: "yes" };
+    const yes = ASKED;
     for (const status of ["onboarding", "live", "paused"] as const) {
       const res = await customerExport.POST(post(yes, { cookie }), ctx({ id: await businessWith(status, 1) }));
       expect(res.status).toBe(409);
@@ -220,7 +239,7 @@ describe("exporting an offboarded business's customer data (FR-20)", () => {
   it("goes back to the page when nothing is stored", async () => {
     const cookie = await signedIn();
     const id = await businessWith("offboarded", 0);
-    const res = await customerExport.POST(post({ confirm: "yes" }, { cookie }), ctx({ id }));
+    const res = await customerExport.POST(post(ASKED, { cookie }), ctx({ id }));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe(`/operator/businesses/${id}#customer-data`);
   });

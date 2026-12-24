@@ -26,7 +26,7 @@ export async function GET(req: Request, ctx: RouteContext<"/operator/businesses/
     if (!b) return notFound();
     if (b.status === "offboarded") {
       const d = await customerDataSummary(id);
-      if (d) Object.assign(b, { customerData: { customers: d.customers } });
+      if (d) Object.assign(b, { customerData: d });
     }
     return businessPage(b, bizValues(b), {
       notice: savedNotice(new URL(req.url).searchParams.get("saved")),

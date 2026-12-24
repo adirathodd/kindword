@@ -1,5 +1,5 @@
 // Runs against the Postgres in DATABASE_URL. Fake data only: example.test emails, 555-01xx numbers.
-import { and, eq, inArray, like } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 import Papa from "papaparse";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -7,7 +7,7 @@ import { db } from "../db/client";
 import * as s from "../db/schema";
 import { customerDataSummary, deleteCustomerDataOnRequest } from "./customerData";
 import { customerDataSection } from "./customerDataSection";
-import { EXPORT_COLUMNS, exportCustomerData } from "./customerExport";
+import { EXPORT_COLUMNS, exportCustomerData, listExports, parseExportRequest } from "./customerExport";
 
 const RUN = crypto.randomUUID().slice(0, 8);
 const SESSION = { sessionId: crypto.randomUUID() };
@@ -67,7 +67,14 @@ async function customer(b: Awaited<ReturnType<typeof business>>, locationId = b.
     .returning();
   const [rr] = await db
     .insert(s.reviewRequests)
-    .values({ visitId: v.id, scheduledFor: daysAgo(50), channel: "sms", attempt: 1, status: "sent" })
+    .values({
+      visitId: v.id,
+      scheduledFor: daysAgo(50),
+      channel: "sms",
+      attempt: 1,
+      status: "sent",
+      providerMessageId: `SM-${RUN}-${k}`,
+    })
     .returning();
   return { id: c.id, visitId: v.id, requestId: rr.id, phone, email, locationId };
 }
@@ -268,7 +275,7 @@ describe("customerDataSummary", () => {
     const b = await business("offboarded", 2);
     await customer(b, b.locs[0]);
     await customer(b, b.locs[1]);
-    expect(await customerDataSummary(b.id)).toEqual({ status: "offboarded", customers: 2 });
+    expect(await customerDataSummary(b.id)).toEqual({ status: "offboarded", customers: 2, exports: [] });
     expect(await customerDataSummary(crypto.randomUUID())).toBeNull();
     expect(await customerDataSummary("nope")).toBeNull();
   });
@@ -276,36 +283,64 @@ describe("customerDataSummary", () => {
 
 describe("customerDataSection", () => {
   it("offers deletion with a required confirmation while customers are stored", () => {
-    const h = customerDataSection("b-1", { customers: 3 });
+    const h = customerDataSection("b-1", { exports: [], customers: 3 });
     expect(h).toContain("3 customers are still stored");
     expect(h).toContain('action="/operator/businesses/b-1/customer-data"');
     expect(h).toMatch(/<input type="checkbox" name="confirm" value="yes" required/);
     expect(h).toContain("Delete customer data now");
     expect(h).not.toContain("aria-invalid");
-    expect(customerDataSection("b-1", { customers: 1 })).toContain("1 customer is still stored");
+    expect(customerDataSection("b-1", { exports: [], customers: 1 })).toContain("1 customer is still stored");
   });
 
   it("shows the error under the box", () => {
-    const h = customerDataSection("b-1", { customers: 1, error: "Tick the box." });
+    const h = customerDataSection("b-1", { exports: [], customers: 1, error: "Tick the box." });
     expect(h).toContain('aria-invalid="true"');
     expect(h).toContain('aria-describedby="customer-data-hint customer-data-error"');
     expect(h).toContain('<p class="field-error" id="customer-data-error">Tick the box.</p>');
   });
 
   it("says nothing is stored, with no form, once deleted", () => {
-    const h = customerDataSection("b-1", { customers: 0 });
+    const h = customerDataSection("b-1", { exports: [], customers: 0 });
     expect(h).toContain("No customer records are stored for this business.");
     expect(h).not.toContain("<form");
   });
 
   it("escapes the business ID", () => {
-    expect(customerDataSection('"><script>', { customers: 2 })).not.toContain('"><script>');
+    expect(customerDataSection('"><script>', { exports: [], customers: 2 })).not.toContain('"><script>');
+  });
+});
+
+const REQUEST = { requestedOn: "2026-12-20", requestedBy: "Dana Owner" };
+
+describe("parseExportRequest (FR-20)", () => {
+  const NOW = new Date("2026-12-24T15:00:00Z");
+  const parse = (v: Record<string, string>) => parseExportRequest({ get: (k) => v[k] ?? "", all: () => [] }, NOW);
+  const good = { confirm: "yes", requestedOn: "2026-12-24", requestedBy: "  Dana Owner " };
+
+  it("takes a ticked box, a date and a name", () => {
+    expect(parse(good)).toEqual({ ok: true, value: { requestedOn: "2026-12-24", requestedBy: "Dana Owner" } });
+  });
+
+  it("refuses a missing, impossible, very old or future date", () => {
+    for (const requestedOn of ["", "2026-02-30", "24/12/2026", "1999-12-31", "2026-12-25"]) {
+      const r = parse({ ...good, requestedOn });
+      expect(r.ok ? {} : Object.keys(r.errors)).toEqual(["requestedOn"]);
+    }
+  });
+
+  it("refuses a missing, long or many-line name, and an unticked box", () => {
+    for (const requestedBy of ["", "   ", "x".repeat(201), "a\nb"]) {
+      const r = parse({ ...good, requestedBy });
+      expect(r.ok ? {} : Object.keys(r.errors)).toEqual(["requestedBy"]);
+    }
+    const none = parse({});
+    expect(none.ok ? [] : Object.keys(none.errors).sort()).toEqual(["confirm", "requestedBy", "requestedOn"]);
   });
 });
 
 describe("exportCustomerData (FR-20)", () => {
   const exported = async (id: string) => {
-    const r = await exportCustomerData(SESSION, id, { confirmed: true });
+    const r = await exportCustomerData(SESSION, id, REQUEST);
     if (!r.ok) throw new Error(r.reason);
     return { ...r, rows: Papa.parse<Record<string, string>>(r.csv, { header: true }).data };
   };
@@ -337,6 +372,7 @@ describe("exportCustomerData (FR-20)", () => {
         channel: "sms",
         attempt: 2,
         status: "sent",
+        providerMessageId: `SM-${RUN}-reminder`,
       },
       {
         visitId: a.visitId,
@@ -373,6 +409,7 @@ describe("exportCustomerData (FR-20)", () => {
       evidence_ref: "estimate.pdf",
       texts_opted_out: "2026-07-05 10:00",
       emails_opted_out: "",
+      do_not_contact: "yes",
       visit_time: "2026-06-30 23:30",
       request_sent: "2026-07-01 10:00",
       reminder_sent: "2026-07-04 10:00",
@@ -381,6 +418,116 @@ describe("exportCustomerData (FR-20)", () => {
     });
     expect(Object.keys(rows[0])).toEqual([...EXPORT_COLUMNS]);
     expect(rows.map((r) => r.email)).not.toContain(other.email);
+  });
+
+  it("marks a customer who opted out anywhere as do not contact, without saying where or when", async () => {
+    const b = await business("offboarded", 2);
+    const platformText = await customer(b);
+    const platformEmail = await customer(b);
+    const here = await customer(b);
+    const clear = await customer(b);
+    const source = `custdata-${RUN}`;
+    await db.insert(s.suppressionList).values([
+      { locationId: null, channel: "sms", address: platformText.phone, source },
+      { locationId: null, channel: "email", address: platformEmail.email, source },
+      { locationId: here.locationId, channel: "sms", address: here.phone, source },
+      // Another location's opt-out alone says nothing about this one.
+      { locationId: b.locs[1], channel: "sms", address: clear.phone, source },
+    ]);
+    const { rows } = await exported(b.id);
+    const of = (c: { email: string }) => rows.find((r) => r.email === c.email)!;
+    for (const c of [platformText, platformEmail])
+      expect(of(c)).toMatchObject({ do_not_contact: "yes", texts_opted_out: "", emails_opted_out: "" });
+    expect(of(here).do_not_contact).toBe("yes");
+    expect(of(here).texts_opted_out).not.toBe("");
+    expect(of(clear).do_not_contact).toBe("");
+  });
+
+  it("shows a send whose outcome is unknown as unknown, and a definite failure as not sent", async () => {
+    const b = await business("offboarded");
+    const at = new Date("2026-07-01T14:00:00Z");
+    const base = { sentAt: null, providerMessageId: null };
+    const cases: [Partial<typeof s.reviewRequests.$inferInsert>, string][] = [
+      [{ ...base, status: "failed", outcomeUnknown: true }, "unknown"],
+      [{ ...base, status: "scheduled", maybeSentAt: at }, "unknown"],
+      [{ ...base, status: "skipped", skipReason: "opted_out", maybeSentAt: at }, "unknown"],
+      [{ ...base, status: "sent", sentAt: at }, "unknown"], // claimed, but the outcome was never written
+      [{ ...base, status: "failed" }, ""],
+      [{ ...base, status: "scheduled" }, ""],
+      [
+        { ...base, status: "sent", sentAt: at, maybeSentAt: at, providerMessageId: `SM-${RUN}-retry` },
+        "2026-07-01 10:00",
+      ],
+    ];
+    for (const [set, expected] of cases) {
+      const c = await customer(b);
+      await db.update(s.reviewRequests).set(set).where(eq(s.reviewRequests.id, c.requestId));
+      const row = (await exported(b.id)).rows.find((r) => r.email === c.email)!;
+      expect(row, JSON.stringify(set)).toMatchObject({ request_sent: expected, reminder_sent: "" });
+    }
+    // Recorded as sent by its audit row alone (the provider gave no message ID).
+    const c = await customer(b);
+    await db
+      .update(s.reviewRequests)
+      .set({ sentAt: at, providerMessageId: null })
+      .where(eq(s.reviewRequests.id, c.requestId));
+    await db.insert(s.auditLog).values({
+      locationId: c.locationId,
+      entity: "review_request",
+      entityId: c.requestId,
+      action: "sent",
+      actor: "test",
+    });
+    // An unknown reminder shows in its own column.
+    await db.insert(s.reviewRequests).values({
+      visitId: c.visitId,
+      scheduledFor: at,
+      channel: "sms",
+      attempt: 2,
+      status: "failed",
+      outcomeUnknown: true,
+    });
+    const row = (await exported(b.id)).rows.find((r) => r.email === c.email)!;
+    expect(row).toMatchObject({ request_sent: "2026-07-01 10:00", reminder_sent: "unknown" });
+  });
+
+  it("records when the business asked and who asked, once per copy, deleted with the business", async () => {
+    const b = await business("offboarded");
+    await customer(b);
+    await exported(b.id);
+    const [row, ...more] = await listExports(b.id);
+    expect(more).toEqual([]);
+    expect(row).toMatchObject(REQUEST);
+    expect(row.exportedAt).toBeInstanceOf(Date);
+    await deleteCustomerDataOnRequest(SESSION, b.id, { confirmed: true });
+    expect(await listExports(b.id)).toHaveLength(1);
+    await db.delete(s.businesses).where(eq(s.businesses.id, b.id));
+    expect(await listExports(b.id)).toEqual([]);
+  });
+
+  it("gives no file while the table is not there yet, and the page still works", async () => {
+    const b = await business("offboarded");
+    await customer(b);
+    class Undo extends Error {}
+    await db
+      .transaction(async (tx) => {
+        await tx.execute(sql`alter table customer_data_exports rename to customer_data_exports_gone`);
+        const inTx = tx as unknown as typeof db;
+        expect(await exportCustomerData(SESSION, b.id, REQUEST, inTx)).toEqual({ ok: false, reason: "not_ready" });
+        await tx
+          .transaction(async (sp) => {
+            expect(await listExports(b.id, sp as unknown as typeof db)).toEqual([]);
+          })
+          .catch((e) => {
+            // The savepoint is aborted by the missing table; only the answer above matters.
+            if (e instanceof Error && e.name === "AssertionError") throw e;
+          });
+        throw new Undo();
+      })
+      .catch((e) => {
+        if (!(e instanceof Undo)) throw e;
+      });
+    expect(await auditsFor([b.id])).toEqual([]);
   });
 
   it("gives a row per visit, and one to a customer with no visit", async () => {
@@ -426,20 +573,24 @@ describe("exportCustomerData (FR-20)", () => {
     await exported(b.id);
     const audits = await auditsFor([b.id]);
     expect(audits).toHaveLength(1);
-    expect(audits[0]).toMatchObject({ action: "customer_data_exported", detail: "customers=1;rows=1" });
+    expect(audits[0]).toMatchObject({
+      action: "customer_data_exported",
+      detail: "customers=1;rows=1;requested=2026-12-20",
+    });
+    expect(JSON.stringify(audits)).not.toContain("Dana");
     expect(await customersOf(b.id)).toHaveLength(1);
   });
 
-  it("refuses without confirmation, for other statuses, with no customers, and for an unknown business", async () => {
+  it("refuses other statuses, no customers, and an unknown business", async () => {
     const b = await business("offboarded");
-    const run = (id: string, confirmed = true) => exportCustomerData(SESSION, id, { confirmed });
+    const run = (id: string) => exportCustomerData(SESSION, id, REQUEST);
     expect(await run(b.id)).toEqual({ ok: false, reason: "no_customers" });
     await customer(b);
-    expect(await run(b.id, false)).toEqual({ ok: false, reason: "needs_confirmation" });
     const live = await business("live");
     await customer(live);
     expect(await run(live.id)).toEqual({ ok: false, reason: "not_offboarded" });
     for (const id of [crypto.randomUUID(), "nope"]) expect(await run(id)).toEqual({ ok: false, reason: "no_business" });
     expect(await auditsFor([b.id, live.id])).toEqual([]);
+    expect([...(await listExports(b.id)), ...(await listExports(live.id))]).toEqual([]);
   });
 });
