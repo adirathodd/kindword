@@ -76,6 +76,10 @@ export async function listAttestations(businessId: string, db: Db = defaultDb): 
     .orderBy(desc(consentAttestations.signedAt), desc(consentAttestations.id));
 }
 
+// Texting needs at least one on file (owner 2026-12-23): checked when a business goes live and when a number is saved.
+export const hasAttestation = async (businessId: string, db: Pick<Db, "$count">) =>
+  (await db.$count(consentAttestations, eq(consentAttestations.businessId, businessId))) > 0;
+
 // The new attestation's ID, or null when the business does not exist or is offboarded.
 export async function addAttestation(
   session: OperatorSession,

@@ -13,10 +13,16 @@ import {
 import { changeBusinessStatus } from "../../../../../operator/status";
 import type { StatusErrors } from "../../../../../operator/statusSection";
 
-const ERRORS: Record<"stale" | "not_allowed" | "needs_confirmation", [StatusErrors, number]> = {
+const ERRORS: Record<"stale" | "not_allowed" | "needs_confirmation" | "needs_attestation", [StatusErrors, number]> = {
   stale: [{ form: "This business's status changed after the page loaded. Check it and try again." }, 409],
   not_allowed: [{ form: "That status change is not possible from here." }, 400],
-  needs_confirmation: [{ confirm: "Tick the box to confirm before offboarding." }, 400],
+  needs_confirmation: [{ confirm: "That is not this business's name. Type it as shown to offboard." }, 400],
+  needs_attestation: [
+    {
+      form: "A location has a texting number, but no consent attestation is on file. Record the owner's signed one below, or remove the texting number to send by email only.",
+    },
+    400,
+  ],
 };
 
 export async function POST(req: Request, ctx: RouteContext<"/operator/businesses/[id]/status">) {
@@ -29,7 +35,7 @@ export async function POST(req: Request, ctx: RouteContext<"/operator/businesses
     const r = await changeBusinessStatus(session, id, {
       from: f.get("from"),
       to: f.get("to"),
-      confirmed: f.get("confirm") === "yes",
+      typedName: f.get("confirm"),
     });
     if (r.ok) return redirect(`/operator/businesses/${id}?saved=${r.to}`);
     if (r.reason === "no_business") return notFound();

@@ -111,6 +111,22 @@ describe("operator status actions", () => {
     expect(after.body).not.toContain("Switch to live");
   });
 
+  it("explains why a business with a texting number cannot go live without an attestation", async () => {
+    const cookie = await signedIn();
+    const id = await newBusiness();
+    await db.insert(s.locations).values({
+      businessId: id,
+      name: "Main",
+      reviewLink: "https://g.page/r/status/review",
+      timezone: "America/New_York",
+      smsNumber: "+12015550184",
+    });
+    const r = await status.POST(post({ from: "onboarding", to: "live" }, { cookie }), ctx({ id }));
+    expect(r.status).toBe(400);
+    expect(await r.text()).toContain("no consent attestation is on file");
+    expect(await statusOf(id)).toBe("onboarding");
+  });
+
   it("pauses and resumes a live business", async () => {
     const cookie = await signedIn();
     const id = await newBusiness("live");
@@ -137,16 +153,20 @@ describe("operator status actions", () => {
     expect(await statusOf(id)).toBe("paused");
   });
 
-  it("offboards only with the box ticked, then shows the business read-only with no status actions", async () => {
+  it("offboards only with the business name typed, then shows the business read-only with no status actions", async () => {
     const cookie = await signedIn();
     const id = await newBusiness("live");
     const unconfirmed = await status.POST(post({ from: "live", to: "offboarded" }, { cookie }), ctx({ id }));
     expect(unconfirmed.status).toBe(400);
     const ub = await unconfirmed.text();
-    expect(ub).toContain("Tick the box to confirm before offboarding.");
+    expect(ub).toContain("Type Status Route Test Lawn to offboard this business");
+    expect(ub).toContain("Type it as shown to offboard.");
     expect(ub).toContain('aria-invalid="true"');
     expect(await statusOf(id)).toBe("live");
-    const r = await status.POST(post({ from: "live", to: "offboarded", confirm: "yes" }, { cookie }), ctx({ id }));
+    const r = await status.POST(
+      post({ from: "live", to: "offboarded", confirm: "Status Route Test Lawn" }, { cookie }),
+      ctx({ id }),
+    );
     expect(r.status).toBe(303);
     expect(await statusOf(id)).toBe("offboarded");
     const after = await page(cookie, id, "?saved=offboarded");
@@ -179,7 +199,7 @@ describe("operator status actions", () => {
     const id = await newBusiness("live");
     const r = await status.POST(post({ from: "live", to: "offboarded" }, { cookie }), ctx({ id }));
     const body = await r.text();
-    const top = body.indexOf('<p class="form-error" role="alert">Tick the box');
+    const top = body.indexOf('<p class="form-error" role="alert">That is not this business');
     expect(top).toBeGreaterThan(-1);
     expect(top).toBeLessThan(body.indexOf(`<form method="post" action="/operator/businesses/${id}">`));
     expect(body).toContain('aria-describedby="offboard-confirm-hint offboard-confirm-error"');

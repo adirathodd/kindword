@@ -209,3 +209,15 @@ it("after the number is cleared, a queued text waits and is then skipped, never 
   const rows = await db.select().from(s.suppressionList).where(eq(s.suppressionList.address, OLD_CUSTOMER));
   expect(rows.map((x) => x.locationId)).toEqual([null]);
 });
+
+it("does not give a live business a texting number until an attestation is on file; removing one always works", async () => {
+  const r = await create();
+  await db.update(s.businesses).set({ status: "live" }).where(eq(s.businesses.id, r.businessId));
+  expect(await save(r, "+12015550185")).toEqual({ ok: false, reason: "no_attestation" });
+  expect(await stored(r)).toBeNull();
+  await db
+    .insert(s.consentAttestations)
+    .values({ businessId: r.businessId, signedAt: NOW, documentRef: "doc-1", listDescription: "Signed estimates" });
+  expect(await save(r, "+12015550185")).toEqual({ ok: true, change: "set" });
+  expect(await save(r, null)).toEqual({ ok: true, change: "cleared" });
+});

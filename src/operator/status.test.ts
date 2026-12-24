@@ -4,6 +4,7 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "../db/client";
 import * as s from "../db/schema";
+import { ownerSignIns } from "./ownerSignIns";
 import { STATUS_MOVES, canMove, changeBusinessStatus, type BusinessStatus } from "./status";
 
 const SESSION = { sessionId: "00000000-0000-4000-8000-000000000002" };
@@ -60,7 +61,7 @@ describe("changeBusinessStatus", () => {
       ["live", "paused"],
       ["paused", "live"],
     ] as const) {
-      expect(await changeBusinessStatus(SESSION, id, { from, to, confirmed: false }, { now: NOW })).toEqual({
+      expect(await changeBusinessStatus(SESSION, id, { from, to }, { now: NOW })).toEqual({
         ok: true,
         from,
         to,
@@ -74,22 +75,24 @@ describe("changeBusinessStatus", () => {
     expect(rows.every((r) => r.actor === `operator_session:${SESSION.sessionId}`)).toBe(true);
   });
 
-  it("offboards only with the confirmation, and the database then starts the 30-day deletion clock", async () => {
+  it("offboards only with the business name typed, and the database then starts the 30-day deletion clock", async () => {
     const id = await business("live");
-    expect(await changeBusinessStatus(SESSION, id, { from: "live", to: "offboarded", confirmed: false })).toEqual({
-      ok: false,
-      reason: "needs_confirmation",
-    });
+    for (const typedName of [undefined, "", "yes", "Status Test"])
+      expect(await changeBusinessStatus(SESSION, id, { from: "live", to: "offboarded", typedName })).toEqual({
+        ok: false,
+        reason: "needs_confirmation",
+      });
     expect((await statusOf(id)).status).toBe("live");
     expect((await statusOf(id)).offboardedAt).toBeNull();
-    expect((await changeBusinessStatus(SESSION, id, { from: "live", to: "offboarded", confirmed: true })).ok).toBe(
-      true,
-    );
+    expect(
+      (await changeBusinessStatus(SESSION, id, { from: "live", to: "offboarded", typedName: " status test  Roofing " }))
+        .ok,
+    ).toBe(true);
     const after = await statusOf(id);
     expect(after.status).toBe("offboarded");
     expect(after.offboardedAt).toBeInstanceOf(Date);
     // No way back.
-    expect(await changeBusinessStatus(SESSION, id, { from: "offboarded", to: "live", confirmed: true })).toEqual({
+    expect(await changeBusinessStatus(SESSION, id, { from: "offboarded", to: "live" })).toEqual({
       ok: false,
       reason: "not_allowed",
     });
@@ -105,7 +108,7 @@ describe("changeBusinessStatus", () => {
       ["onboarding", "bogus"],
       ["", "live"],
     ])
-      expect(await changeBusinessStatus(SESSION, id, { from, to, confirmed: true })).toEqual({
+      expect(await changeBusinessStatus(SESSION, id, { from, to })).toEqual({
         ok: false,
         reason: "not_allowed",
       });
@@ -116,7 +119,7 @@ describe("changeBusinessStatus", () => {
   it("refuses a change made from a stale page (the business no longer has the status shown)", async () => {
     const id = await business("paused");
     // The page still showed onboarding when the operator clicked "Switch to live".
-    expect(await changeBusinessStatus(SESSION, id, { from: "onboarding", to: "live", confirmed: false })).toEqual({
+    expect(await changeBusinessStatus(SESSION, id, { from: "onboarding", to: "live" })).toEqual({
       ok: false,
       reason: "stale",
     });
@@ -127,7 +130,7 @@ describe("changeBusinessStatus", () => {
   it("applies a double submit once", async () => {
     const id = await business("onboarding");
     const both = await Promise.all(
-      [1, 2].map(() => changeBusinessStatus(SESSION, id, { from: "onboarding", to: "live", confirmed: false })),
+      [1, 2].map(() => changeBusinessStatus(SESSION, id, { from: "onboarding", to: "live" })),
     );
     expect(both.filter((r) => r.ok)).toHaveLength(1);
     expect(both.filter((r) => !r.ok)).toEqual([{ ok: false, reason: "stale" }]);
@@ -135,11 +138,99 @@ describe("changeBusinessStatus", () => {
   });
 
   it("answers no_business for an unknown or malformed ID", async () => {
-    const change = { from: "onboarding", to: "live", confirmed: false };
+    const change = { from: "onboarding", to: "live" };
     expect(await changeBusinessStatus(SESSION, "00000000-0000-4000-8000-00000000dead", change)).toEqual({
       ok: false,
       reason: "no_business",
     });
     expect(await changeBusinessStatus(SESSION, "not-a-uuid", change)).toEqual({ ok: false, reason: "no_business" });
+  });
+});
+
+describe("texting needs a consent attestation (owner 2026-12-23)", () => {
+  const texting = async (status: BusinessStatus, smsNumber: string | null) => {
+    const id = await business(status);
+    await db.insert(s.locations).values([
+      { businessId: id, name: "By email", reviewLink: "https://g.page/r/status/review", timezone: "America/New_York" },
+      {
+        businessId: id,
+        name: "By text",
+        reviewLink: "https://g.page/r/status/review",
+        timezone: "America/New_York",
+        smsNumber,
+      },
+    ]);
+    return id;
+  };
+
+  it("does not go live or resume with a texting number until an attestation is recorded", async () => {
+    for (const [from, number] of [
+      ["onboarding", "+12015550181"],
+      ["paused", "+12015550182"],
+    ] as const) {
+      const id = await texting(from, number);
+      // Another business's attestation does not count.
+      const other = await business();
+      const signed = { signedAt: NOW, documentRef: "doc-1", listDescription: "Signed estimates" };
+      await db.insert(s.consentAttestations).values({ businessId: other, ...signed });
+      expect(await changeBusinessStatus(SESSION, id, { from, to: "live" })).toEqual({
+        ok: false,
+        reason: "needs_attestation",
+      });
+      expect((await statusOf(id)).status).toBe(from);
+      expect(await audits(id)).toEqual([]);
+      await db.insert(s.consentAttestations).values({ businessId: id, ...signed });
+      expect((await changeBusinessStatus(SESSION, id, { from, to: "live" })).ok).toBe(true);
+    }
+  });
+
+  it("goes live by email only without one, and a business that lacks one can still be paused or offboarded", async () => {
+    const id = await texting("onboarding", null);
+    expect((await changeBusinessStatus(SESSION, id, { from: "onboarding", to: "live" })).ok).toBe(true);
+    const old = await texting("live", "+12015550183");
+    expect((await changeBusinessStatus(SESSION, old, { from: "live", to: "paused" })).ok).toBe(true);
+    const typedName = "Status Test Roofing";
+    expect((await changeBusinessStatus(SESSION, old, { from: "paused", to: "offboarded", typedName })).ok).toBe(true);
+  });
+});
+
+describe("offboarding signs the owners out (owner 2026-12-23)", () => {
+  it("ends inbox sessions, emailed links and account sessions, and only when the offboarding goes through", async () => {
+    const id = await business("live");
+    const later = new Date(NOW.getTime() + 86_400_000);
+    const tag = crypto.randomUUID();
+    const [loc] = await db
+      .insert(s.locations)
+      .values({
+        businessId: id,
+        name: "Main",
+        reviewLink: "https://g.page/r/status/review",
+        timezone: "America/New_York",
+      })
+      .returning({ id: s.locations.id });
+    const email = `${tag}@status.example.test`;
+    const [acct] = await db
+      .insert(s.ownerAccounts)
+      .values({
+        businessId: id,
+        name: "Olive Owner",
+        email,
+        normalizedEmail: email,
+        passwordHash: "x",
+        termsVersion: "t",
+        termsAcceptedAt: NOW,
+      })
+      .returning({ id: s.ownerAccounts.id });
+    await db.insert(s.accountSessions).values({ accountId: acct.id, sessionTokenHash: `a-${tag}`, expiresAt: later });
+    const link = { locationId: loc.id, ownerEmail: email, tokenExpiresAt: later };
+    await db.insert(s.ownerSessions).values([
+      { ...link, loginTokenHash: `l1-${tag}` },
+      { ...link, loginTokenHash: `l2-${tag}`, sessionTokenHash: `s-${tag}`, sessionExpiresAt: later },
+    ]);
+    const change = { from: "live", to: "offboarded" };
+    await changeBusinessStatus(SESSION, id, { ...change, typedName: "wrong" }, { now: NOW });
+    expect(await ownerSignIns(id, { now: NOW })).toEqual({ inboxes: 1, links: 1, accounts: 1 });
+    await changeBusinessStatus(SESSION, id, { ...change, typedName: "Status Test Roofing" }, { now: NOW });
+    expect(await ownerSignIns(id, { now: NOW })).toEqual({ inboxes: 0, links: 0, accounts: 0 });
   });
 });

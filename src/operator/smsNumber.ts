@@ -9,6 +9,7 @@ import { normalizePhone } from "../intake/normalize";
 import { twilioConfigFromEnv } from "../sms/twilio";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
+import { hasAttestation } from "./intake";
 
 export type SmsNumberTarget = {
   businessId: string;
@@ -54,7 +55,8 @@ export function parseSmsNumber(raw: string): string | null | undefined {
 }
 
 export type SaveSmsNumberOutcome =
-  { ok: true; change: "set" | "cleared" | "unchanged" } | { ok: false; reason: "not_found" | "offboarded" | "in_use" };
+  | { ok: true; change: "set" | "cleared" | "unchanged" }
+  | { ok: false; reason: "not_found" | "offboarded" | "in_use" | "no_attestation" };
 
 // The Postgres error code and constraint, found on the error or its cause.
 function pgError(e: unknown): { code: string; constraint?: unknown } {
@@ -93,6 +95,9 @@ export async function saveSmsNumber(
       if (!old) return { ok: false, reason: "not_found" };
       if (biz.status === "offboarded") return { ok: false, reason: "offboarded" };
       if (old.smsNumber === smsNumber) return { ok: true, change: "unchanged" };
+      // A live business starts texting here; before that, going live or resuming checks it (./status.ts).
+      if (smsNumber && biz.status === "live" && !(await hasAttestation(businessId, tx)))
+        return { ok: false, reason: "no_attestation" };
       await tx.update(locations).set({ smsNumber }).where(eq(locations.id, locationId));
       await tx.insert(auditLog).values({
         locationId,

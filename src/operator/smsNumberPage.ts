@@ -17,6 +17,8 @@ export const smsNumberNotice = (key: string | null) => (key && Object.hasOwn(SAV
 export const SMS_NUMBER_ERRORS = {
   invalid: "Enter a US phone number, such as (201) 555-0123, or leave it empty.",
   twilio_off: "Texting is not set up on this server yet, so a number cannot be saved. Leave it empty for now.",
+  no_attestation:
+    "This business is live and has no consent attestation on file. Record the owner's signed one on the business page, then save the number.",
   in_use:
     "Another location already uses this number. Each location needs its own. An offboarded business keeps its number until its data is deleted.",
 } as const;
