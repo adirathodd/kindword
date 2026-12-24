@@ -4,7 +4,12 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { db } from "../db/client";
 import * as s from "../db/schema";
-import { GoogleReviewsError, type ReplyPoster, type ReviewSourceLocation } from "../google/businessProfile";
+import {
+  GoogleReviewsError,
+  type GoogleReview,
+  type ReplyPoster,
+  type ReviewSourceLocation,
+} from "../google/businessProfile";
 import { encryptRefreshToken } from "../google/tokenCrypto";
 import { POST_BATCH, RETRY_MS, postApprovedReplies } from "./post";
 import { pollReviews } from "./poll";
@@ -12,6 +17,15 @@ import { pollReviews } from "./poll";
 const SECRET = "test-only-google-token-secret-0123456789";
 const NOW = new Date();
 
+const onGoogle = (reviewId: string, reply?: string): GoogleReview => ({
+  reviewId,
+  rating: 5,
+  comment: "Fixed the leak fast.",
+  reviewerName: "Sam Example",
+  createdAt: NOW,
+  hasReply: reply !== undefined,
+  replyComment: reply ?? null,
+});
 type PostCall = { location: ReviewSourceLocation; reviewId: string; comment: string };
 class FakePoster implements ReplyPoster {
   calls: PostCall[] = [];
@@ -22,6 +36,13 @@ class FakePoster implements ReplyPoster {
     const f = this.failures.get(reviewId);
     if (f && (f.times === undefined || f.times-- > 0)) throw f.error;
     await new Promise((r) => setTimeout(r, 5)); // lets an overlapping run reach the same draft
+  }
+  // The review as Google shows it just before the post: no reply, unless the test sets one.
+  replies = new Map<string, string>();
+  reads: string[] = [];
+  async getReview(_location: ReviewSourceLocation, reviewId: string) {
+    this.reads.push(reviewId);
+    return onGoogle(reviewId, this.replies.get(reviewId));
   }
   for = (reviewId: string) => this.calls.filter((c) => c.reviewId === reviewId);
 }
@@ -274,6 +295,7 @@ describe("postApprovedReplies", () => {
         await tx.update(s.businesses).set({ status: "paused" }).where(eq(s.businesses.id, businessId));
       }).then(() => events.push("paused"));
     const poster: ReplyPoster = {
+      getReview: async (_l, id) => onGoogle(id),
       postReply: async () => {
         pausing ??= pause();
         await new Promise((r) => setTimeout(r, 100));
@@ -562,23 +584,65 @@ describe("a reply that keeps failing (D-21)", () => {
     await run(poster);
     await run(poster, { now: later(RETRY_MS) });
     expect((await draftRow(d.draftId)).status).toBe("failed");
-    const review = {
-      reviewId: d.googleReviewId,
-      rating: 5,
-      comment: "Fixed the leak fast.",
-      reviewerName: "Sam Example",
-      createdAt: NOW,
-      hasReply: true,
-      replyComment: "Thanks for choosing us!",
-    };
+    const review = onGoogle(d.googleReviewId, "Thanks for choosing us!");
     await pollReviews({
       source: {
-        listReviews: async (x: ReviewSourceLocation) =>
-          x.googleLocationId === l.googleLocationId ? [review as never] : [],
+        listReviews: async (x: ReviewSourceLocation) => (x.googleLocationId === l.googleLocationId ? [review] : []),
       },
       tokenSecret: SECRET,
       now: later(RETRY_MS + 1000),
     });
+    expect((await draftRow(d.draftId)).status).toBe("posted");
+  });
+});
+
+describe("reading the review again just before posting (D-21)", () => {
+  it("does not replace a reply the owner wrote after the review check: the draft is closed", async () => {
+    const d = await draft(await location());
+    const poster = new FakePoster();
+    poster.replies.set(d.googleReviewId, "Thank you Sam, from the owner.");
+    const res = await run(poster);
+    expect(poster.for(d.googleReviewId)).toEqual([]);
+    expect(res.answered).toBe(1);
+    expect(await draftRow(d.draftId)).toMatchObject({ status: "answered_on_google", postedAt: null });
+    const [r] = await db.select().from(s.reviews).where(eq(s.reviews.id, d.reviewId));
+    expect(r.hasReply).toBe(true);
+    const audit = await auditOf(d.draftId);
+    expect(audit.map((a) => [a.action, a.detail])).toEqual([["closed", "reason=answered_on_google"]]);
+    await run(poster);
+    expect(poster.reads.filter((id) => id === d.googleReviewId)).toHaveLength(1);
+  });
+
+  it("closes the draft too when the owner wrote the same text themselves, as we never tried to post it", async () => {
+    const d = await draft(await location());
+    const poster = new FakePoster();
+    poster.replies.set(d.googleReviewId, "Thanks for choosing us!");
+    await run(poster);
+    expect((await draftRow(d.draftId)).status).toBe("answered_on_google");
+  });
+
+  it("marks our own earlier post, whose answer was lost, as posted without posting again", async () => {
+    const d = await draft(await location());
+    const poster = new FakePoster(
+      new Map([[d.googleReviewId, { error: new GoogleReviewsError(0, "timeout", true), times: 1 }]]),
+    );
+    await run(poster);
+    poster.replies.set(d.googleReviewId, "Thanks for choosing us!");
+    expect((await run(poster)).posted).toBe(1);
+    expect(poster.for(d.googleReviewId)).toHaveLength(1);
+    expect(await draftRow(d.draftId)).toMatchObject({ status: "posted", postedAt: NOW });
+  });
+
+  it("posts nothing when the review cannot be read, and tries again on the next run", async () => {
+    const d = await draft(await location());
+    const poster = new FakePoster();
+    const read = vi.spyOn(poster, "getReview").mockRejectedValueOnce(new GoogleReviewsError(503, "http_error", true));
+    const res = await run(poster);
+    expect(poster.for(d.googleReviewId)).toEqual([]);
+    expect(res.waiting).toContainEqual({ draftId: d.draftId, code: "http_error" });
+    expect((await auditOf(d.draftId)).map((a) => a.action)).toEqual(["reply_post_failed"]); // no attempt was made
+    read.mockRestore();
+    await run(poster);
     expect((await draftRow(d.draftId)).status).toBe("posted");
   });
 });

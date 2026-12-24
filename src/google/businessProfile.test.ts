@@ -313,20 +313,41 @@ describe("BusinessProfileClient.postReply (FR-15)", () => {
     expect(`${err.message} ${err.stack}`).not.toMatch(/Thanks for choosing|test-client-secret|at-1/);
   });
 
-  it("calls only the token endpoint, the v4 reviews list (GET) and a review's reply (PUT) (least privilege)", async () => {
+  it("reads one review and its reply, and maps Google's answers to safe codes (D-21)", async () => {
+    const get = (impl: typeof fetch, reviewId = "a") =>
+      client(impl).getReview({ googleLocationId: LOC, refreshToken: "rt" }, reviewId);
+    const answered = poster(() => json(200, { ...review("a"), reviewReply: { comment: "Hi" } }));
+    expect(await get(answered.impl)).toMatchObject({ reviewId: "a", hasReply: true, replyComment: "Hi" });
+    expect(answered.calls.at(-1)).toMatchObject({ method: "GET", url: `${REVIEWS_API}/${LOC}/reviews/a` });
+    const cases: [() => Response, string][] = [
+      [() => json(403, {}), "no_access"],
+      [() => json(404, {}), "not_found"],
+      [() => json(500, {}), "http_error"],
+      [() => json(200, {}), "bad_response"],
+      [() => json(200, review("other")), "bad_response"],
+    ];
+    for (const [res, code] of cases) await expect(get(poster(res).impl)).rejects.toMatchObject({ code });
+    await expect(get(answered.impl, "../x")).rejects.toMatchObject({ code: "invalid_review" });
+  });
+
+  it("calls only the token endpoint, the v4 reviews list and one review (GET), and its reply (PUT) (least privilege)", async () => {
     const g = fakeFetch((c) => {
       if (c.url === TOKEN_URL) return json(200, { access_token: "at", expires_in: 3600 });
-      return c.method === "PUT" ? ok() : json(200, { reviews: [review("a")] });
+      if (c.method === "PUT") return ok();
+      return json(200, c.url.endsWith("/a") ? review("a") : { reviews: [review("a")] });
     });
     const c = client(g.impl);
     await c.listReviews({ googleLocationId: LOC, refreshToken: "rt" });
+    await c.getReview({ googleLocationId: LOC, refreshToken: "rt" }, "a");
     await c.postReply({ googleLocationId: LOC, refreshToken: "rt" }, "a", "Thanks!");
     const list = /^https:\/\/mybusiness\.googleapis\.com\/v4\/accounts\/\d+\/locations\/\d+\/reviews\?/;
+    const one = /^https:\/\/mybusiness\.googleapis\.com\/v4\/accounts\/\d+\/locations\/\d+\/reviews\/[\w-]+$/;
     const reply = /^https:\/\/mybusiness\.googleapis\.com\/v4\/accounts\/\d+\/locations\/\d+\/reviews\/[\w-]+\/reply$/;
     for (const call of g.calls) {
       const allowed =
         (call.url === TOKEN_URL && call.method === "POST") ||
         (list.test(call.url) && call.method === "GET") ||
+        (one.test(call.url) && call.method === "GET") ||
         (reply.test(call.url) && call.method === "PUT");
       expect(allowed, `${call.method} ${call.url}`).toBe(true);
     }
