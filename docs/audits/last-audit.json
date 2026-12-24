@@ -1,147 +1,341 @@
 {
-  "audit_id": "audit-2026-12-06-01",
-  "started_at": "2026-12-06",
-  "completed_at": "2026-12-06",
-  "status": "complete_all_verified_fixed",
+  "audit_id": "audit-2026-12-24-01",
+  "started_at": "2026-12-24",
+  "completed_at": "2026-12-24",
+  "status": "complete_with_documented_unresolved_issues",
   "target_branch": "main",
-  "repository_note": "GitHub reports the repository as adirathodd/kindword; adirathodd/review-automation redirects (API calls need the new name).",
+  "repository_note": "GitHub reports the repository as adirathodd/kindword; this session's API access works under the old name adirathodd/review-automation.",
   "previous_audit": {
-    "audit_id": "audit-2026-12-03-01",
-    "status": "complete_with_documented_unresolved_issues",
-    "end_sha": "95d9394dbf3df0c3a92aad51867dcd248c3e41d8",
-    "fix_prs": [163, 164, 165, 166],
-    "fix_prs_status": "all four merged 2026-12-06 (42a5b57, 761f719, a8ed5f9, a69e234) and reviewed in this audit"
+    "audit_id": "audit-2026-12-06-01",
+    "status": "complete_all_verified_fixed",
+    "end_sha": "163c328cd7633a370f8733d31916b3c51088ac2a",
+    "fix_prs": [171],
+    "fix_prs_status": "merged as 0aa169e and reviewed in this audit"
   },
   "baseline": {
-    "sha": "95d9394dbf3df0c3a92aad51867dcd248c3e41d8",
+    "sha": "163c328cd7633a370f8733d31916b3c51088ac2a",
     "inferred": false,
-    "reasoning": "next_audit_starts_after of audit-2026-12-03-01 (record merged as #167)"
+    "reasoning": "next_audit_starts_after of audit-2026-12-06-01 (record merged as #172)"
   },
-  "end_sha": "163c328cd7633a370f8733d31916b3c51088ac2a",
-  "end_sha_note": "origin/main was 163c328 at start and end. 9 squash commits from merged PRs, linear; no direct commits.",
+  "end_sha": "2a4874b2873d9f5acb758844c70f5a72593103c5",
+  "end_sha_note": "origin/main was d6e2ffb at the start; #188 (2a4874b) merged during the audit and was included because it changes the poster under review. 19 squash commits from merged PRs, linear.",
   "spec": {
     "file": "docs/SPEC.md",
-    "note": "#169, #162, #168 and #170 changed SPEC status rows and open items (incl. Consent attestations (8)-(10) for the Sheet; picker decision superseded per #170). Claude Doc not read or written. This audit does not edit the SPEC."
+    "note": "Requirement text changed in #182, #183, #184, #187 and #188 (owner decisions of 2026-12-23). Claude Doc not read or written. This audit does not edit the SPEC."
   },
-  "not_in_scope": ["open, unmerged PRs #49 (FR-15), #149 (FR-18): next cycle if merged"],
+  "not_in_scope": [
+    "open, unmerged PRs #189 (SPEC sync), #190 and #191 (both build the go-live attestation check): next cycle if merged"
+  ],
   "direct_commits_outside_prs": [],
   "in_scope": [
     {
-      "pr": 163,
-      "title": "Audit fix for #155: NUL in a CSV cell (F-155-1)",
-      "url": "https://github.com/adirathodd/kindword/pull/163",
-      "author": "adirathodd",
-      "merge_commit": "42a5b57",
-      "merged_at": "2026-12-06T19:25:54Z",
-      "changed_files": ["src/intake/importCsv.ts", "src/operator/intake.test.ts"],
-      "previously_audited": false,
-      "audit_status": "audited; closes F-155-1. Missed the Sheet row_id cell (see F-169-1)",
-      "findings": []
-    },
-    {
-      "pr": 164,
-      "title": "Audit fix for #158: pause/offboard vs open send claim (F-158-1)",
-      "url": "https://github.com/adirathodd/kindword/pull/164",
-      "author": "adirathodd",
-      "merge_commit": "761f719",
-      "merged_at": "2026-12-06T19:26:03Z",
-      "changed_files": ["src/requests/requests.ts", "src/requests/requests.test.ts"],
-      "previously_audited": false,
-      "audit_status": "audited; closes F-158-1 (covers reminders too; 'waiting' leaves the row due)",
-      "findings": []
-    },
-    {
-      "pr": 165,
-      "title": "Audit fix for #159: pasted review text out of logs (F-159-1)",
-      "url": "https://github.com/adirathodd/kindword/pull/165",
-      "author": "adirathodd",
-      "merge_commit": "a8ed5f9",
-      "merged_at": "2026-12-06T19:26:12Z",
-      "changed_files": ["src/operator/manualReviews.ts", "reviews route", "src/app/operator/manualReviews.test.ts"],
-      "previously_audited": false,
-      "audit_status": "audited; closes F-159-1 (O-159-4 global scrub still open)",
-      "findings": []
-    },
-    {
-      "pr": 166,
-      "title": "Audit fix for #156: Approve/Reject without FormData submitter (F-156-2)",
-      "url": "https://github.com/adirathodd/kindword/pull/166",
-      "author": "adirathodd",
-      "merge_commit": "a69e234",
-      "merged_at": "2026-12-06T19:26:21Z",
-      "changed_files": ["public/owner/app.js", "src/app/inbox/ownerScript.test.ts"],
-      "previously_audited": false,
-      "audit_status": "audited; closes F-156-2",
-      "findings": []
-    },
-    {
-      "pr": 167,
-      "title": "Audit record: audit-2026-12-03-01",
-      "url": "https://github.com/adirathodd/kindword/pull/167",
-      "author": "adirathodd",
-      "merge_commit": "913aa71",
-      "merged_at": "2026-12-06T19:26:31Z",
-      "changed_files": ["docs/audits/last-audit.json"],
-      "previously_audited": false,
-      "audit_status": "audited (record only; superseded by this file)",
-      "findings": []
-    },
-    {
-      "pr": 169,
-      "title": "Operator sets up a location's Google Sheet and reads it now (FR-2a)",
-      "url": "https://github.com/adirathodd/kindword/pull/169",
-      "author": "adirathodd",
-      "merge_commit": "c0b7549",
-      "merged_at": "2026-12-06T19:30:43Z",
+      "pr": 171,
+      "title": "Audit fix for #169: Sheet row ID (F-169-1)",
+      "url": "https://github.com/adirathodd/kindword/pull/171",
+      "author": "Adityasinh Rathod",
+      "merge_commit": "0aa169e",
+      "merged_at": "2026-12-23T22:51:19-05:00",
       "changed_files": [
-        "src/operator/sheetSource.ts",
-        "src/operator/sheetSourcePage.ts",
-        "src/operator/sheetReader.ts",
-        "src/operator/http.ts",
-        "sheet and sheet/read routes",
+        "src/app/operator/sheet.test.ts",
+        "src/intake/importCsv.ts",
+        "src/intake/pollSheet.test.ts",
         "src/intake/pollSheet.ts",
-        "src/intake/googleSheets.ts",
-        "docs/SPEC.md",
-        "tests"
+        "src/operator/http.ts"
       ],
       "previously_audited": false,
-      "audit_status": "audited; 1 finding fixed in #171",
-      "findings": ["F-169-1"]
-    },
-    {
-      "pr": 162,
-      "title": "SPEC sync at main 95d9394 (sync-2026-12-03-01)",
-      "url": "https://github.com/adirathodd/kindword/pull/162",
-      "author": "adirathodd",
-      "merge_commit": "6a4a2ac",
-      "merged_at": "2026-12-06T19:34:08Z",
-      "changed_files": ["docs/SPEC.md", "docs/sync/*"],
-      "previously_audited": false,
-      "audit_status": "audited (docs only)",
+      "audit_status": "audited; closes F-169-1",
       "findings": []
     },
     {
-      "pr": 168,
-      "title": "SPEC sync rerun (sync-2026-12-03-02): audit-2026-12-03-01 bugs",
-      "url": "https://github.com/adirathodd/kindword/pull/168",
-      "author": "adirathodd",
-      "merge_commit": "425f919",
-      "merged_at": "2026-12-06T19:38:33Z",
-      "changed_files": ["docs/SPEC.md", "docs/sync/*"],
+      "pr": 172,
+      "title": "Audit record: audit-2026-12-06-01",
+      "url": "https://github.com/adirathodd/kindword/pull/172",
+      "author": "Adityasinh Rathod",
+      "merge_commit": "34cef92",
+      "merged_at": "2026-12-23T22:51:29-05:00",
+      "changed_files": ["docs/audits/last-audit.json"],
       "previously_audited": false,
-      "audit_status": "audited (docs only)",
+      "audit_status": "audited; record only",
       "findings": []
     },
     {
-      "pr": 170,
-      "title": "SPEC sync rerun (sync-2026-12-04-07): superseded picker decision",
-      "url": "https://github.com/adirathodd/kindword/pull/170",
-      "author": "adirathodd",
-      "merge_commit": "163c328",
-      "merged_at": "2026-12-06T19:42:45Z",
-      "changed_files": ["docs/SPEC.md", "docs/sync/*"],
+      "pr": 173,
+      "title": "SPEC sync at main 163c328",
+      "url": "https://github.com/adirathodd/kindword/pull/173",
+      "author": "Adityasinh Rathod",
+      "merge_commit": "db7063f",
+      "merged_at": "2026-12-23T22:51:38-05:00",
+      "changed_files": ["docs/SPEC.md", "docs/sync/last-sync.json", "docs/sync/proposed-spec-changes.md"],
       "previously_audited": false,
-      "audit_status": "audited (docs only; records owner superseding F-156-1's picker removal)",
+      "audit_status": "audited; docs only",
+      "findings": []
+    },
+    {
+      "pr": 176,
+      "title": "Kindword terms: only sending waits for go-live",
+      "url": "https://github.com/adirathodd/kindword/pull/176",
+      "author": "Adityasinh Rathod",
+      "merge_commit": "5c688e0",
+      "merged_at": "2026-12-23T22:54:07-05:00",
+      "changed_files": [
+        "docs/SPEC.md",
+        "src/accounts/accounts.ts",
+        "src/compliance/compliance.test.ts",
+        "src/compliance/compliance.ts"
+      ],
+      "previously_audited": false,
+      "audit_status": "audited; no findings",
+      "findings": []
+    },
+    {
+      "pr": 177,
+      "title": "Operator sets the owner's name and email",
+      "url": "https://github.com/adirathodd/kindword/pull/177",
+      "author": "Adityasinh Rathod",
+      "merge_commit": "7469148",
+      "merged_at": "2026-12-23T22:58:31-05:00",
+      "changed_files": [
+        "docs/SPEC.md",
+        "docs/sync/proposed-spec-changes.md",
+        "src/app/operator/routes.test.ts",
+        "src/email/resend.ts",
+        "src/inbox/auth.ts",
+        "src/inbox/linkRequest.ts",
+        "src/operator/businesses.ts",
+        "src/operator/fields.ts",
+        "src/operator/http.ts",
+        "src/operator/ownerContact.test.ts"
+      ],
+      "previously_audited": false,
+      "audit_status": "audited; no findings",
+      "findings": []
+    },
+    {
+      "pr": 178,
+      "title": "Operator sets a location's texting number",
+      "url": "https://github.com/adirathodd/kindword/pull/178",
+      "author": "Adityasinh Rathod",
+      "merge_commit": "08ee81e",
+      "merged_at": "2026-12-23T23:04:22-05:00",
+      "changed_files": [
+        "docs/SPEC.md",
+        "docs/sync/proposed-spec-changes.md",
+        "src/app/operator/businesses/[id]/locations/[locationId]/sms-number/route.ts",
+        "src/app/operator/smsNumber.test.ts",
+        "src/operator/http.ts",
+        "src/operator/smsNumber.test.ts",
+        "src/operator/smsNumber.ts",
+        "src/operator/smsNumberPage.ts"
+      ],
+      "previously_audited": false,
+      "audit_status": "audited; no findings",
+      "findings": []
+    },
+    {
+      "pr": 179,
+      "title": "Test review request to the owner by email",
+      "url": "https://github.com/adirathodd/kindword/pull/179",
+      "author": "Adityasinh Rathod",
+      "merge_commit": "c6b6f69",
+      "merged_at": "2026-12-23T23:24:19-05:00",
+      "changed_files": "14 files, see git show --name-only c6b6f69",
+      "previously_audited": false,
+      "audit_status": "audited; no findings",
+      "findings": []
+    },
+    {
+      "pr": 180,
+      "title": "Operator signs everyone out of a business",
+      "url": "https://github.com/adirathodd/kindword/pull/180",
+      "author": "Adityasinh Rathod",
+      "merge_commit": "0a6a364",
+      "merged_at": "2026-12-23T23:28:43-05:00",
+      "changed_files": [
+        "docs/SPEC.md",
+        "docs/sync/proposed-spec-changes.md",
+        "src/accounts/accounts.ts",
+        "src/app/account/sign-in/link/route.test.ts",
+        "src/app/operator/businesses/[id]/sign-ins/route.ts",
+        "src/app/operator/ownerSignIns.test.ts",
+        "src/inbox/auth.ts",
+        "src/operator/businesses.ts",
+        "src/operator/fields.ts",
+        "src/operator/http.ts",
+        "src/operator/ownerSignIns.ts",
+        "src/operator/ownerSignInsSection.ts"
+      ],
+      "previously_audited": false,
+      "audit_status": "audited; no findings",
+      "findings": []
+    },
+    {
+      "pr": 181,
+      "title": "Operator posts approved replies by hand",
+      "url": "https://github.com/adirathodd/kindword/pull/181",
+      "author": "Adityasinh Rathod",
+      "merge_commit": "040e1b1",
+      "merged_at": "2026-12-23T23:34:49-05:00",
+      "changed_files": "13 files, see git show --name-only 040e1b1",
+      "previously_audited": false,
+      "audit_status": "audited; involved in F-187-2",
+      "findings": []
+    },
+    {
+      "pr": 175,
+      "title": "Customer data export",
+      "url": "https://github.com/adirathodd/kindword/pull/175",
+      "author": "brathod1",
+      "merge_commit": "2b96773",
+      "merged_at": "2026-12-23T23:37:30-05:00",
+      "changed_files": [
+        "docs/SPEC.md",
+        "docs/sync/proposed-spec-changes.md",
+        "src/app/operator/businesses/[id]/customer-data/export/route.ts",
+        "src/app/operator/customerData.test.ts",
+        "src/operator/customerData.test.ts",
+        "src/operator/customerDataSection.ts",
+        "src/operator/customerExport.ts"
+      ],
+      "previously_audited": false,
+      "audit_status": "audited; no findings",
+      "findings": []
+    },
+    {
+      "pr": 149,
+      "title": "Operator dashboard",
+      "url": "https://github.com/adirathodd/kindword/pull/149",
+      "author": "brathod1",
+      "merge_commit": "cf212a3",
+      "merged_at": "2026-12-23T23:39:43-05:00",
+      "changed_files": "14 files, see git show --name-only cf212a3",
+      "previously_audited": false,
+      "audit_status": "audited; no findings",
+      "findings": []
+    },
+    {
+      "pr": 49,
+      "title": "Post owner-approved replies to Google",
+      "url": "https://github.com/adirathodd/kindword/pull/49",
+      "author": "brathod1",
+      "merge_commit": "bd1125c",
+      "merged_at": "2026-12-23T23:46:59-05:00",
+      "changed_files": "15 files, see git show --name-only bd1125c",
+      "previously_audited": false,
+      "audit_status": "audited; F-49-1 (test only)",
+      "findings": ["F-49-1"]
+    },
+    {
+      "pr": 182,
+      "title": "SPEC: owner decisions of 2026-12-23",
+      "url": "https://github.com/adirathodd/kindword/pull/182",
+      "author": "Adityasinh Rathod",
+      "merge_commit": "c335bfc",
+      "merged_at": "2026-12-24T04:50:10+00:00",
+      "changed_files": ["docs/SPEC.md", "docs/sync/proposed-spec-changes.md"],
+      "previously_audited": false,
+      "audit_status": "audited; docs only",
+      "findings": []
+    },
+    {
+      "pr": 183,
+      "title": "Run scheduled jobs less often",
+      "url": "https://github.com/adirathodd/kindword/pull/183",
+      "author": "Adityasinh Rathod",
+      "merge_commit": "ea08347",
+      "merged_at": "2026-12-23T23:58:08-05:00",
+      "changed_files": "20 files, see git show --name-only ea08347",
+      "previously_audited": false,
+      "audit_status": "audited; no findings",
+      "findings": []
+    },
+    {
+      "pr": 184,
+      "title": "SPEC: remaining product questions",
+      "url": "https://github.com/adirathodd/kindword/pull/184",
+      "author": "Adityasinh Rathod",
+      "merge_commit": "fa85651",
+      "merged_at": "2026-12-24T05:01:10+00:00",
+      "changed_files": ["docs/SPEC.md", "docs/sync/proposed-spec-changes.md"],
+      "previously_audited": false,
+      "audit_status": "audited; docs only",
+      "findings": []
+    },
+    {
+      "pr": 185,
+      "title": "Migration 0025: owner email authorization reference",
+      "url": "https://github.com/adirathodd/kindword/pull/185",
+      "author": "Adityasinh Rathod",
+      "merge_commit": "d01d888",
+      "merged_at": "2026-12-24T00:13:44-05:00",
+      "changed_files": [
+        "docs/SPEC.md",
+        "docs/sync/proposed-spec-changes.md",
+        "drizzle/0025_owner_email_authorization_ref.sql",
+        "drizzle/meta/0025_snapshot.json",
+        "drizzle/meta/_journal.json",
+        "src/db/schema.test.ts"
+      ],
+      "previously_audited": false,
+      "audit_status": "audited; see O-185-1",
+      "findings": []
+    },
+    {
+      "pr": 186,
+      "title": "Owner email needs a signed-document reference",
+      "url": "https://github.com/adirathodd/kindword/pull/186",
+      "author": "Adityasinh Rathod",
+      "merge_commit": "6b525f4",
+      "merged_at": "2026-12-24T00:26:35-05:00",
+      "changed_files": [
+        "docs/SPEC.md",
+        "docs/sync/proposed-spec-changes.md",
+        "src/app/operator/businesses/[id]/logins/route.ts",
+        "src/app/operator/businesses/[id]/route.ts",
+        "src/app/operator/businesses/new/route.ts",
+        "src/app/operator/routes.test.ts",
+        "src/db/schema.test.ts",
+        "src/db/schema.ts",
+        "src/operator/businesses.ts",
+        "src/operator/http.ts",
+        "src/operator/ownerContact.test.ts"
+      ],
+      "previously_audited": false,
+      "audit_status": "audited; no findings",
+      "findings": []
+    },
+    {
+      "pr": 187,
+      "title": "Stop retrying failed Google posts after 3 days",
+      "url": "https://github.com/adirathodd/kindword/pull/187",
+      "author": "Adityasinh Rathod",
+      "merge_commit": "d6e2ffb",
+      "merged_at": "2026-12-24T00:43:48-05:00",
+      "changed_files": "15 files, see git show --name-only d6e2ffb",
+      "previously_audited": false,
+      "audit_status": "audited; F-187-1, F-187-2, A-187-1",
+      "findings": ["F-187-1", "F-187-2"]
+    },
+    {
+      "pr": 188,
+      "title": "Read a review again just before posting",
+      "url": "https://github.com/adirathodd/kindword/pull/188",
+      "author": "Adityasinh Rathod",
+      "merge_commit": "2a4874b",
+      "merged_at": "2026-12-24T00:51:12-05:00",
+      "changed_files": [
+        "docs/SPEC.md",
+        "docs/sync/proposed-spec-changes.md",
+        "src/google/businessProfile.test.ts",
+        "src/google/businessProfile.ts",
+        "src/google/endpointGuard.ts",
+        "src/jobs/dispatch.test.ts",
+        "src/jobs/jobs.ts",
+        "src/reviews/poll.ts",
+        "src/reviews/post.test.ts",
+        "src/reviews/post.ts"
+      ],
+      "previously_audited": false,
+      "audit_status": "audited; merged during the audit and included; no findings",
       "findings": []
     }
   ],
@@ -155,48 +349,88 @@
     "mergeability_check",
     "report"
   ],
+  "method": "Full diff and surrounding code read for every PR; one detached worktree per PR at its merge commit. The suite was run at d6e2ffb and 2a4874b, not at each intermediate commit; for those, the main-branch CI results were read (16 of the 19 commits passed; CI for 0aa169e, 34cef92 and 2b96773 was cancelled, and later commits that contain them passed).",
   "spec_requirements_reviewed": [
-    "FR-2a (sheet setup, read-now, first-tab read, row IDs, dedup per location), FR-2 row rules, FR-3 attestation ownership, FR-20 offboarded refusal and lock order, FR-19 IDs-only audit rows, operator auth and same-origin, no contact data on pages or in logs (#169)",
-    "FR-20 send claim locking incl. reminders and interaction with #169's FOR UPDATE on businesses (#164)",
-    "FR-2 NUL handling (#163); CLAUDE.md review text out of logs, FR-22 (#165); FR-14 approve/reject (#166)",
-    "SPEC status text in #162, #168, #170"
+    "FR-15, FR-14, D-6, D-20, D-21: posting, retry limit, return to owner, re-read (#49, #187, #188)",
+    "FR-15 manual fallback, FR-22 post-by date (#181)",
+    "FR-18, D-23, Reliability: dashboard, gave-up jobs, alerts (#149, #187)",
+    "FR-20, FR-19: export (#175)",
+    "FR-1, D-15, D-22: owner contact and reference (#177, #185, #186)",
+    "FR-1, FR-6, FR-8, D-12: texting number (#178)",
+    "Flow 1 step 4, FR-6, FR-8: test request (#179)",
+    "Security, FR-13, FR-24: revoke (#180)",
+    "FR-23, S-5, D-7: terms (#176)",
+    "D-9: schedules and late limits (#183)",
+    "FR-17: replies posted from the audit log (#49)",
+    "FR-2a (#171)"
   ],
   "findings": [
     {
-      "id": "F-169-1",
-      "pr": 169,
-      "classification": "exposed by #169 (pollSheet row_id handling from #37; #163 fixed other cells only)",
-      "severity": "medium (one bad row_id cell blocks every later row of that Sheet forever; FR-2a Week 1 gate)",
-      "status": "fixed in #171 (open)",
-      "spec": "FR-2a 'applies FR-2's rules'; FR-2 'rejected with a reason'",
-      "summary": "row_id bypassed the row schema: a NUL (22021) or a value too large for the visits unique index (54000) failed the insert, so every job run and read-now stopped at that row.",
-      "verification": "2 pollSheet tests fail without the fix (22021; 54000 visits_location_id_source_external_visit_id_unique) and 1 route test (500); all pass with it",
-      "fix": "drop NUL from row_id; reject row_id over 500 characters as row_id_too_long (limit is a default chosen by the fix; SPEC silent)"
+      "id": "F-187-1",
+      "pr": 187,
+      "classification": "introduced by #187",
+      "severity": "low (needs the whole review check to fail for days)",
+      "status": "fixed in #192 (open)",
+      "spec": "FR-15 / D-21 'Runs in which Google is never called count too (the review check failed, ...)'",
+      "summary": "When the poll step failed as a whole, the post step was skipped, so the run did not count toward the 3 days and an approved reply could wait with no limit.",
+      "verification": "Real reviews job with GOOGLE_OAUTH_CLIENT_ID unset over 90 hours: draft still approved",
+      "fix": "countUncheckedReplies: posts nothing, counts the run"
+    },
+    {
+      "id": "F-187-2",
+      "pr": 187,
+      "classification": "introduced by #187, interaction with #181",
+      "severity": "low (one extra operator email)",
+      "status": "fixed in #192 (open)",
+      "spec": "FR-15 / D-21 operator emailed once per location when Google refuses access",
+      "summary": "A reply recorded as posted by hand counted as Google access working again, so the next refused reply sent a second email.",
+      "verification": "findAlerts returned the location again after recordManualPost and a new 403",
+      "fix": "via=manual posts no longer reset the alert"
+    },
+    {
+      "id": "F-49-1",
+      "pr": 49,
+      "classification": "introduced by #49 (test only)",
+      "severity": "low",
+      "status": "fixed in #193 (open)",
+      "spec": "FR-15 'a pause or offboarding never shows as done and is then followed by a post' (the guard test for it)",
+      "summary": "The mid-run pause test failed intermittently (seen in #189): two replies with the same approval time, order assumed. The pause lock itself is correct.",
+      "verification": "0 failures in 32 plain runs; fails when the stored row order is swapped, passes with the fix",
+      "fix": "distinct approval times"
     }
   ],
   "observations": [
     {
-      "id": "O-169-1",
-      "pr": 169,
-      "summary": "SPEC silent on a row ID length limit; #171 picks 500 characters. Owner may confirm when FR-2a status text is next synced."
+      "id": "A-187-1",
+      "pr": 187,
+      "summary": "SPEC ambiguity, owner to decide: does a pause (or a missing authorization) stop the 3-day clock? D-21 says '3 days from its first failure' and also that this waiting 'does not' count. Today a reply that failed once, then waited through a pause of over 3 days, goes back on the next failure as 'We tried for 3 days' (reproduced). Not changed."
     },
     {
-      "id": "O-169-2",
-      "pr": 169,
-      "summary": "Saving the sheet holds businesses FOR UPDATE briefly; the F-158-1 send claim skips (row stays due) during it. Benign; noted for lock-order awareness."
+      "id": "O-187-1",
+      "pr": 187,
+      "summary": "At a location whose Google access is refused, an approved reply is offered to the operator to post by hand and also goes back to the owner after 3 days. If the operator posts it on Google and records it after that, the record is refused (not_waiting). By reading, not reproduced."
     },
     {
-      "id": "O-169-3",
-      "pr": 169,
-      "summary": "parseSheetId refuses an address pasted without https:// although the hint shows 'docs.google.com/spreadsheets/d/…'; the operator sees a clear error. UX only."
+      "id": "O-185-1",
+      "pr": 185,
+      "summary": "The schema column and its migration shipped together, so code listing the new column could run before the migration did (CLAUDE.md, O-142-1). The migration run started 2 s after the merge and succeeded; no evidence of a failure was looked for in production logs."
+    },
+    {
+      "id": "O-184-1",
+      "pr": 184,
+      "summary": "The go-live checklist still asks for the test text to the owner's phone, while Flow 1 step 4 now needs it only before the business starts texting. Wording only; #190 and #191 edit the same section."
+    },
+    {
+      "id": "O-190-1",
+      "pr": 190,
+      "summary": "Open PRs #190 and #191 both build the go-live attestation check and conflict with each other; #191 also covers the other two parts of the decision. Not audited."
     }
   ],
   "closed_in_period": [
-    "F-155-1 (#163)",
-    "F-158-1 (#164)",
-    "F-159-1 (#165)",
-    "F-156-2 (#166)",
-    "F-156-1 (owner superseded the picker decision; SPEC synced in #170)"
+    "F-169-1 (#171)",
+    "O-169-1 (owner: 500 characters)",
+    "O-53-1 (#49, #181)",
+    "O-158-3 (decided 2026-12-23; not built yet)"
   ],
   "still_open_from_earlier_audits": [
     "A-151-1",
@@ -226,7 +460,6 @@
     "O-156-4",
     "O-158-1",
     "O-158-2",
-    "O-158-3",
     "O-158-4",
     "O-158-5",
     "O-158-6",
@@ -245,7 +478,6 @@
     "O-41-3",
     "O-51-1",
     "O-51-2",
-    "O-53-1",
     "O-53-2",
     "O-72-1",
     "O-72-2",
@@ -261,42 +493,68 @@
     "O-94-2",
     "S-1..S-4",
     "S-8",
-    "S-9"
+    "S-9",
+    "O-169-2",
+    "O-169-3"
   ],
   "fix_prs": [
     {
-      "number": 171,
-      "url": "https://github.com/adirathodd/kindword/pull/171",
-      "branch": "fix/audit-169-sheet-row-id",
-      "base": "main 163c328",
-      "head": "b8163a2",
-      "remediates": ["#169"],
-      "findings": ["F-169-1"],
-      "mergeable": "yes (GitHub mergeable=true; awaiting CI and owner review)",
+      "number": 192,
+      "url": "https://github.com/adirathodd/kindword/pull/192",
+      "branch": "fix/audit-187-reply-retry-limit",
+      "base": "main 2a4874b",
+      "head": "7efacfb",
+      "remediates": ["#187"],
+      "findings": ["F-187-1", "F-187-2"],
+      "mergeable": "yes",
+      "dependencies": "none"
+    },
+    {
+      "number": 193,
+      "url": "https://github.com/adirathodd/kindword/pull/193",
+      "branch": "fix/audit-49-post-order-test",
+      "base": "main 2a4874b",
+      "head": "4e28048",
+      "remediates": ["#49"],
+      "findings": ["F-49-1"],
+      "mergeable": "yes",
       "dependencies": "none"
     }
   ],
   "validation": {
-    "environment": "local Postgres 16 (CI uses 17); Node 24 via npx node@24; DATABASE_URL and UNSUBSCRIBE_SECRET as in CI",
-    "main_163c328": {
-      "vitest": "1066/1066"
+    "environment": "local Postgres 16 (CI uses 17); Node 24 via npx; 4 shards, one database each",
+    "main_d6e2ffb": {
+      "vitest": "1208/1208"
     },
-    "fix_171": {
+    "main_2a4874b": {
+      "vitest": "1213/1213"
+    },
+    "fix_192": {
       "format_check": "pass",
       "lint": "pass",
-      "vitest": "1070/1070",
+      "vitest": "1216/1216",
       "next_build": "pass",
       "drizzle_kit_generate": "no schema changes",
-      "regression_fails_without_fix": "3 of 4 (fourth is a control)"
-    }
+      "regression_fails_without_fix": "5 tests (3 new, 2 updated)"
+    },
+    "fix_193": {
+      "format_check": "pass",
+      "lint": "pass",
+      "vitest": "1213/1213",
+      "next_build": "pass"
+    },
+    "combined_192_193_189": {
+      "merge": "clean",
+      "vitest": "1216/1216"
+    },
+    "not_run": "no live Google, Twilio or Resend call; no browser check; Vercel project and production not inspected"
   },
-  "merge_order": ["#171 is the only fix PR; no dependencies"],
+  "merge_order": ["#192 and #193 are independent; any order"],
   "unresolved": [
-    "O-159-4 global DrizzleQueryError scrub (hardening, pre-existing)",
-    "O-158-3 retention contradiction (owner + lawyer)",
+    "A-187-1 (owner decision)",
     "observations above and items in still_open_from_earlier_audits",
-    "Claude Doc edits pending for every SPEC change (no connector)",
-    "O-169-1 row ID limit default (owner confirm)"
+    "decisions of 2026-12-23 the SPEC marks 'not built yet'",
+    "Claude Doc edits pending (not accessed)"
   ],
-  "next_audit_starts_after": "163c328cd7633a370f8733d31916b3c51088ac2a"
+  "next_audit_starts_after": "2a4874b2873d9f5acb758844c70f5a72593103c5"
 }
