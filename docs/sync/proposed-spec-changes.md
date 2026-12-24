@@ -163,3 +163,5 @@ One customer's deletion request (2026-12-24, FR-20) changed, in `docs/SPEC.md`: 
 Authorization and daily email for posting by hand (2026-12-24) changed, in `docs/SPEC.md`: the **Implementation status** rows FR-15 (the authorization check and the email) and FR-19 (the email's audit row), and the **Posting replies by hand** and **Written authorization to post (D-20)** items under **Decisions needed** (both changes built). Copy all four into the Claude Doc.
 
 Replies on hold when Google access is removed (2026-12-24) changed, in `docs/SPEC.md`: the **Implementation status** row FR-15 and the **Written authorization to post (D-20)** item under **Decisions needed**. Copy both into the Claude Doc.
+
+Outdated lines corrected (2026-12-24), in `docs/SPEC.md`: **Flow 1** step 5 (states the attestation rule decided 2026-12-23) and the **Implementation status** rows FR-1 (the app checks only the attestation), FR-15 and Retention (Security) (the "Missing" sentences removed, since both are built) and FR-20 (offboarding by typed name, owners signed out). Copy all five into the Claude Doc.
