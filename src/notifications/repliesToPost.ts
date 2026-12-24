@@ -1,7 +1,7 @@
 // The operator's email about approved replies waiting to be posted by hand (SPEC FR-15 manual-posting fallback, owner
 // 2026-12-23): at most one a day, and only when a reply is waiting. The replies are the ones the operator can post now
 // (src/operator/manualPosts.ts): approved, nothing posts them automatically, the business is live and its written
-// authorization is on record (D-20).
+// authorization is on record (D-20) and the location's Google access was not removed.
 //
 // A day is an Eastern calendar day, like the dashboard's times; the email goes out on the first run at or after
 // SEND_HOUR that finds a reply waiting. It carries business and location names, counts, the earliest "Post by" date and
@@ -73,7 +73,7 @@ export async function sendRepliesToPostEmail(
       )
       .limit(1);
     if (already) return none;
-    const waiting = (await repliesWaiting(undefined, tx)).filter((w) => w.authorized);
+    const waiting = (await repliesWaiting(undefined, tx)).filter((w) => w.authorized && !w.accessRemoved);
     if (!waiting.length) return none;
     await deps.email.send(repliesToPostEmail(waiting, deps.operatorEmail, day, deps.baseUrl)); // throws: retried
     await tx.insert(auditLog).values({

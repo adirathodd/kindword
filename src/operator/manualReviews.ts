@@ -14,7 +14,7 @@
 // The audit row carries IDs only (action fetched, detail source=manual), never review text or reviewer names, and
 // nothing here logs. Rating averages and review counts are never computed or stored.
 import { createHash } from "node:crypto";
-import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, businesses, locations, oauthTokens, replyDrafts, reviews } from "../db/schema";
 import { UUID_RE } from "../web/request";
@@ -99,6 +99,7 @@ export type ManualReviewTarget = {
   // Not polled now, but tied to Google (a Google location ID or a token that failed or was revoked): once reconnected,
   // the poll reads its reviews again, so the page warns that a pasted one will then get a second draft.
   googleLinked: boolean;
+  accessRemoved: boolean; // Google access was given and then lost, so no reply is posted, by hand either (D-20)
 };
 
 // A location the poll reads: the same test as pollReviews' targets (Google location ID and an active, unrevoked token).
@@ -114,6 +115,20 @@ export const polledLocation = (db: Pick<Db, "select">, locationId: string | type
         isNotNull(locations.googleLocationId),
         eq(oauthTokens.status, "active"),
         isNull(oauthTokens.revokedAt),
+      ),
+    )
+    .limit(1);
+
+// A location whose Google access was given and then lost: its token was revoked, or Google refused it (refresh_failed).
+// Posting stops for it, by hand too, until the owner reconnects (D-20). A location that was never connected has no token.
+export const accessRemoved = (db: Pick<Db, "select">, locationId: string | typeof locations.id) =>
+  db
+    .select({ id: oauthTokens.id })
+    .from(oauthTokens)
+    .where(
+      and(
+        eq(oauthTokens.locationId, locationId),
+        or(ne(oauthTokens.status, "active"), isNotNull(oauthTokens.revokedAt)),
       ),
     )
     .limit(1);
@@ -145,7 +160,12 @@ export async function manualReviewTarget(
     .from(oauthTokens)
     .where(eq(oauthTokens.locationId, locationId))
     .limit(1);
-  return { ...rest, polled, googleLinked: !polled && (googleLocationId !== null || token.length > 0) };
+  return {
+    ...rest,
+    polled,
+    googleLinked: !polled && (googleLocationId !== null || token.length > 0),
+    accessRemoved: (await accessRemoved(db, locationId)).length > 0,
+  };
 }
 
 export type PasteResult =
