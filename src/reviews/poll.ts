@@ -114,6 +114,97 @@ export async function pollReviews(deps: PollDeps, db: Db = defaultDb): Promise<P
   return result;
 }
 
+// Reviews of this location that Google shows with a reply (Google review ID -> the reply's text): settles their open
+// drafts, as posted or answered_on_google. Also used by the poster, which reads a review again just before it posts
+// (D-21). Returns how many were marked posted.
+export async function settleAnswered(
+  tx: Parameters<Parameters<Db["transaction"]>[0]>[0],
+  locationId: string,
+  replies: Map<string, string | null>,
+  by: { now: Date; actor: string; via: string },
+): Promise<number> {
+  const answered = [...replies.keys()];
+  // Our own post that was never recorded (FR-15): an approved draft with a reply_post_attempt whose text is the
+  // reply now on Google is marked posted, not closed. Any other reply is the owner's (D-6, closed below).
+  const tried = await tx
+    .select({
+      id: replyDrafts.id,
+      googleReviewId: reviews.googleReviewId,
+      text: sql<string>`coalesce(${replyDrafts.finalText}, ${replyDrafts.draftText})`,
+    })
+    .from(replyDrafts)
+    .innerJoin(reviews, eq(reviews.id, replyDrafts.reviewId))
+    .where(
+      and(
+        eq(reviews.locationId, locationId),
+        inArray(reviews.googleReviewId, answered),
+        // failed: it went back to the owner after 3 days of failures (D-21), one of which did reach Google.
+        inArray(replyDrafts.status, ["approved", "failed"]),
+        isNull(replyDrafts.postedAt),
+        exists(
+          tx
+            .select({ one: sql`1` })
+            .from(auditLog)
+            .where(
+              and(
+                eq(auditLog.entity, "reply_draft"),
+                eq(auditLog.entityId, replyDrafts.id),
+                eq(auditLog.action, "reply_post_attempt"),
+              ),
+            ),
+        ),
+      ),
+    )
+    .for("update", { of: replyDrafts });
+  const ours = tried.filter((d) => replies.get(d.googleReviewId)?.trim() === d.text.trim()).map((d) => d.id);
+  if (ours.length) {
+    await tx
+      .update(replyDrafts)
+      .set({ status: "posted", postedAt: by.now })
+      .where(and(inArray(replyDrafts.id, ours), inArray(replyDrafts.status, ["approved", "failed"])));
+    await tx.insert(auditLog).values(
+      ours.map((id) => ({
+        locationId,
+        entity: "reply_draft",
+        entityId: id,
+        action: "reply_posted",
+        actor: by.actor,
+        detail: `via=${by.via}`,
+        at: by.now,
+      })),
+    );
+  }
+  const closed = await tx
+    .update(replyDrafts)
+    .set({ status: "answered_on_google" })
+    .where(
+      and(
+        inArray(replyDrafts.status, OPEN_DRAFT),
+        inArray(
+          replyDrafts.reviewId,
+          tx
+            .select({ id: reviews.id })
+            .from(reviews)
+            .where(and(eq(reviews.locationId, locationId), inArray(reviews.googleReviewId, answered))),
+        ),
+      ),
+    )
+    .returning({ id: replyDrafts.id });
+  if (closed.length)
+    await tx.insert(auditLog).values(
+      closed.map((d) => ({
+        locationId,
+        entity: "reply_draft",
+        entityId: d.id,
+        action: "closed",
+        actor: by.actor,
+        detail: "reason=answered_on_google",
+        at: by.now,
+      })),
+    );
+  return ours.length;
+}
+
 // Refreshes known reviews and inserts new unanswered ones. Returns how many were inserted.
 async function store(locationId: string, found: GoogleReview[], now: Date, db: Db) {
   const seen = new Set<string>();
@@ -181,88 +272,13 @@ async function store(locationId: string, found: GoogleReview[], now: Date, db: D
           .set(row(r))
           .where(and(eq(reviews.locationId, locationId), eq(reviews.googleReviewId, r.reviewId)));
 
-      const answered = batch.filter((r) => known.has(r.reviewId) && r.hasReply).map((r) => r.reviewId);
-      if (answered.length) {
-        // Our own post that was never recorded (FR-15): an approved draft with a reply_post_attempt whose text is the
-        // reply now on Google is marked posted, not closed. Any other reply is the owner's (D-6, closed below).
-        const replyText = new Map(batch.map((r) => [r.reviewId, r.replyComment?.trim() ?? null]));
-        const tried = await tx
-          .select({
-            id: replyDrafts.id,
-            googleReviewId: reviews.googleReviewId,
-            text: sql<string>`coalesce(${replyDrafts.finalText}, ${replyDrafts.draftText})`,
-          })
-          .from(replyDrafts)
-          .innerJoin(reviews, eq(reviews.id, replyDrafts.reviewId))
-          .where(
-            and(
-              eq(reviews.locationId, locationId),
-              inArray(reviews.googleReviewId, answered),
-              // failed: it went back to the owner after 3 days of failures (D-21), one of which did reach Google.
-              inArray(replyDrafts.status, ["approved", "failed"]),
-              isNull(replyDrafts.postedAt),
-              exists(
-                tx
-                  .select({ one: sql`1` })
-                  .from(auditLog)
-                  .where(
-                    and(
-                      eq(auditLog.entity, "reply_draft"),
-                      eq(auditLog.entityId, replyDrafts.id),
-                      eq(auditLog.action, "reply_post_attempt"),
-                    ),
-                  ),
-              ),
-            ),
-          )
-          .for("update", { of: replyDrafts });
-        const ours = tried.filter((d) => replyText.get(d.googleReviewId) === d.text.trim()).map((d) => d.id);
-        if (ours.length) {
-          await tx
-            .update(replyDrafts)
-            .set({ status: "posted", postedAt: now })
-            .where(and(inArray(replyDrafts.id, ours), inArray(replyDrafts.status, ["approved", "failed"])));
-          await tx.insert(auditLog).values(
-            ours.map((id) => ({
-              locationId,
-              entity: "reply_draft",
-              entityId: id,
-              action: "reply_posted",
-              actor: ACTOR,
-              detail: "via=poll",
-              at: now,
-            })),
-          );
-        }
-        const closed = await tx
-          .update(replyDrafts)
-          .set({ status: "answered_on_google" })
-          .where(
-            and(
-              inArray(replyDrafts.status, OPEN_DRAFT),
-              inArray(
-                replyDrafts.reviewId,
-                tx
-                  .select({ id: reviews.id })
-                  .from(reviews)
-                  .where(and(eq(reviews.locationId, locationId), inArray(reviews.googleReviewId, answered))),
-              ),
-            ),
-          )
-          .returning({ id: replyDrafts.id });
-        if (closed.length)
-          await tx.insert(auditLog).values(
-            closed.map((d) => ({
-              locationId,
-              entity: "reply_draft",
-              entityId: d.id,
-              action: "closed",
-              actor: ACTOR,
-              detail: "reason=answered_on_google",
-              at: now,
-            })),
-          );
-      }
+      const answered = batch.filter((r) => known.has(r.reviewId) && r.hasReply);
+      if (answered.length)
+        await settleAnswered(tx, locationId, new Map(answered.map((r) => [r.reviewId, r.replyComment ?? null])), {
+          now,
+          actor: ACTOR,
+          via: "poll",
+        });
 
       const fresh = batch.filter((r) => !known.has(r.reviewId) && !r.hasReply);
       if (!fresh.length) return 0;

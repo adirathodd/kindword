@@ -145,6 +145,7 @@ export const JOBS: Record<string, () => Promise<JobResult>> = {
         const r = await postApprovedReplies({ poster, tokenSecret: googleTokenSecret(), skipLocationIds: pollFailed });
         return {
           posted: r.posted,
+          answered: r.answered,
           failed: count(r.failed.map((f) => f.code)),
           waiting: count(r.waiting.map((f) => f.code)),
         };
