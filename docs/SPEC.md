@@ -445,7 +445,7 @@ At a $99 monthly price per location, 3 pilots cover the running costs. Time is t
 
 Each week ends at a gate (the diamonds). If a gate is missed, the next week starts by fixing it and the dates move. The dashed bar is the schedule risk: Google API access and texting registration are requested in week 1 and are not in my control. The plan assumes about 10 hours a week and starts after you approve this spec.
 
-**Week 0, before the build.** Form the entity only when revenue justifies it; until then, run as a sole proprietor. Buy a domain and put up a simple business website with a privacy policy and terms, create the business's own Google Business Profile listing (the API application needs it), create the Google Cloud project, apply for Business Profile API access, open Twilio and start 10DLC registration, and get an EIN and a business bank account. The Google application and 10DLC approval are the two outside waits, so start them first.
+**Week 0, before the build.** Form the entity only when revenue justifies it; until then, run as a sole proprietor. Buy a domain and put up a simple business website with a privacy policy and terms, create the Google Cloud project, apply for Business Profile API access once a client's profile qualifies (changed 2026-12-24, see Connecting a Google profile), open Twilio and start 10DLC registration, and get an EIN and a business bank account. The Google application and 10DLC approval are the two outside waits, so start them first.
 
 **Acceptance criteria for each gate**
 
