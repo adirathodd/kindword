@@ -60,6 +60,12 @@ afterAll(async () => {
 });
 
 describe("parseAttestationInput", () => {
+  it("goes by the date in New York, not UTC", () => {
+    const evening = new Date("2026-12-25T01:00:00Z"); // 8 p.m. on December 24 in New York
+    const ok = (signedAt: string) => parseAttestationInput(attFields({ signedAt }), evening).ok;
+    expect([ok("2026-12-24"), ok("2026-12-25")]).toEqual([true, false]);
+  });
+
   it("accepts a past date, a one-line reference and a description", () => {
     const r = parseAttestationInput(attFields(), NOW);
     expect(r.ok && r.value.signedAt.toISOString()).toBe("2026-11-20T00:00:00.000Z");

@@ -13,7 +13,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import { auditLog } from "../db/schema";
-import type { EmailMessage, EmailProvider } from "../email/provider";
+import { sendOncePerPeriod, type EmailMessage, type EmailProvider } from "../email/provider";
 import { repliesWaiting, type RepliesWaiting } from "../operator/manualPosts";
 import { escapeHtml as e } from "../ui/escape";
 import { localDayAndHour } from "./ownerEmails";
@@ -75,7 +75,7 @@ export async function sendRepliesToPostEmail(
     if (already) return none;
     const waiting = (await repliesWaiting(undefined, tx)).filter((w) => w.authorized && !w.accessRemoved);
     if (!waiting.length) return none;
-    await deps.email.send(repliesToPostEmail(waiting, deps.operatorEmail, day, deps.baseUrl)); // throws: retried
+    await sendOncePerPeriod(deps.email, repliesToPostEmail(waiting, deps.operatorEmail, day, deps.baseUrl)); // throws: retried
     await tx.insert(auditLog).values({
       locationId: null,
       entity: ENTITY,

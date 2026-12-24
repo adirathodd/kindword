@@ -345,6 +345,13 @@ describe("parseDataRequest (FR-20)", () => {
     }
   });
 
+  it("goes by the date in New York, not UTC", () => {
+    const evening = new Date("2026-12-25T01:00:00Z"); // 8 p.m. on December 24 in New York
+    const parseThen = (requestedOn: string) =>
+      parseDataRequest({ get: (k) => ({ ...good, requestedOn })[k] ?? "", all: () => [] }, "Tick the box.", evening).ok;
+    expect([parseThen("2026-12-24"), parseThen("2026-12-25")]).toEqual([true, false]);
+  });
+
   it("refuses a missing, long or many-line name, and an unticked box", () => {
     for (const requestedBy of ["", "   ", "x".repeat(201), "a\nb"]) {
       const r = parse({ ...good, requestedBy });

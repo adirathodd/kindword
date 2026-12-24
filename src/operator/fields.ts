@@ -7,6 +7,10 @@ export const prefixed = (f: Fields, prefix: string): Fields => ({
   all: (k) => f.all(prefix + k),
 });
 
+// Today's date (YYYY-MM-DD) for the operator, who works in New York. A form date later than this is in the future.
+export const operatorToday = (now: Date) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(now);
+
 // The confirmation after a redirect; only fixed messages, never echoed input.
 const SAVED: Record<string, string> = {
   created: "Business added. It is in onboarding; nothing is sent to customers until it is switched to live.",
