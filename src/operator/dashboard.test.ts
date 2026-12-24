@@ -248,6 +248,44 @@ describe("problems", () => {
     ]);
   });
 
+  it("shows approved replies that are not on Google until they are posted or approved again (D-21)", async () => {
+    const l = await location();
+    const [session] = await db
+      .insert(s.ownerSessions)
+      .values({
+        locationId: l.locationId,
+        ownerEmail: "o@example.test",
+        loginTokenHash: randomUUID(),
+        tokenExpiresAt: NOW,
+      })
+      .returning();
+    const ids: string[] = [];
+    for (const status of ["failed", "approved"] as const) {
+      const review = await draft(l.locationId, status, ago(5 * DAY));
+      const [d] = await db
+        .update(s.replyDrafts)
+        .set({ approvedAt: ago(4 * DAY), approvedSessionId: session.id })
+        .where(eq(s.replyDrafts.reviewId, review))
+        .returning();
+      ids.push(d.id);
+      for (const h of [1, 2])
+        await audit(l.locationId, "reply_draft", d.id, "reply_post_failed", "code=no_access", ago(h * HOUR));
+    }
+    const shown = await load();
+    expect(problemsFor(shown, l.locationId)).toEqual([
+      expect.stringMatching(/^Approved replies not posted to Google \| .*: 2 replies \(no_access\)/),
+    ]);
+    // The one that came back waits for the owner again, but is not overdue.
+    expect(businessIn(shown, l.businessId)!.locations[0].queue).toMatchObject({
+      draftsWaiting: 1,
+      draftsOverdue: 0,
+      repliesApproved: 1,
+    });
+    await db.update(s.replyDrafts).set({ approvedAt: NOW, status: "approved" }).where(eq(s.replyDrafts.id, ids[0]));
+    await db.update(s.replyDrafts).set({ status: "posted", postedAt: NOW }).where(eq(s.replyDrafts.id, ids[1]));
+    expect(problemsFor(await load(), l.locationId)).toEqual([]);
+  });
+
   it("shows a review check that stopped, and a failed owner email, after the operator was emailed", async () => {
     const l = await location();
     await db

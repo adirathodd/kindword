@@ -4,8 +4,23 @@
 // figures (SPEC hard constraints). Offboarded businesses are left out, except for an overdue deletion.
 //
 // Problems are the ones the operator is emailed about (src/notifications/operatorAlerts.ts), shown whether or not the
-// email went out, plus two that are never emailed: failed review checks and reviews the model could not draft for.
-import { and, asc, count, countDistinct, eq, gte, inArray, lte, ne, notExists, sql, type SQL } from "drizzle-orm";
+// email went out, plus three with their own counts here: failed review checks, reviews the model could not draft for,
+// and approved replies that are not on Google (D-21).
+import {
+  and,
+  asc,
+  count,
+  countDistinct,
+  eq,
+  exists,
+  gte,
+  inArray,
+  lte,
+  ne,
+  notExists,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import {
   auditLog,
@@ -17,7 +32,8 @@ import {
   suppressionList,
   visits,
 } from "../db/schema";
-import { OVERDUE_MS } from "../inbox/inbox";
+import { OVERDUE_MS, WAITING_FOR_OWNER } from "../inbox/inbox";
+import { POST_FAILURE_ACTIONS } from "../reviews/post";
 import { JOB_MAX_AGE_MS, jobsGaveUp, jobsStatus, type JobState } from "../jobs/status";
 import {
   alertLines,
@@ -105,18 +121,19 @@ async function requestQueue(db: Db, now: Date) {
 }
 
 async function draftQueue(db: Db, now: Date) {
-  const waiting = inArray(replyDrafts.status, ["awaiting_owner", "held"]);
+  const waiting = inArray(replyDrafts.status, WAITING_FOR_OWNER);
+  const unanswered = inArray(replyDrafts.status, ["awaiting_owner", "held"]); // one that came back is not overdue
   const old = lte(replyDrafts.createdAt, new Date(now.getTime() - OVERDUE_MS));
   return byLocation(
     await db
       .select({
         locationId: replyDrafts.locationId,
         draftsWaiting: sql`count(*) filter (where ${waiting})`.mapWith(Number),
-        draftsOverdue: sql`count(*) filter (where ${waiting} and ${old})`.mapWith(Number),
+        draftsOverdue: sql`count(*) filter (where ${unanswered} and ${old})`.mapWith(Number),
         repliesApproved: sql`count(*) filter (where ${eq(replyDrafts.status, "approved")})`.mapWith(Number),
       })
       .from(replyDrafts)
-      .where(inArray(replyDrafts.status, ["awaiting_owner", "held", "approved"]))
+      .where(inArray(replyDrafts.status, [...WAITING_FOR_OWNER, "approved"]))
       .groupBy(replyDrafts.locationId),
   );
 }
@@ -156,9 +173,9 @@ async function sendCounts(db: Db, now: Date, days: number) {
   return (locationId: string): SendCounts => ({ ...NO_SENDS, ...sends.get(locationId), ...optOuts.get(locationId) });
 }
 
-// Audit rows of one action since `since`, counted per location and per code or reason (not per whole detail, which can
+// Audit rows of these actions since `since`, counted per location and per code or reason (not per whole detail, which can
 // also name the model and prompt version).
-async function auditFailures(db: Db, action: string, key: "code" | "reason", since: Date, extra?: SQL) {
+async function auditFailures(db: Db, actions: string[], key: "code" | "reason", since: Date, extra?: SQL) {
   const code = sql<string>`coalesce(substring(${auditLog.detail} from ${sql.raw(`'${key}=([^;]*)'`)}), 'unknown')`;
   return db
     .select({
@@ -172,7 +189,7 @@ async function auditFailures(db: Db, action: string, key: "code" | "reason", sin
     .from(auditLog)
     .innerJoin(locations, eq(locations.id, auditLog.locationId))
     .innerJoin(businesses, eq(businesses.id, locations.businessId))
-    .where(and(eq(auditLog.action, action), gte(auditLog.at, since), ne(businesses.status, "offboarded"), extra))
+    .where(and(inArray(auditLog.action, actions), gte(auditLog.at, since), ne(businesses.status, "offboarded"), extra))
     .groupBy(auditLog.locationId, locations.name, businesses.name, code)
     .orderBy(asc(businesses.name), asc(locations.name), asc(auditLog.locationId), asc(code));
 }
@@ -186,7 +203,7 @@ function failureSection(title: string, rows: (Place & { label: string })[]): Pro
 async function loadProblems(db: Db, now: Date): Promise<ProblemSection[]> {
   const since = new Date(now.getTime() - PROBLEM_DAYS * DAY_MS);
   // token_revoked is left out: the Google access section shows it for as long as it is not fixed.
-  const polls = (await auditFailures(db, "review_poll_failed", "code", since)).filter(
+  const polls = (await auditFailures(db, ["review_poll_failed"], "code", since)).filter(
     (r) => r.code !== "token_revoked",
   );
   // A review whose later try worked (it has a draft) is not a problem any more.
@@ -194,7 +211,19 @@ async function loadProblems(db: Db, now: Date): Promise<ProblemSection[]> {
     .select({ x: sql`1` })
     .from(replyDrafts)
     .where(eq(replyDrafts.reviewId, auditLog.entityId));
-  const drafts = await auditFailures(db, "draft_failed", "reason", since, notExists(drafted));
+  const drafts = await auditFailures(db, ["draft_failed"], "reason", since, notExists(drafted));
+  // Approved replies still failing, or back with the owner. One that was posted, rejected or approved again is not.
+  const unposted = db
+    .select({ x: sql`1` })
+    .from(replyDrafts)
+    .where(
+      and(
+        eq(replyDrafts.id, auditLog.entityId),
+        inArray(replyDrafts.status, ["approved", "failed"]),
+        gte(auditLog.at, replyDrafts.approvedAt),
+      ),
+    );
+  const posts = await auditFailures(db, POST_FAILURE_ACTIONS, "code", since, exists(unposted));
   return [
     ...alertLines(await findProblems(now, since, db), now, false),
     ...failureSection(
@@ -205,6 +234,10 @@ async function loadProblems(db: Db, now: Date): Promise<ProblemSection[]> {
     ...failureSection(
       "Reply drafts that failed",
       drafts.map((r) => ({ ...r, label: `${plural(r.entities, "review")} (${r.code})` })),
+    ),
+    ...failureSection(
+      "Approved replies not posted to Google",
+      posts.map((r) => ({ ...r, label: `${plural(r.entities, "reply", "replies")} (${r.code})` })),
     ),
   ];
 }

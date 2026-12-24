@@ -275,6 +275,7 @@ describe("nothing to report", () => {
       confirmationFailed: 0,
       sendUnrecorded: 0,
       purgeOverdue: 0,
+      replyBlocked: 0,
     });
     expect(email.sent).toEqual([]);
   });
@@ -557,8 +558,60 @@ describe("review check not run in 3 hours", () => {
       confirmationFailed: 1,
       sendUnrecorded: 0,
       purgeOverdue: 0,
+      replyBlocked: 0,
     });
     expect(email.sent[0].text).toContain("5 new problems for Kindword");
     expect(email.sent[0].text).toContain("customer had opted out at the provider");
+  });
+});
+
+describe("approved replies Google refuses (D-21)", () => {
+  async function reply(locationId: string, code: string, when: Date) {
+    const [r] = await db
+      .insert(s.reviews)
+      .values({ locationId, googleReviewId: `blocked-${randomUUID()}`, rating: 5, text: "Secret review" })
+      .returning();
+    const [session] = await db
+      .insert(s.ownerSessions)
+      .values({ locationId, ownerEmail: "o@example.test", loginTokenHash: randomUUID(), tokenExpiresAt: when })
+      .returning();
+    const [d] = await db
+      .insert(s.replyDrafts)
+      .values({
+        reviewId: r.id,
+        locationId,
+        draftText: "Secret reply",
+        status: "approved",
+        model: "fake",
+        promptVersion: 1,
+        approvedAt: when,
+        approvedSessionId: session.id,
+      })
+      .returning();
+    await audit(locationId, "reply_draft", d.id, "reply_post_failed", `code=${code}`, when);
+    return d.id;
+  }
+
+  it("emails the operator once per location, and again only after a reply went through in between", async () => {
+    const l = await location();
+    await reply(l.locationId, "timeout", at(-5)); // not about access: on the dashboard only
+    const email = new FakeEmail();
+    expect(await run(email)).toMatchObject({ sent: 0 });
+
+    const first = await reply(l.locationId, "no_access", at(-4));
+    await reply(l.locationId, "no_access", at(-3));
+    expect(await run(email)).toMatchObject({ sent: 1, replyBlocked: 1 });
+    expect(email.sent[0].text).toContain("2 approved replies not posted");
+    expect(email.sent[0].text).not.toMatch(/Secret/);
+
+    // The same replies fail again, and a new one fails in the same outage: no new email.
+    await audit(l.locationId, "reply_draft", first, "reply_post_failed", "code=no_access", at(1));
+    await reply(l.locationId, "no_access", at(1));
+    expect(await run(email, at(2))).toMatchObject({ sent: 0 });
+
+    await audit(l.locationId, "reply_draft", randomUUID(), "reply_posted", null, at(3));
+    expect(await run(email, at(4))).toMatchObject({ sent: 1, replyBlocked: 1 }); // the one never reported
+    await reply(l.locationId, "not_found", at(5));
+    expect(await run(email, at(6))).toMatchObject({ sent: 0 });
   });
 });

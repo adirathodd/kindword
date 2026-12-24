@@ -179,6 +179,15 @@ describe("sendDailyDigests", () => {
     ]);
   });
 
+  it("lists an approved reply that was not posted, without calling it overdue (D-21)", async () => {
+    const loc = await tenant();
+    await draft(loc, { status: "failed", createdAt: new Date(NOW.getTime() - 5 * 24 * HOUR) });
+    await sendDailyDigests({ email, baseUrl: BASE, now: NOW });
+    const [m] = to(email, loc);
+    expect(m.text).toContain("- 5-star review, approved but not posted to Google, please check it");
+    expect(m.subject).not.toContain("overdue");
+  });
+
   it("sends nothing on days without waiting drafts", async () => {
     const loc = await tenant();
     await draft(loc, { status: "posted" });

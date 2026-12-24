@@ -17,7 +17,8 @@ import {
   signOut,
   type OwnerSession,
 } from "./auth";
-import { decide, listInbox, OVERDUE_MS } from "./inbox";
+import { inboxPage } from "./http";
+import { decide, listInbox, OVERDUE_MS, waitingCounts } from "./inbox";
 
 const BASE = "https://reviews.example.test";
 const NOW = new Date("2026-11-23T15:00:00Z");
@@ -413,5 +414,77 @@ describe("decide", () => {
       }
       expect(await decide(sess, id, { action: "approve" })).toEqual({ ok: false, reason: "not_allowed" });
     }
+  });
+});
+
+describe("an approved reply that was not posted (D-21)", () => {
+  let sess: OwnerSession;
+  beforeEach(async () => {
+    sess = await signIn(A);
+  });
+  // Approved with an edit, then failed with this code.
+  async function failed(code: string, flags: string[] = []) {
+    const id = await draft(A, { status: flags.length ? "held" : "awaiting_owner", flags });
+    await decide(sess, id, { action: "edit", text: "My own words." }, { now: NOW });
+    await db.update(s.replyDrafts).set({ status: "failed" }).where(eq(s.replyDrafts.id, id));
+    await db.insert(s.auditLog).values({
+      locationId: A,
+      entity: "reply_draft",
+      entityId: id,
+      action: "reply_post_failed",
+      actor: "test",
+      detail: `code=${code}`,
+      at: NOW,
+    });
+    return id;
+  }
+  const page = async (id: string) =>
+    (await inboxPage(await listInbox(sess, { now: NOW }), null, null, { tab: "waiting", draftId: id })).text();
+
+  it("is back in the owner's inbox with the reason and the text they approved", async () => {
+    const refused = await failed("rejected");
+    const blocked = await failed("no_access");
+    const inbox = await listInbox(sess, { now: NOW });
+    expect(inbox.pending.map((i) => [i.draftId, i.problem, i.overdue])).toEqual(
+      expect.arrayContaining([
+        [refused, "refused", false],
+        [blocked, "not_posted", false],
+      ]),
+    );
+    expect(inbox.approved).toEqual([]);
+    expect((await waitingCounts([A])).get(A)).toBe(2);
+    const html = await page(refused);
+    expect(html).toContain("Google didn't accept this reply.");
+    expect(html).toContain(">My own words.</textarea>");
+    expect(html).toContain("Not posted");
+    expect(await page(blocked)).toContain("We tried for 3 days");
+  });
+
+  it("can be changed and approved again, or rejected; the second approval is not a new approval in the report", async () => {
+    const id = await failed("rejected");
+    expect(await decide(sess, id, { action: "edit", text: "Shorter." }, { now: NOW })).toMatchObject({ ok: true });
+    expect(await draftRow(id)).toMatchObject({ status: "approved", finalText: "Shorter.", approvedAt: NOW });
+    expect((await audit(id)).filter((a) => a.action === "approved")).toHaveLength(1);
+    expect((await audit(id)).filter((a) => a.action === "approved_again")).toHaveLength(1);
+
+    const same = await failed("no_access");
+    await decide(sess, same, { action: "edit", text: "My own words." }, { now: NOW });
+    expect(await draftRow(same)).toMatchObject({ status: "approved", finalText: "My own words." });
+
+    const no = await failed("rejected");
+    await decide(sess, no, { action: "reject" });
+    expect((await draftRow(no)).status).toBe("rejected");
+  });
+
+  it("still needs the confirmation when the review was flagged", async () => {
+    const id = await failed("no_access", ["legal"]);
+    expect(await page(id)).toContain('name="confirm"');
+    expect(await decide(sess, id, { action: "edit", text: "My own words." })).toEqual({
+      ok: false,
+      reason: "needs_confirmation",
+    });
+    expect(await decide(sess, id, { action: "edit", text: "My own words.", confirmed: true })).toMatchObject({
+      ok: true,
+    });
   });
 });

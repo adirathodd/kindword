@@ -30,6 +30,10 @@
 //   purge job has not run within its 26-hour limit (or never ran). Read from the data, not from the purge's log, so
 //   it fires however the purge failed, including a job that stopped running. Alerted again every 7 days while it
 //   stays overdue.
+// - reply_blocked: Google refused us access when we posted an approved reply (403, or a 404, which Google also answers
+//   when access is lost; D-21). Alerted once per location when it first fails, and again only for a reply that fails
+//   after another one was posted there. Refused access found by the review check is token_expired or
+//   review_check_stale. The dashboard shows every reply that is not posted (src/operator/dashboard.ts).
 // Offboarded businesses are left out, except for purge_overdue: nothing sends or polls for them.
 //
 // What the email carries: business and location names and IDs, counts, channels and error codes. Never phone
@@ -40,7 +44,7 @@
 // failed send records nothing, so the next run tries again under the same key; a crash between send and commit is
 // caught by the key (Resend keeps keys for 24 hours).
 import { createHash } from "node:crypto";
-import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lte, max, ne, notExists, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lte, max, min, ne, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db as defaultDb, type Db } from "../db/client";
 import {
@@ -51,6 +55,7 @@ import {
   locations,
   oauthTokens,
   optOutConfirmations,
+  replyDrafts,
   reviewRequests,
   reviews,
   visits,
@@ -83,6 +88,7 @@ export const ALERT_ACTIONS = {
   confirmation_failed: "operator_alert_opt_out_confirmation_failed",
   send_unrecorded: "operator_alert_send_unrecorded",
   purge_overdue: "operator_alert_purge_overdue",
+  reply_blocked: "operator_alert_reply_blocked",
 } as const;
 
 export type OperatorAlertDeps = { email: EmailProvider; operatorEmail: string; now?: Date };
@@ -95,6 +101,7 @@ export type OperatorAlertResult = {
   confirmationFailed: number;
   sendUnrecorded: number;
   purgeOverdue: number;
+  replyBlocked: number;
 };
 
 export type Place = { locationId: string | null; locationName: string | null; businessName: string | null };
@@ -112,6 +119,7 @@ export type PurgeOverdue = Place & {
   since: Date | null;
   count: number;
 };
+export type ReplyBlocked = Place & { replies: number; since: Date };
 export type Alerts = {
   sendFailed: SendFailure[];
   tokenExpired: TokenExpiry[];
@@ -120,6 +128,7 @@ export type Alerts = {
   confirmationFailed: ConfirmationFailure[];
   sendUnrecorded: UnrecordedSend[];
   purgeOverdue: PurgeOverdue[];
+  replyBlocked: ReplyBlocked[];
 };
 
 type Q = Pick<Db, "select">;
@@ -211,7 +220,8 @@ async function tokenExpiries(q: Q, since: Date | null): Promise<TokenExpiry[]> {
         .where(
           and(
             inArray(auditLog.locationId, ids),
-            eq(auditLog.action, "review_poll_failed"),
+            // Both only when Google itself answered, so a later one is a new failure after a reconnect.
+            inArray(auditLog.action, ["review_poll_failed", "reply_post_failed"]),
             eq(auditLog.detail, "code=token_revoked"),
           ),
         )
@@ -552,6 +562,65 @@ async function overduePurges(q: Q, now: Date, since: Date | null): Promise<Purge
   ];
 }
 
+// Locations where Google refused us access to post an approved reply that is still not posted, not yet alerted.
+async function blockedReplies(q: Q): Promise<ReplyBlocked[]> {
+  const rows = await q
+    .select({
+      locationId: locations.id,
+      locationName: locations.name,
+      businessName: businesses.name,
+      first: min(auditLog.at),
+    })
+    .from(auditLog)
+    .innerJoin(replyDrafts, eq(replyDrafts.id, auditLog.entityId))
+    .innerJoin(locations, eq(locations.id, replyDrafts.locationId))
+    .innerJoin(businesses, eq(businesses.id, locations.businessId))
+    .where(
+      and(
+        eq(auditLog.entity, "reply_draft"),
+        eq(auditLog.action, "reply_post_failed"),
+        inArray(auditLog.detail, ["code=no_access", "code=not_found"]),
+        inArray(replyDrafts.status, ["approved", "failed"]),
+        gte(auditLog.at, replyDrafts.approvedAt),
+        ne(businesses.status, "offboarded"),
+      ),
+    )
+    .groupBy(replyDrafts.id, locations.id, locations.name, businesses.name)
+    .orderBy(asc(locations.id));
+  if (!rows.length) return [];
+  const latest = async (action: string) =>
+    new Map(
+      (
+        await q
+          .select({ locationId: auditLog.locationId, at: max(auditLog.at) })
+          .from(auditLog)
+          .where(
+            and(
+              inArray(
+                auditLog.locationId,
+                rows.map((r) => r.locationId),
+              ),
+              eq(auditLog.action, action),
+            ),
+          )
+          .groupBy(auditLog.locationId)
+      ).map((r) => [r.locationId, r.at!]),
+    );
+  const alerted = await latest(ALERT_ACTIONS.reply_blocked);
+  const posted = await latest("reply_posted");
+  const out = new Map<string, ReplyBlocked>();
+  for (const { first, ...place } of rows) {
+    const last = alerted.get(place.locationId);
+    const worked = posted.get(place.locationId);
+    if (last && (first! <= last || !worked || worked <= last)) continue;
+    const g = out.get(place.locationId) ?? { ...place, replies: 0, since: first! };
+    g.replies++;
+    if (first! < g.since) g.since = first!;
+    out.set(place.locationId, g);
+  }
+  return [...out.values()];
+}
+
 async function find(now: Date, q: Q, since: Date | null): Promise<Alerts> {
   return {
     sendFailed: await sendFailures(q, since),
@@ -561,6 +630,7 @@ async function find(now: Date, q: Q, since: Date | null): Promise<Alerts> {
     confirmationFailed: await confirmationFailures(q, since),
     sendUnrecorded: await unrecordedSends(q, now, since),
     purgeOverdue: await overduePurges(q, now, since),
+    replyBlocked: since ? [] : await blockedReplies(q), // the dashboard counts every unposted reply itself
   };
 }
 // What the operator has not been emailed about yet.
@@ -575,7 +645,8 @@ const total = (a: Alerts) =>
   a.ownerEmailFailed.length +
   a.confirmationFailed.length +
   a.sendUnrecorded.length +
-  a.purgeOverdue.length;
+  a.purgeOverdue.length +
+  a.replyBlocked.length;
 export const placeLabel = (p: Place) =>
   p.locationId
     ? `${p.businessName ?? "Unknown business"} (${p.locationName ?? "unknown location"}, location ${p.locationId})`
@@ -672,6 +743,14 @@ export function alertLines(a: Alerts, now: Date, once = true) {
             : `${placeLabel(o)}: ${plural(o.count, "Google review")} (with their reply drafts) still stored 29.5 days or more after they were last fetched, which the purge should already have deleted. Google's limit is 30 days: check the purge job (purgeExpiredReviews) now.`,
       ),
     });
+  if (a.replyBlocked.length)
+    sections.push({
+      title: `Google refused approved replies for ${plural(a.replyBlocked.length, "location")}`,
+      items: a.replyBlocked.map(
+        (r) =>
+          `${placeLabel(r)}: ${plural(r.replies, "approved reply", "approved replies")} not posted since ${r.since.toISOString()}. Google refused access or could not find the review. Check that Kindword still has access to the profile. We retry for 3 days, then each reply goes back to the owner's inbox.`,
+      ),
+    });
   return sections;
 }
 
@@ -696,6 +775,7 @@ export function operatorAlertEmail(a: Alerts, to: string, now: Date): EmailMessa
     ...a.confirmationFailed.map((c) => `c:${c.confirmationId}`),
     ...a.sendUnrecorded.map((u) => `u:${u.requestId}`),
     ...a.purgeOverdue.map((o) => `p:${o.kind}:${o.itemId}:${utcDay(now)}`),
+    ...a.replyBlocked.map((r) => `r:${r.locationId}:${r.since.toISOString()}`),
   ].sort();
   return {
     to,
@@ -721,6 +801,7 @@ export async function sendOperatorAlerts(deps: OperatorAlertDeps, db: Db = defau
     confirmationFailed: 0,
     sendUnrecorded: 0,
     purgeOverdue: 0,
+    replyBlocked: 0,
   };
   if (!total(await findAlerts(now, db))) return empty;
   return db.transaction(async (tx) => {
@@ -785,6 +866,9 @@ export async function sendOperatorAlerts(deps: OperatorAlertDeps, db: Db = defau
             o.kind === "business" ? "kind=business" : `kind=${o.kind};count=${o.count}`,
           ),
         ),
+        ...a.replyBlocked.map((r) =>
+          row(r.locationId, "location", r.locationId, ALERT_ACTIONS.reply_blocked, `replies=${r.replies}`),
+        ),
       ]);
     return {
       sent: 1,
@@ -795,6 +879,7 @@ export async function sendOperatorAlerts(deps: OperatorAlertDeps, db: Db = defau
       confirmationFailed: a.confirmationFailed.length,
       sendUnrecorded: a.sendUnrecorded.length,
       purgeOverdue: a.purgeOverdue.length,
+      replyBlocked: a.replyBlocked.length,
     };
   });
 }
