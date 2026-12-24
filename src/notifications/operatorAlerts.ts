@@ -708,7 +708,7 @@ export function operatorAlertEmail(a: Alerts, to: string, now: Date): EmailMessa
   };
 }
 
-// Checks for new problems and emails the operator once about them. Run every 15 minutes, on its own schedule so a
+// Checks for new problems and emails the operator once about them. Run every hour, on its own schedule so a
 // stopped or misconfigured review job is still noticed.
 export async function sendOperatorAlerts(deps: OperatorAlertDeps, db: Db = defaultDb): Promise<OperatorAlertResult> {
   const now = deps.now ?? new Date();

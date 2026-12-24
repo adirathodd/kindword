@@ -4,7 +4,7 @@
 // - Locations: a Google location ID, an active unrevoked token and a live business. Onboarding and paused businesses
 //   wait (FR-24: nothing is sent before the operator switches the business to live; see D-7), offboarded ones are
 //   never posted for (FR-20). The job skips locations whose review poll failed in the same run (skipLocationIds), and
-//   the whole step when polling failed, so has_reply is never older than the last 15-minute poll.
+//   the whole step when polling failed, so has_reply is never older than the last hourly poll.
 //   The business status is read again under a lock before each post, like the send claim (F-158-1): a pause or
 //   offboarding waits for an open post or is seen by it, so nothing is posted once it shows as done.
 // - Written authorization (D-20, owner 2026-12-23): a post needs the business's recorded authorization, which is either
@@ -46,7 +46,7 @@ import { MANUAL_REVIEW_PREFIX } from "../operator/manualReviews";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 const ACTOR = "system:reply_post";
-// Google calls per run; the rest wait 15 minutes for the next one. Counted in calls, not drafts read, so drafts stuck
+// Google calls per run; the rest wait an hour for the next one. Counted in calls, not drafts read, so drafts stuck
 // at a location Google refuses (403, revoked) cannot fill the batch and starve every other location.
 export const POST_BATCH = 25;
 export const POST_BUDGET_MS = 60_000; // no new draft is started after this; one call can take about a minute more

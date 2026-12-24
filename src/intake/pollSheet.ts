@@ -1,5 +1,5 @@
 // Google Sheet intake (SPEC FR-2a). Same row rules as CSV via importRows; results carry row numbers and reason
-// codes only, never contact data. Meant to run every 15 minutes; no scheduler is chosen yet, so callers invoke it.
+// codes only, never contact data. Runs every hour (vercel.json, sheet-intake).
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db as defaultDb, type Db } from "../db/client";

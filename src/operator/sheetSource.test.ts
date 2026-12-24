@@ -254,7 +254,7 @@ describe("readSheetNow", () => {
     const [a] = (await audits(b.locationId)).filter((x) => x.action === "sheet_read");
     expect(a.detail).toBe(`attestation=${b.attestationId} inserted=1 skipped=0 rejected=2`);
 
-    // A second read (or the 15-minute job at the same time) adds nothing twice.
+    // A second read (or the hourly job at the same time) adds nothing twice.
     const again = await readSheetNow(SESSION, b.businessId, b.locationId, fakeReader(sheet), { now: NOW });
     expect(again.ok && again.rows[0]).toMatchObject({ status: "skipped", reason: "duplicate_visit" });
     const visits = await db.select().from(s.visits).where(eq(s.visits.locationId, b.locationId));
