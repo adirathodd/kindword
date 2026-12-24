@@ -73,6 +73,15 @@ async function remove(b: Biz, p: { phone?: string; email?: string }) {
   return deleteCustomerOnRequest(SESSION, b.id, input(p), shown);
 }
 
+// A database whose every query fails the way a real one does: an error that quotes the address.
+const brokenDb = (email: string) => {
+  const fail = () => {
+    const pg = Object.assign(new Error(`params: ${email}`), { code: "22012" });
+    throw new Error(`Failed query, params: ${email}`, { cause: pg });
+  };
+  return { select: fail, transaction: fail } as unknown as typeof db;
+};
+
 beforeAll(() => migrate(db, { migrationsFolder: "./drizzle" }));
 afterAll(async () => {
   await db.delete(s.suppressionList).where(inArray(s.suppressionList.address, [...phones, ...emails]));
@@ -186,11 +195,52 @@ describe("deleteCustomerOnRequest (FR-20)", () => {
     await remove(b, p); // a repeat
     const rows = (await audits()).filter((a) => a.entityId === b.id || a.entityId === c.id);
     expect(rows.map((a) => [a.entity, a.action, a.detail]).sort()).toEqual([
-      ["business", "customer_deletion_request", "received=2026-12-20;from=customer;customers=1"],
+      [
+        "business",
+        "customer_deletion_request",
+        expect.stringMatching(/^received=2026-12-20;from=customer;ref=[0-9a-f-]{36};customers=1$/),
+      ],
       ["customer", "deleted", "reason=customer_request"],
     ]);
     const all = JSON.stringify(await audits());
     for (const secret of [p.phone, p.email, "Pat Example"]) expect(all).not.toContain(secret);
+  });
+
+  it("records a later request for someone already blocked", async () => {
+    const b = await business();
+    const [p, q] = [person(), person()];
+    await remove(b, p);
+    const later = { ...input(p), receivedOn: "2026-12-22" };
+    for (const i of [later, later, input(q)]) await deleteCustomerOnRequest(SESSION, b.id, i, []);
+    const details = (await audits()).filter((a) => a.entityId === b.id).map((a) => a.detail!.slice(0, 19));
+    expect(details.sort()).toEqual(["received=2026-12-20", "received=2026-12-20", "received=2026-12-22"]);
+  });
+
+  it("a database error never carries the phone number or email", async () => {
+    const b = await business();
+    const p = person();
+    for (const run of [
+      () => findCustomer(b.id, input(p), brokenDb(p.email)),
+      () => deleteCustomerOnRequest(SESSION, b.id, input(p), [], brokenDb(p.email)),
+    ]) {
+      const err = await run().then(
+        () => null,
+        (e: unknown) => e as Error,
+      );
+      expect(err?.message).toMatch(/failed \(22012\)$/);
+      expect(err?.cause).toBeUndefined();
+      expect(String(err?.stack)).not.toContain(p.email);
+    }
+  });
+
+  it("a STOP at the same time as the deletion: both hold", async () => {
+    const b = await business();
+    const p = person();
+    await upload(b, p);
+    await Promise.all([remove(b, p), db.transaction((tx) => optOut(tx, b.locs[0], "sms", p.phone, "customer_sms"))]);
+    expect(await customersOf(b)).toHaveLength(0);
+    const row = (await suppressions(b)).find((r) => r.address === p.phone)!;
+    expect(row.source).toBe("customer_sms,deletion_request");
   });
 
   it("an import running at the same time never leaves the customer on file", async () => {

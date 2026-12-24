@@ -109,12 +109,7 @@ async function findRows(businessId: string, input: DeletionInput, db: Pick<Db, "
   }
 }
 
-// What is stored for this person, for the operator to check before deleting. Writes nothing.
-export async function findCustomer(
-  businessId: string,
-  input: DeletionInput,
-  db: Db = defaultDb,
-): Promise<CustomerMatch[]> {
+async function findMatches(businessId: string, input: DeletionInput, db: Db): Promise<CustomerMatch[]> {
   if (!UUID_RE.test(businessId)) return [];
   const rows = await findRows(businessId, input, db);
   if (!rows.length) return [];
@@ -144,13 +139,13 @@ export type DeleteCustomerResult =
   // customer either). changed: a matching row that the operator was not shown.
   | { ok: false; reason: "no_business" | "no_location" | "changed" };
 
-// shown: the customer IDs the operator confirmed. Idempotent: a second submit finds nothing left and writes nothing.
-export async function deleteCustomerOnRequest(
+// shown: the customer IDs the operator confirmed. Idempotent: the same request submitted again finds nothing left and writes nothing.
+async function deleteMatches(
   session: OperatorSession,
   businessId: string,
   input: DeletionInput,
   shown: string[],
-  db: Db = defaultDb,
+  db: Db,
 ): Promise<DeleteCustomerResult> {
   if (!UUID_RE.test(businessId)) return { ok: false, reason: "no_business" };
   const actor = `operator_session:${session.sessionId}`;
@@ -197,27 +192,21 @@ export async function deleteCustomerOnRequest(
       )
       .onConflictDoNothing()
       .returning({ id: suppressionList.id });
+    const theirs = and(
+      inArray(
+        suppressionList.locationId,
+        locs.map((l) => l.id),
+      ),
+      or(
+        phones.length ? and(eq(suppressionList.channel, "sms"), inArray(suppressionList.address, phones)) : undefined,
+        emails.length ? and(eq(suppressionList.channel, "email"), inArray(suppressionList.address, emails)) : undefined,
+      ),
+    );
     // An address that had already opted out keeps its row, its date and its source, and gets the mark added.
     const added = await tx
       .update(suppressionList)
       .set({ source: sql`${suppressionList.source} || ${withDeletionMark("")}` })
-      .where(
-        and(
-          inArray(
-            suppressionList.locationId,
-            locs.map((l) => l.id),
-          ),
-          or(
-            phones.length
-              ? and(eq(suppressionList.channel, "sms"), inArray(suppressionList.address, phones))
-              : undefined,
-            emails.length
-              ? and(eq(suppressionList.channel, "email"), inArray(suppressionList.address, emails))
-              : undefined,
-          ),
-          sql`right(${suppressionList.source}, ${DELETION_SOURCE.length}) <> ${DELETION_SOURCE}`,
-        ),
-      )
+      .where(and(theirs, sql`right(${suppressionList.source}, ${DELETION_SOURCE.length}) <> ${DELETION_SOURCE}`))
       .returning({ id: suppressionList.id });
 
     const deleted = rows.length
@@ -231,7 +220,23 @@ export async function deleteCustomerOnRequest(
           )
           .returning({ id: customers.id, locationId: customers.locationId })
       : [];
-    if (!deleted.length && !blocked.length && !added.length) return { ok: true, deleted: 0 }; // a repeat submit
+    // The request is recorded once per date and sender. ref is an opt-out row's ID: it tells two people's requests
+    // apart without naming either. Someone already blocked who asks again gets a new row; a repeat submit does not.
+    const [{ ref }] = await tx
+      .select({ ref: sql<string>`min(${suppressionList.id}::text)` })
+      .from(suppressionList)
+      .where(theirs);
+    const request = `received=${input.receivedOn};from=${input.requestedBy};ref=${ref}`;
+    const recorded = await tx.$count(
+      auditLog,
+      and(
+        eq(auditLog.entity, "business"),
+        eq(auditLog.entityId, businessId),
+        eq(auditLog.action, "customer_deletion_request"),
+        sql`starts_with(${auditLog.detail}, ${`${request};`})`,
+      ),
+    );
+    if (!deleted.length && !blocked.length && !added.length && recorded) return { ok: true, deleted: 0 };
     await tx.insert(auditLog).values([
       ...deleted.map((c) => ({
         locationId: c.locationId,
@@ -246,9 +251,29 @@ export async function deleteCustomerOnRequest(
         entityId: businessId,
         action: "customer_deletion_request",
         actor,
-        detail: `received=${input.receivedOn};from=${input.requestedBy};customers=${deleted.length}`,
+        detail: `${request};customers=${deleted.length}`,
       },
     ]);
     return { ok: true, deleted: deleted.length };
   });
 }
+
+// A database error quotes the query's values; rethrow one that does not, so no phone number or email reaches the
+// runtime log (CLAUDE.md, audit F-159-1).
+const quiet = (what: string) => (e: unknown) => {
+  const err = e as { code?: unknown; cause?: { code?: unknown } } | null; // drizzle wraps the pg error as the cause
+  const code = err?.cause?.code ?? err?.code;
+  throw new Error(`${what} failed (${typeof code === "string" ? code : "unknown"})`);
+};
+
+// What is stored for this person, for the operator to check before deleting. Writes nothing.
+export const findCustomer = (businessId: string, input: DeletionInput, db: Db = defaultDb) =>
+  findMatches(businessId, input, db).catch(quiet("finding a customer to delete"));
+
+export const deleteCustomerOnRequest = (
+  session: OperatorSession,
+  businessId: string,
+  input: DeletionInput,
+  shown: string[],
+  db: Db = defaultDb,
+) => deleteMatches(session, businessId, input, shown, db).catch(quiet("deleting a customer"));
