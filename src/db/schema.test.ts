@@ -558,3 +558,26 @@ describe("audit_log is append-only", () => {
     expect(rows[0].n).toBe(1);
   });
 });
+
+describe("customer data deletion requests (FR-20)", () => {
+  const request = () => ({ businessId, requestedOn: "2026-12-20", requestedBy: "Pat Example" });
+
+  it("needs a real date and a one-line name", async () => {
+    for (const requestedBy of ["", " Pat", "Pat\nExample", "x".repeat(201)])
+      await rejects(
+        () => db.insert(s.customerDataDeletions).values({ ...request(), requestedBy }),
+        "deletion_requested_by_plain_text",
+      );
+    expect(
+      await failure(() => db.insert(s.customerDataDeletions).values({ ...request(), requestedOn: "2026-02-30" })),
+    ).not.toBeNull();
+  });
+
+  it("keeps the date as entered and goes with the business", async () => {
+    await db.insert(s.customerDataDeletions).values(request());
+    const [row] = await db.select().from(s.customerDataDeletions);
+    expect(row).toMatchObject(request());
+    await db.delete(s.businesses).where(eq(s.businesses.id, businessId));
+    expect(await db.select().from(s.customerDataDeletions)).toEqual([]);
+  });
+});

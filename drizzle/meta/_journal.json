@@ -190,6 +190,13 @@
       "when": 1798119923150,
       "tag": "0026_customer_data_exports",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1798126881466,
+      "tag": "0027_round_lizard",
+      "breakpoints": true
     }
   ]
 }
