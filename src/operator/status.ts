@@ -11,9 +11,13 @@
 // The page posts the status it showed (`from`); a change is applied only if the business still has that status, so a
 // second submit or a stale tab never applies a move the operator did not see. Offboarding also needs a ticked
 // confirmation. Audit rows carry IDs and the two statuses only.
-import { and, eq } from "drizzle-orm";
+//
+// Going live with texting needs a recorded consent attestation (owner decision 2026-12-23): a business with a texting
+// number on any location cannot become live, from onboarding or paused, until one is recorded. One that starts by email
+// only (no texting number) can. saveSmsNumber (./smsNumber.ts) keeps the same rule for a business that is already live.
+import { and, eq, isNotNull } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
-import { auditLog, businesses, businessStatus } from "../db/schema";
+import { auditLog, businesses, businessStatus, consentAttestations, locations } from "../db/schema";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
 
@@ -35,8 +39,20 @@ export type StatusChange = { from: string; to: string; confirmed: boolean };
 export type StatusResult =
   | { ok: true; from: BusinessStatus; to: BusinessStatus }
   // no_business: unknown ID. stale: the business no longer has the status the page showed. not_allowed: no such move.
-  // needs_confirmation: offboarding without the ticked box.
-  | { ok: false; reason: "no_business" | "stale" | "not_allowed" | "needs_confirmation" };
+  // needs_confirmation: offboarding without the ticked box. needs_attestation: going live with a texting number and no
+  // recorded consent attestation.
+  | { ok: false; reason: "no_business" | "stale" | "not_allowed" | "needs_confirmation" | "needs_attestation" };
+
+// Whether the business has at least one recorded consent attestation. Attestations are never edited or deleted on their
+// own, so once this is true it stays true for as long as the business exists.
+export async function hasAttestation(businessId: string, db: Pick<Db, "select"> = defaultDb): Promise<boolean> {
+  const rows = await db
+    .select({ id: consentAttestations.id })
+    .from(consentAttestations)
+    .where(eq(consentAttestations.businessId, businessId))
+    .limit(1);
+  return rows.length > 0;
+}
 
 export async function changeBusinessStatus(
   session: OperatorSession,
@@ -52,7 +68,7 @@ export async function changeBusinessStatus(
   const now = opts.now ?? new Date();
   return db.transaction(async (tx) => {
     // The row lock orders this change with intake, which re-checks the status under a share lock (#97), and with any
-    // other status change.
+    // other status change or texting number save.
     const [biz] = await tx
       .select({ status: businesses.status })
       .from(businesses)
@@ -60,6 +76,15 @@ export async function changeBusinessStatus(
       .for("update");
     if (!biz) return { ok: false, reason: "no_business" } as const;
     if (biz.status !== from) return { ok: false, reason: "stale" } as const;
+    if (to === "live") {
+      const [texting] = await tx
+        .select({ id: locations.id })
+        .from(locations)
+        .where(and(eq(locations.businessId, businessId), isNotNull(locations.smsNumber)))
+        .limit(1);
+      if (texting && !(await hasAttestation(businessId, tx)))
+        return { ok: false, reason: "needs_attestation" } as const;
+    }
     await tx
       .update(businesses)
       .set({ status: to as BusinessStatus })

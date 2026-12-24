@@ -134,6 +134,54 @@ describe("changeBusinessStatus", () => {
     expect(await audits(id)).toHaveLength(1);
   });
 
+  describe("going live with texting needs a recorded consent attestation (owner decision 2026-12-23)", () => {
+    const addLocation = async (businessId: string, smsNumber: string | null) =>
+      void (await db.insert(s.locations).values({
+        businessId,
+        name: "Clifton",
+        reviewLink: "https://g.page/r/status/review",
+        timezone: "America/New_York",
+        smsNumber,
+      }));
+    const attest = async (businessId: string) =>
+      void (await db.insert(s.consentAttestations).values({
+        businessId,
+        signedAt: new Date("2026-12-01T00:00:00Z"),
+        documentRef: "DOC-STATUS-1",
+        listDescription: "Signed estimates",
+      }));
+    const move = (id: string, from: string, to: string) =>
+      changeBusinessStatus(SESSION, id, { from, to, confirmed: true }, { now: NOW });
+
+    it("refuses to go live, changing nothing, until one is recorded for this business", async () => {
+      const id = await business("onboarding");
+      await addLocation(id, null);
+      await addLocation(id, "+12015550161"); // one location with a number is enough
+      const refused = { ok: false, reason: "needs_attestation" };
+      expect(await move(id, "onboarding", "live")).toEqual(refused);
+      await attest(await business()); // another business's attestation does not count
+      expect(await move(id, "onboarding", "live")).toEqual(refused);
+      expect((await statusOf(id)).status).toBe("onboarding");
+      expect(await audits(id)).toEqual([]);
+      await attest(id);
+      expect((await move(id, "onboarding", "live")).ok).toBe(true);
+    });
+
+    it("lets a business with no texting number go live by email only", async () => {
+      const id = await business("onboarding");
+      await addLocation(id, null);
+      expect((await move(id, "onboarding", "live")).ok).toBe(true);
+    });
+
+    it("applies to resuming, but never blocks pausing or offboarding", async () => {
+      const id = await business("live");
+      await addLocation(id, "+12015550162");
+      expect((await move(id, "live", "paused")).ok).toBe(true);
+      expect(await move(id, "paused", "live")).toEqual({ ok: false, reason: "needs_attestation" });
+      expect((await move(id, "paused", "offboarded")).ok).toBe(true);
+    });
+  });
+
   it("answers no_business for an unknown or malformed ID", async () => {
     const change = { from: "onboarding", to: "live", confirmed: false };
     expect(await changeBusinessStatus(SESSION, "00000000-0000-4000-8000-00000000dead", change)).toEqual({

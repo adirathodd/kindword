@@ -13,10 +13,16 @@ import {
 import { changeBusinessStatus } from "../../../../../operator/status";
 import type { StatusErrors } from "../../../../../operator/statusSection";
 
-const ERRORS: Record<"stale" | "not_allowed" | "needs_confirmation", [StatusErrors, number]> = {
+const ERRORS: Record<"stale" | "not_allowed" | "needs_confirmation" | "needs_attestation", [StatusErrors, number]> = {
   stale: [{ form: "This business's status changed after the page loaded. Check it and try again." }, 409],
   not_allowed: [{ form: "That status change is not possible from here." }, 400],
   needs_confirmation: [{ confirm: "Tick the box to confirm before offboarding." }, 400],
+  needs_attestation: [
+    {
+      form: "A location has a texting number, but this business has no consent attestation. Record the owner's signed attestation first, or remove the texting number to send by email only.",
+    },
+    400,
+  ],
 };
 
 export async function POST(req: Request, ctx: RouteContext<"/operator/businesses/[id]/status">) {

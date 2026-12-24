@@ -150,6 +150,18 @@ it("shows field errors and keeps what was typed, escaped", async () => {
   expect(await stored(b.locationId)).toBeNull();
 });
 
+it("refuses a number for a live business with no consent attestation, keeping what was typed", async () => {
+  const cookie = await signedIn();
+  const a = await created(cookie);
+  await db.update(s.businesses).set({ status: "live" }).where(eq(s.businesses.id, a.id));
+  const refused = await smsNumber.POST(post({ smsNumber: N2 }, { cookie }), ctx(a));
+  expect(refused.status).toBe(400);
+  const page = await refused.text();
+  expect(page).toContain('id="sms-smsNumber-error">This business is live and has no consent attestation.');
+  expect(page).toContain(`value="${N2}"`);
+  expect(await stored(a.locationId)).toBeNull();
+});
+
 it("refuses a number while Twilio is not set up, because texts would wait instead of going by email", async () => {
   const cookie = await signedIn();
   const a = await created(cookie);

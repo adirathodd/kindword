@@ -9,6 +9,7 @@ import { normalizePhone } from "../intake/normalize";
 import { twilioConfigFromEnv } from "../sms/twilio";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
+import { hasAttestation } from "./status";
 
 export type SmsNumberTarget = {
   businessId: string;
@@ -54,7 +55,8 @@ export function parseSmsNumber(raw: string): string | null | undefined {
 }
 
 export type SaveSmsNumberOutcome =
-  { ok: true; change: "set" | "cleared" | "unchanged" } | { ok: false; reason: "not_found" | "offboarded" | "in_use" };
+  | { ok: true; change: "set" | "cleared" | "unchanged" }
+  | { ok: false; reason: "not_found" | "offboarded" | "in_use" | "needs_attestation" };
 
 // The Postgres error code and constraint, found on the error or its cause.
 function pgError(e: unknown): { code: string; constraint?: unknown } {
@@ -67,7 +69,8 @@ function pgError(e: unknown): { code: string; constraint?: unknown } {
 
 // The business row is locked so an offboarding cannot commit in between (as saveSheetSource does). The unique
 // constraint decides whether another location has the number, so two saves at once cannot both get it. A save that
-// changes nothing writes nothing.
+// changes nothing writes nothing. A live business needs a recorded consent attestation before it gets a number, the same
+// rule as going live with one (./status.ts, owner decision 2026-12-23); clearing a number always works.
 export async function saveSmsNumber(
   session: OperatorSession,
   businessId: string,
@@ -93,6 +96,8 @@ export async function saveSmsNumber(
       if (!old) return { ok: false, reason: "not_found" };
       if (biz.status === "offboarded") return { ok: false, reason: "offboarded" };
       if (old.smsNumber === smsNumber) return { ok: true, change: "unchanged" };
+      if (smsNumber && biz.status === "live" && !(await hasAttestation(businessId, tx)))
+        return { ok: false, reason: "needs_attestation" };
       await tx.update(locations).set({ smsNumber }).where(eq(locations.id, locationId));
       await tx.insert(auditLog).values({
         locationId,

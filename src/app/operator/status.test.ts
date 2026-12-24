@@ -111,6 +111,34 @@ describe("operator status actions", () => {
     expect(after.body).not.toContain("Switch to live");
   });
 
+  it("refuses to go live with a texting number and no consent attestation, and says what to do", async () => {
+    const cookie = await signedIn();
+    const id = await newBusiness();
+    await db.insert(s.locations).values({
+      businessId: id,
+      name: "Clifton",
+      reviewLink: "https://g.page/r/status-route/review",
+      timezone: "America/New_York",
+      smsNumber: "+12015550163",
+    });
+    const refused = await status.POST(post({ from: "onboarding", to: "live" }, { cookie }), ctx({ id }));
+    expect(refused.status).toBe(400);
+    const body = await refused.text();
+    expect(body).toContain('<p class="form-error" role="alert">A location has a texting number');
+    expect(body).toContain("Record a consent attestation");
+    expect(body).not.toContain("+12015550163");
+    expect(await statusOf(id)).toBe("onboarding");
+    await db.insert(s.consentAttestations).values({
+      businessId: id,
+      signedAt: new Date("2026-12-01T00:00:00Z"),
+      documentRef: "DOC-ROUTE-1",
+      listDescription: "Signed estimates",
+    });
+    const ok = await status.POST(post({ from: "onboarding", to: "live" }, { cookie }), ctx({ id }));
+    expect(ok.status).toBe(303);
+    expect(await statusOf(id)).toBe("live");
+  });
+
   it("pauses and resumes a live business", async () => {
     const cookie = await signedIn();
     const id = await newBusiness("live");

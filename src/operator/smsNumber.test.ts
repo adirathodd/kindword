@@ -9,6 +9,7 @@ import { handleInboundSms } from "../optout/optout";
 import { scheduleReviewRequests, sendDueRequests } from "../requests/requests";
 import { createBusinessWithLocation, updateLocation } from "./businesses";
 import { parseSmsNumber, saveSmsNumber, smsNumberTarget } from "./smsNumber";
+import { changeBusinessStatus } from "./status";
 
 const SESSION = { sessionId: "00000000-0000-4000-8000-000000000008" };
 const NOW = new Date("2026-12-01T17:00:00Z"); // noon in New York
@@ -104,6 +105,46 @@ describe("saveSmsNumber", () => {
     await db.update(s.businesses).set({ status: "offboarded" }).where(eq(s.businesses.id, b.businessId));
     expect(await save(b, N1)).toEqual({ ok: false, reason: "offboarded" });
     expect(await stored(b)).toBeNull();
+  });
+
+  it("gives a live business a number only once a consent attestation is recorded; clearing always works", async () => {
+    const r = await create();
+    const setStatus = (status: "live" | "paused") =>
+      db.update(s.businesses).set({ status }).where(eq(s.businesses.id, r.businessId));
+    await save(r, N1); // still in onboarding: going live is what checks it
+    await setStatus("live");
+    const refused = { ok: false, reason: "needs_attestation" };
+    expect(await save(r, N2)).toEqual(refused);
+    expect(await stored(r)).toBe(N1);
+    expect(await updates(r.locationId)).toHaveLength(1);
+    expect(await save(r, null)).toEqual({ ok: true, change: "cleared" });
+    expect(await save(r, N2)).toEqual(refused);
+    // Paused sends nothing, and resuming checks the attestation.
+    await setStatus("paused");
+    expect(await save(r, N2)).toEqual({ ok: true, change: "set" });
+    await save(r, null);
+    await setStatus("live");
+    await db.insert(s.consentAttestations).values({
+      businessId: r.businessId,
+      signedAt: NOW,
+      documentRef: "DOC-SMS-1",
+      listDescription: "Signed estimates",
+    });
+    expect(await save(r, N2)).toEqual({ ok: true, change: "set" });
+    await save(r, null);
+  });
+
+  it("cannot end up live with a number and no attestation when going live and saving a number race", async () => {
+    for (let i = 0; i < 5; i++) {
+      const r = await create();
+      const [live, number] = await Promise.all([
+        changeBusinessStatus(SESSION, r.businessId, { from: "onboarding", to: "live", confirmed: false }),
+        save(r, N1),
+      ]);
+      // Whichever takes the business row first wins; the other is refused.
+      expect([live.ok, number.ok].filter(Boolean)).toHaveLength(1);
+      await save(r, null);
+    }
   });
 
   it("saving the location's other fields keeps the number", async () => {

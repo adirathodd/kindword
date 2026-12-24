@@ -19,6 +19,8 @@ export const SMS_NUMBER_ERRORS = {
   twilio_off: "Texting is not set up on this server yet, so a number cannot be saved. Leave it empty for now.",
   in_use:
     "Another location already uses this number. Each location needs its own. An offboarded business keeps its number until its data is deleted.",
+  needs_attestation:
+    "This business is live and has no consent attestation. Record the owner's signed attestation on the business page before adding a texting number.",
 } as const;
 
 export const smsNumberPage = (

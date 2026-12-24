@@ -11,9 +11,10 @@ const form = (id: string, from: string, to: string, body: string) =>
     from,
   )}"><input type="hidden" name="to" value="${e(to)}">${body}</form>`;
 
-// Flow 1 steps 1 to 4, shown before the switch; the operator checks them, the app does not.
+// Flow 1 steps 1 to 4, shown before the switch; the operator checks them. The app checks only that a business with a
+// texting number has a consent attestation (./status.ts).
 const GO_LIVE_CHECKLIST = [
-  "The owner's signed consent attestation is on file, and the opt-in, SMS terms and privacy pages are published.",
+  "The owner's signed consent attestation is recorded under Consent attestations (required if a location has a texting number), and the opt-in, SMS terms and privacy pages are published.",
   "The business's 10DLC brand and campaign are approved, or you have agreed with the owner to start by email only until they are.",
   "The owner's Google Business Profile is connected, or the manual fallback is set up.",
   "A first customer list is loaded, a test request reached the owner's own email (Send a test request, under Locations) and phone (Kindword cannot send the test text yet), and the owner can sign in.",
