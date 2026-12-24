@@ -11,7 +11,7 @@ import {
   type ReviewSourceLocation,
 } from "../google/businessProfile";
 import { encryptRefreshToken } from "../google/tokenCrypto";
-import { POST_BATCH, RETRY_MS, postApprovedReplies } from "./post";
+import { POST_BATCH, RETRY_MS, countUncheckedReplies, postApprovedReplies } from "./post";
 import { pollReviews } from "./poll";
 
 const SECRET = "test-only-google-token-secret-0123456789";
@@ -564,6 +564,35 @@ describe("a reply that keeps failing (D-21)", () => {
     for (const d of all) expect((await draftRow(d.draftId)).status).toBe("failed");
     expect(poster.for(revoked.googleReviewId)).toEqual([]);
     expect(poster.for(unchecked.googleReviewId)).toEqual([]);
+  });
+
+  // Audit F-187-1: "Runs in which Google is never called count too (the review check failed, ...)".
+  it("goes back too when the whole review check keeps failing, without posting or changing anything else", async () => {
+    const d = await draft(await location());
+    const noLogin = await draft(await location({ login: "none" }));
+    const paused = await draft(await location({ status: "paused" }));
+    const mine = (r: { draftId: string }[]) => r.filter((x) => x.draftId === d.draftId);
+    await countUncheckedReplies({ now: NOW });
+    const early = await countUncheckedReplies({ now: later(RETRY_MS - 1) });
+    expect(mine(early.waiting)).toEqual([{ draftId: d.draftId, code: "poll_failed" }]);
+    expect((await draftRow(d.draftId)).status).toBe("approved");
+    expect(await actions(d.draftId)).toEqual(["reply_post_blocked"]);
+
+    const res = await countUncheckedReplies({ now: later(RETRY_MS) });
+    expect(res.posted).toBe(0);
+    expect(mine(res.failed)).toEqual([{ draftId: d.draftId, code: "poll_failed" }]);
+    expect(await draftRow(d.draftId)).toMatchObject({ status: "failed", postedAt: null });
+    expect(await actions(d.draftId)).not.toContain("reply_post_attempt");
+    for (const w of [noLogin, paused]) expect((await draftRow(w.draftId)).status).toBe("approved");
+  });
+
+  it("is still posted when the review check works again inside the 3 days", async () => {
+    const d = await draft(await location());
+    await countUncheckedReplies({ now: NOW });
+    const poster = new FakePoster();
+    await run(poster, { now: later(RETRY_MS / 2) });
+    expect(poster.for(d.googleReviewId)).toHaveLength(1);
+    expect((await draftRow(d.draftId)).status).toBe("posted");
   });
 
   it("does not run out while it only waits for an authorization or for the business to be live", async () => {

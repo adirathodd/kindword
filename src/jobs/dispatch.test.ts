@@ -30,6 +30,7 @@ vi.mock("../reviews/poll", () => ({ pollReviews: track("pollReviews", { location
 vi.mock("../reviews/draft", () => ({ draftPendingReviews: track("draftPendingReviews", { drafted: 0 }) }));
 vi.mock("../reviews/post", () => ({
   postApprovedReplies: track("postApprovedReplies", { posted: 0, answered: 0, failed: [], waiting: [] }),
+  countUncheckedReplies: track("countUncheckedReplies", { posted: 0, answered: 0, failed: [], waiting: [] }),
 }));
 vi.mock("../notifications/ownerEmails", () => ({
   sendLowRatingAlerts: track("sendLowRatingAlerts", { sent: 0, failed: 0 }),
@@ -184,7 +185,7 @@ describe("failures and retries", () => {
   it("names a missing setting, never its value, runs the other steps, and does not retry", async () => {
     vi.stubEnv("GOOGLE_OAUTH_CLIENT_ID", "");
     await expect(runScheduled(msg("reviews"))).resolves.toBeUndefined(); // acknowledged: a retry cannot fix it
-    expect(calls.list).toEqual(["draftPendingReviews", "sendLowRatingAlerts"]);
+    expect(calls.list).toEqual(["draftPendingReviews", "countUncheckedReplies", "sendLowRatingAlerts"]);
     const line = String(vi.mocked(console.error).mock.calls[0][0]);
     expect(line).toContain("GOOGLE_OAUTH_CLIENT_ID missing or not an OAuth client ID");
     expect(line).not.toContain(ENV.GOOGLE_OAUTH_CLIENT_SECRET);
@@ -194,7 +195,13 @@ describe("failures and retries", () => {
     calls.failPoll = true;
     try {
       await expect(runScheduled(msg("reviews"))).rejects.toThrow();
-      expect(calls.list).toEqual(["pollReviews", "draftPendingReviews", "sendLowRatingAlerts"]);
+      // The run still counts toward each reply's 3 days (D-21, audit F-187-1).
+      expect(calls.list).toEqual([
+        "pollReviews",
+        "draftPendingReviews",
+        "countUncheckedReplies",
+        "sendLowRatingAlerts",
+      ]);
     } finally {
       calls.failPoll = false;
     }

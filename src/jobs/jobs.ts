@@ -37,7 +37,7 @@ import { purgeExpiredCustomers } from "../retention/customers";
 import { purgeExpiredWaitlist } from "../retention/waitlist";
 import { draftPendingReviews } from "../reviews/draft";
 import { pollReviews } from "../reviews/poll";
-import { postApprovedReplies } from "../reviews/post";
+import { countUncheckedReplies, postApprovedReplies } from "../reviews/post";
 import { purgeExpiredReviews } from "../reviews/purge";
 import { TwilioSms, twilioConfigFromEnv } from "../sms/twilio";
 import { recordJobGaveUp, recordJobRun } from "./status";
@@ -140,7 +140,9 @@ export const JOBS: Record<string, () => Promise<JobResult>> = {
       },
       draft: async () => ({ ...(await draftPendingReviews(configure(() => draftModelFromEnv()))) }),
       post: async () => {
-        if (!pollFailed) return { skipped: "poll_failed" };
+        // Nothing is posted, but the run counts toward each reply's 3 days (D-21).
+        if (!pollFailed)
+          return { skipped: "poll_failed", failed: count((await countUncheckedReplies()).failed.map((f) => f.code)) };
         const poster = new BusinessProfileClient(configure(() => googleOAuthConfigFromEnv()));
         const r = await postApprovedReplies({ poster, tokenSecret: googleTokenSecret(), skipLocationIds: pollFailed });
         return {

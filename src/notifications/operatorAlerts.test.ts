@@ -614,4 +614,19 @@ describe("approved replies Google refuses (D-21)", () => {
     await reply(l.locationId, "not_found", at(5));
     expect(await run(email, at(6))).toMatchObject({ sent: 0 });
   });
+
+  // Audit F-187-2: only a post through Google shows that access came back.
+  it("does not email again after a reply the operator recorded as posted by hand, but does after one we posted", async () => {
+    const l = await location();
+    await reply(l.locationId, "no_access", at(-4));
+    const email = new FakeEmail();
+    expect(await run(email)).toMatchObject({ sent: 1, replyBlocked: 1 });
+    await audit(l.locationId, "reply_draft", randomUUID(), "reply_posted", "via=manual", at(1));
+    await reply(l.locationId, "no_access", at(2));
+    expect(await run(email, at(3))).toMatchObject({ sent: 0 });
+
+    await audit(l.locationId, "reply_draft", randomUUID(), "reply_posted", "via=poll", at(4)); // reached Google
+    await reply(l.locationId, "no_access", at(5));
+    expect(await run(email, at(6))).toMatchObject({ sent: 1 });
+  });
 });
