@@ -1,26 +1,25 @@
 {
-  "sync_id": "sync-2026-12-24-02",
-  "synced_at": "2026-12-24, from about 05:46 UTC (scheduled)",
+  "sync_id": "sync-2026-12-24-06",
+  "synced_at": "2026-12-24, from about 17:46 UTC (scheduled)",
   "repository": "adirathodd/review-automation (GitHub API name: adirathodd/kindword)",
   "target_branch": "main",
-  "audited_sha": "2a4874b2873d9f5acb758844c70f5a72593103c5",
-  "main_moved_during_run": "yes: d6e2ffb -> 2a4874b (#188 merged); reviewed and included",
+  "audited_sha": "f64a20f43d757ce31e6fc0bfa54bdd10c12b918c",
+  "main_moved_during_run": "no",
   "previous_sync": {
-    "sync_id": "sync-2026-12-06-07",
-    "audited_sha": "163c328cd7633a370f8733d31916b3c51088ac2a",
+    "sync_id": "sync-2026-12-24-03",
+    "audited_sha": "1d7d2cabf9a49a40a902a54bb472f5625621f71d",
     "status": "complete_with_documented_discrepancies",
-    "pr": "#173 (merged as db7063f); reruns sync-2026-12-06-08 to sync-2026-12-24-01 made no changes (Notion log only)"
+    "pr": "#196 (not merged; it conflicts with main, and its SPEC edits are carried over here, so close it); -04 and -05 were reruns at the same SHA (Notion log only)"
   },
-  "updated_before_merge": "2026-12-24: status text also covers #191 (go-live attestation, typed name and sign-out on offboarding) and #192 (retry limit fixes), and records two owner decisions (90-minute draft target; the 3-day retry limit keeps running during a pause). The next sync still starts after audited_sha.",
-  "commits_reviewed": "163c328..2a4874b, 19 commits: #171, #172, #173, #176 to #181, #175, #149, #49, #182, #183, #184, #185 (migration 0025), #186, #187, #188",
+  "commits_reviewed": "1d7d2ca..f64a20f, 7 commits: #189, #198 (migration 0026), #199 (0027), #202, #201, #203 (0028), #197. #191 to #194 (2a4874b..1d7d2ca) were reviewed in sync-2026-12-24-03",
   "sources_of_truth": {
     "spec": "docs/SPEC.md and the Claude Doc https://claude.ai/artifact/2MP1j84JD2TXC7B8SwriPs, always kept in sync (D-1)",
     "status_and_priorities": "Notion: Kindword (v1.0), https://app.notion.com/p/420000200ba98170a686ee8e3cb40d3d",
     "sync_log": "Notion: SPEC sync log, https://app.notion.com/p/421000200ba9812c94dccabe099500f0",
     "doc_status": "No Claude Docs connector in this session; edits the Doc still needs: docs/sync/proposed-spec-changes.md"
   },
-  "evidence": "Code of the merged PRs read on main 2a4874b. Tests run locally on Node 24 with Postgres 16: 1,208 of 1,208 passed at d6e2ffb. On this branch with 2a4874b merged, 2 of 3 full runs passed 1,213 of 1,213; the other failed one test (see bugs_on_main). prettier and eslint pass; next build passed at d6e2ffb. CI check green on 2a4874b; the Migrate production DB run for #185 succeeded. No live Google, Twilio or Resend call",
-  "requirements_reviewed": "All Implementation status rows re-read. Rows touched by the merged PRs (FR-1, FR-2a, FR-5, FR-6, FR-8, FR-11 to FR-15, FR-17 to FR-20, FR-22, FR-23, Retention, Google least privilege) checked against the code; the other rows have no code change in their areas",
+  "evidence": "Code of the merged PRs read on main f64a20f. 1,266 of 1,266 tests passed there on Node 24 and Postgres 16 (two shards, separate databases); prettier and eslint pass; next build not run locally, CI check green on f64a20f. Migrate production DB succeeded for #198, #199 and #203. No live Google, Twilio or Resend call",
+  "requirements_reviewed": "FR-1, FR-2, FR-15, FR-17 to FR-20, FR-23 and Retention against the code changed since 1d7d2ca. No code changed for the other rows, so their status is carried over",
   "requirements": {
     "implemented": [
       "FR-1",
@@ -38,43 +37,34 @@
       "FR-18",
       "FR-19",
       "FR-22",
-      "Google least privilege (Provider notes)"
+      "Google least privilege (Provider notes)",
+      "Retention (Security)"
     ],
-    "partial": ["FR-2", "FR-2a", "FR-11", "FR-13", "FR-15", "FR-20", "FR-23", "FR-24", "FR-25", "Retention (Security)"],
+    "partial": ["FR-2", "FR-2a", "FR-11", "FR-13", "FR-15", "FR-20", "FR-23", "FR-24", "FR-25"],
     "not_implemented": [],
     "later": ["FR-4", "FR-21"],
     "noncompliant": [
-      "Retention (Security): the offboarding purge deletes location-level opt-outs and attestations that the 2026-12-23 decision (O-158-3) keeps for 5 and 4 years"
+      "FR-15 (D-20): when a location's Google access is revoked or refused, its approved replies move to the by-hand list instead of stopping (src/operator/manualPosts.ts, waitsForOperator). Fix open in #204"
     ],
     "status_changes_since_last_sync": {
-      "FR-15": "Not implemented -> Partial (#181 by hand, #49 automatic, #187 failed posts). #188 re-reads each review before its post. Missing: by-hand authorization check and daily email, a live check",
-      "FR-18": "Not implemented -> Implemented (#149, #187)",
-      "FR-5": "Partial -> Implemented (not live-tested): nothing in the requirement is missing; the Week 1 live gate is tracked in Notion",
-      "FR-17": "Partial -> Implemented (not live-tested): the last gap, O-53-1, is closed (reply_posted audit rows)",
-      "FR-19": "Partial -> Implemented: posts, the last missing action, are audited",
-      "Retention (Security)": "Implemented -> Partial: new owner decision not built",
-      "FR-2a": "stays Partial; F-169-1 fixed by #171. Remaining: a live check with a real sheet"
+      "Retention (Security)": "Partial -> Implemented (not live-tested): #203 keeps opt-outs 5 years and attestations 4 years",
+      "FR-15": "stays Partial: #197 built the authorization check and daily email; remaining: the D-20 gap and a live check",
+      "FR-20": "stays Partial: #198, #199, #201 and #202 built the export changes, request records and one-customer deletion; remaining: revoking Google access with Google"
     },
-    "bugs_on_main": [
-      "Test only, intermittent: src/reviews/post.test.ts, stops posting as soon as the business is paused, failed once in 9 local runs (3 full, 6 of that file). Cause found and fixed by #193: two replies with the same approval time"
-    ]
+    "bugs_on_main": []
   },
   "spec_changes": [
-    "Header and status sentence -> 2a4874b",
-    "Status rows FR-1, FR-2, FR-2a, FR-5, FR-11, FR-15, FR-17, FR-19, FR-20, Retention, Google least privilege",
-    "Data model reply_drafts row",
-    "New open item: Draft-ready target with hourly review checks",
-    "No requirement text changed"
+    "Header and status sentence -> f64a20f",
+    "FR-15: removed the two gaps closed by #197; named the remaining D-20 gap",
+    "Retention (Security): removed the O-158-3 gap closed by #203; Partial -> Implemented",
+    "From #196: Flow 1 step 5 (attestation rule decided 2026-12-23), FR-1 (the app checks only the attestation), FR-20 (offboarding by typed name, owners signed out)"
   ],
   "doc_edits_pending": "docs/sync/proposed-spec-changes.md",
-  "notion_changes": "See the SPEC sync log entry sync-2026-12-24-02",
-  "open_documentation_prs": ["this PR (sync-2026-12-24-02)"],
+  "notion_changes": "See the SPEC sync log entry sync-2026-12-24-06",
+  "open_documentation_prs": ["this PR (sync-2026-12-24-06)", "#196 (replaced by this PR)"],
   "decided_not_built": [
-    "Deletion request date and requester; one-customer deletion",
-    "Opt-outs 5 years, attestations 4 years after offboarding (privacy page wording in the same PR)",
-    "Export: do-not-contact mark, request record, unknown sends",
-    "By-hand posting: authorization check and daily email",
     "Google connect: two lookups, pasted-review clean-up",
+    "Google revoke on offboarding (FR-20)",
     "Test text to the owner (after Twilio)"
   ],
   "open_decisions": [
@@ -83,10 +73,14 @@
     "NY sales tax",
     "Bounce and complaint handling (Notion)",
     "O-139-1 (low)",
-    "Lawyer checks: D-13, D-18, D-20, consent points (#155), O-158-3 periods, deletion and export, copying reviews by hand (#159)"
+    "Lawyer checks: D-13, D-18, D-20, consent points (#155), O-158-3 periods, deletion and export, copying reviews by hand (#159)",
+    "How a live business gets a written posting authorization (a login can be linked only during onboarding)",
+    "What happens to old opt-outs and deletion blocks when an offboarded business returns (#203)",
+    "Defaults for deleting one customer (#201)",
+    "Whether recording \"already replied on Google\" needs the authorization (#197)"
   ],
   "open_observations": [
-    "Commits up to 2a4874b are covered by audit-2026-12-24-01 (#194)",
+    "Audits: #200 covers up to 3f44e58 (open); #197, #198, #199, #201, #202 and #203 are not audited yet",
     "O-1 closed by #178 in the app (E.164 is enforced on save); no database check",
     "O-53-1 closed (#181, #49)",
     "O-113-1 closed (#49: an attempt row lets the poll settle a lost post)",
@@ -100,10 +94,13 @@
     "O-140-1 (audit #145): once a disabled login is moved to a business, that business's owner emails and sign-in links stop",
     "O-142-1 (audit #147): a new column is listed in every Drizzle INSERT, so code live before its migration fails with 42703; window for 0023 has closed. For future additive columns, tolerate 42703 or migrate first",
     "O-169-2 (benign): saving a sheet holds businesses FOR UPDATE briefly; a send claim during it skips and stays due",
-    "O-169-3 (UX): parseSheetId refuses an address pasted without https://"
+    "O-169-3 (UX): parseSheetId refuses an address pasted without https://",
+    "O-191-2: a business already live with a texting number and no attestation keeps texting; check production"
   ],
   "owner_actions": [
     "Review and merge this PR",
+    "Close #196 (its edits are in this PR)",
+    "Check production for live businesses with no written posting authorization (their replies cannot be posted since #197) and for O-191-2",
     "Copy the pending edits in docs/sync/proposed-spec-changes.md into the Claude Doc",
     "Share a real test sheet with the service account and press Read the sheet now (Week 1 gate)",
     "Point an uptime monitor at GET /api/status/jobs (#62)",
@@ -112,6 +109,6 @@
     "Lawyer checks listed under open_decisions"
   ],
   "status": "complete_with_documented_discrepancies",
-  "next_sync_starts_after": "2a4874b2873d9f5acb758844c70f5a72593103c5",
+  "next_sync_starts_after": "f64a20f43d757ce31e6fc0bfa54bdd10c12b918c",
   "reruns_at_same_sha": []
 }
