@@ -13,6 +13,7 @@ import {
   suppressionList,
 } from "../db/schema";
 import { normalizePhone } from "../intake/normalize";
+import { onlyDeletionMark, withDeletionMark } from "./deletionBlock";
 import type { SmsProvider } from "../sms/provider";
 import { confirmationText, recordConfirmationText, recordSendError } from "./confirmations";
 
@@ -70,12 +71,18 @@ export async function isSuppressed(
 // Returns true only the first time this location (or, with no location, the platform) records the opt-out,
 // so a retried webhook or second STOP changes nothing and triggers no confirmation.
 export async function optOut(tx: Tx, locationId: string | null, ch: Channel, address: string, actor: string) {
+  // A row left only by a deletion request (FR-20) is not an earlier opt-out: the first STOP after it takes it over,
+  // counts as new and gets its confirmation. The mark stays, so imports still refuse the customer.
   const add = async (loc: string | null) =>
     (
       await tx
         .insert(suppressionList)
         .values({ locationId: loc, channel: ch, address, source: actor })
-        .onConflictDoNothing()
+        .onConflictDoUpdate({
+          target: [suppressionList.locationId, suppressionList.channel, suppressionList.address],
+          set: { source: withDeletionMark(actor), createdAt: sql`now()` },
+          setWhere: onlyDeletionMark,
+        })
         .returning({ id: suppressionList.id })
     ).length > 0;
   const isNew = locationId ? await add(locationId) : false;

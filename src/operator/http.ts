@@ -46,6 +46,7 @@ import { COLUMNS, MAX_ROW_ID, type RowResult } from "../intake/importCsv";
 import { statusSection, type StatusErrors } from "./statusSection";
 import { ownerSignInsSection } from "./ownerSignInsSection";
 import type { OwnerSignIns } from "./ownerSignIns";
+import { customerDeletionSection } from "./customerDeletionPage";
 import { customerDataSection, type CustomerDataView } from "./customerDataSection";
 
 export const OPERATOR_COOKIE = "operator_session";
@@ -393,7 +394,7 @@ function readOnlyBusiness(b: BusinessView, biz: BizValues) {
           )}</dl></article>`,
       )
       .join("") || '<p class="empty">No locations.</p>'
-  }<h2>Owner logins</h2>${emails(b.logins, "None.")}${ownerSignInsSection(b.id, b.signIns, true)}${b.customerData ? customerDataSection(b.id, b.customerData) : ""}`;
+  }<h2>Owner logins</h2>${emails(b.logins, "None.")}${ownerSignInsSection(b.id, b.signIns, true)}${customerDeletionSection(b.id)}${b.customerData ? customerDataSection(b.id, b.customerData) : ""}`;
 }
 
 // A form posted to an offboarded business: nothing changes, and the read-only page says why.
@@ -458,7 +459,7 @@ export const businessPage = (
     )}<button type="submit">Add location</button></form>${loginsSection(b, opts.link)}${ownerSignInsSection(b.id, b.signIns)}${attestationsSection(
       b,
       opts.attestation,
-    )}${statusSection(b, opts.statusErrors)}`,
+    )}${customerDeletionSection(b.id)}${statusSection(b, opts.statusErrors)}`,
   );
 };
 
@@ -527,6 +528,7 @@ const ROW_LABELS: Record<RowResult["reason"], string> = {
   visit_past_retention: "Rejected: the visit is more than 12 months old",
   no_contact: "Rejected: no phone number or email",
   no_consent_no_email: "Rejected: the phone number has no consent record and there is no email",
+  deletion_requested: "Rejected: this customer asked for their data to be deleted, so they are not added again",
   contact_conflict: "Rejected: the phone number and email match a different customer already on file",
   business_offboarded: "Rejected: the business was offboarded during the upload",
 };

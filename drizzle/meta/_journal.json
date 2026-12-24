@@ -183,6 +183,27 @@
       "when": 1798088801568,
       "tag": "0025_owner_email_authorization_ref",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798119923150,
+      "tag": "0026_customer_data_exports",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1798126881466,
+      "tag": "0027_round_lizard",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1798132262835,
+      "tag": "0028_large_captain_stacy",
+      "breakpoints": true
     }
   ]
 }

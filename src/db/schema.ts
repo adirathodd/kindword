@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   check,
+  date,
   foreignKey,
   index,
   integer,
@@ -364,6 +365,51 @@ export const replyDrafts = pgTable(
   ],
 );
 
+// Each copy of an offboarded business's customer data the operator downloaded (FR-20, owner 2026-12-23): the date the
+// business asked and who asked. The name is why this is not in audit_log, which holds IDs only. Deleted with the
+// business.
+export const customerDataExports = pgTable(
+  "customer_data_exports",
+  {
+    id: id(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    requestedOn: date("requested_on", { mode: "string" }).notNull(), // the calendar date, YYYY-MM-DD
+    requestedBy: text("requested_by").notNull(),
+    exportedAt: ts("exported_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index().on(t.businessId),
+    check(
+      "requested_by_plain_text",
+      sql`char_length(${t.requestedBy}) between 1 and 200 and ${t.requestedBy} = btrim(${t.requestedBy}) and ${t.requestedBy} !~ '[[:cntrl:]]'`,
+    ),
+  ],
+);
+
+// Each time the operator deleted an offboarded business's customer data because the business asked (FR-20, owner
+// 2026-12-23): the date it asked and who asked. Not in audit_log because of the name. Deleted with the business.
+export const customerDataDeletions = pgTable(
+  "customer_data_deletions",
+  {
+    id: id(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    requestedOn: date("requested_on", { mode: "string" }).notNull(), // the calendar date, YYYY-MM-DD
+    requestedBy: text("requested_by").notNull(),
+    recordedAt: ts("recorded_at").notNull().defaultNow(), // when the operator started the deletion
+  },
+  (t) => [
+    index().on(t.businessId),
+    check(
+      "deletion_requested_by_plain_text",
+      sql`char_length(${t.requestedBy}) between 1 and 200 and ${t.requestedBy} = btrim(${t.requestedBy}) and ${t.requestedBy} !~ '[[:cntrl:]]'`,
+    ),
+  ],
+);
+
 // Append-only; no FK so rows survive business deletion (IDs and actions only).
 export const auditLog = pgTable(
   "audit_log",
@@ -575,6 +621,41 @@ export const consentEvidence = pgTable(
     check("consent_evidence_phone_e164", sql`${t.normalizedPhone} ~ '^\\+1[2-9][0-9]{2}[2-9][0-9]{6}$'`),
     index().on(t.lastTextAt),
   ],
+);
+
+// What outlives an offboarded business (SPEC Retention, O-158-3, decided 2026-12-23; a lawyer should check). The purge
+// that deletes the business (src/retention/businesses.ts) copies its location-level opt-outs and its consent
+// attestations here in the same transaction. No foreign keys on purpose: the business and its locations are gone. id is
+// the original row's ID. Records only: no send reads them (platform-wide opt-outs keep blocking in suppression_list).
+// Deleted 5 (opt-outs) and 4 (attestations) years after offboarded_at (src/retention/consent.ts).
+export const offboardedOptOuts = pgTable(
+  "offboarded_opt_outs",
+  {
+    id: uuid("id").primaryKey(),
+    businessId: uuid("business_id").notNull(),
+    businessName: text("business_name").notNull(),
+    locationId: uuid("location_id").notNull(),
+    channel: channel("channel").notNull(),
+    address: text("address").notNull(), // normalized phone (E.164) or email
+    source: text("source").notNull(),
+    optedOutAt: ts("opted_out_at").notNull(),
+    offboardedAt: ts("offboarded_at").notNull(),
+  },
+  (t) => [index().on(t.offboardedAt)],
+);
+
+export const offboardedAttestations = pgTable(
+  "offboarded_attestations",
+  {
+    id: uuid("id").primaryKey(),
+    businessId: uuid("business_id").notNull(),
+    businessName: text("business_name").notNull(),
+    signedAt: ts("signed_at").notNull(),
+    documentRef: text("document_ref").notNull(),
+    listDescription: text("list_description").notNull(),
+    offboardedAt: ts("offboarded_at").notNull(),
+  },
+  (t) => [index().on(t.offboardedAt)],
 );
 
 export const smsOptIns = pgTable(

@@ -6,9 +6,10 @@ import { db } from "../db/client";
 import * as s from "../db/schema";
 import { consentRetentionCutoff, purgeExpiredConsentEvidence } from "./consent";
 
-const NOW = new Date("2031-06-01T12:00:00Z");
-const OLD = new Date("2027-06-01T12:00:00Z"); // exactly 4 years: past the window
-const RECENT = new Date("2029-01-01T12:00:00Z");
+// The purge is global: OLD stays before anything the other test files offboard, so their rows are never deleted.
+const NOW = new Date("2030-06-01T12:00:00Z");
+const OLD = new Date("2026-06-01T12:00:00Z"); // exactly 4 years: past the window
+const RECENT = new Date("2028-01-01T12:00:00Z");
 const businessIds: string[] = [];
 
 beforeAll(() => migrate(db, { migrationsFolder: "./drizzle" }));
@@ -85,8 +86,9 @@ it("keeps an opt-in 4 years after the opt-out confirmation sent to it (F-133-1)"
   });
   // 1: opted out by text recently (confirmed: kept); 2: opted out by text more than 4 years and 5 minutes ago
   // (deleted); 3: opted out recently by email (no text: deleted); 4: no opt-out (deleted); 5: opted out by text
-  // exactly 4 years ago, so its confirmation may have gone out up to 5 minutes later, inside the window (kept).
-  await db.insert(s.smsOptIns).values([optIn(1), optIn(2), optIn(3), optIn(4), optIn(5)]);
+  // exactly 4 years ago, so its confirmation may have gone out up to 5 minutes later, inside the window (kept); 6: like
+  // 1, then deleted on request (FR-20, kept); 7: deleted on request with no opt-out by text (deleted).
+  await db.insert(s.smsOptIns).values([optIn(1), optIn(2), optIn(3), optIn(4), optIn(5), optIn(6), optIn(7)]);
   await db.insert(s.suppressionList).values([
     { locationId: l.id, channel: "sms", address: phone(1), source: "customer_sms", createdAt: RECENT },
     {
@@ -98,8 +100,54 @@ it("keeps an opt-in 4 years after the opt-out confirmation sent to it (F-133-1)"
     },
     { locationId: l.id, channel: "sms", address: phone(5), source: "customer_sms", createdAt: OLD },
     { locationId: l.id, channel: "email", address: phone(3), source: "customer_email", createdAt: RECENT },
+    {
+      locationId: l.id,
+      channel: "sms",
+      address: phone(6),
+      source: "customer_sms,deletion_request",
+      createdAt: RECENT,
+    },
+    { locationId: l.id, channel: "sms", address: phone(7), source: "deletion_request", createdAt: RECENT },
   ]);
   await purgeExpiredConsentEvidence({ now: NOW });
   const ins = await db.select().from(s.smsOptIns).where(eq(s.smsOptIns.locationId, l.id));
-  expect(ins.map((r) => r.normalizedPhone).sort()).toEqual([phone(1), phone(5)]);
+  expect(ins.map((r) => r.normalizedPhone).sort()).toEqual([phone(1), phone(5), phone(6)]);
+});
+
+it("deletes an offboarded business's opt-outs 5 years and its attestations 4 years after offboarding (O-158-3)", async () => {
+  const businessId = crypto.randomUUID();
+  const base = { businessId, businessName: "Acme Roofing" };
+  const just = (d: Date, ms: number) => new Date(d.getTime() + ms);
+  const FIVE = new Date("2025-06-01T12:00:00Z");
+  const optOut = (offboardedAt: Date) => ({
+    ...base,
+    id: crypto.randomUUID(),
+    locationId: crypto.randomUUID(),
+    channel: "email" as const,
+    address: "pat@example.test",
+    source: "customer_email",
+    optedOutAt: FIVE,
+    offboardedAt,
+  });
+  const attestation = (offboardedAt: Date) => ({
+    ...base,
+    id: crypto.randomUUID(),
+    signedAt: FIVE,
+    documentRef: "attest.pdf",
+    listDescription: "estimates",
+    offboardedAt,
+  });
+  const optOuts = [optOut(FIVE), optOut(just(FIVE, 1))];
+  const attestations = [attestation(OLD), attestation(just(OLD, 1))];
+  await db.insert(s.offboardedOptOuts).values(optOuts);
+  await db.insert(s.offboardedAttestations).values(attestations);
+  await purgeExpiredConsentEvidence({ now: NOW });
+  const o = s.offboardedOptOuts;
+  const a = s.offboardedAttestations;
+  expect(await db.select({ id: o.id }).from(o).where(eq(o.businessId, businessId))).toEqual([{ id: optOuts[1].id }]);
+  expect(await db.select({ id: a.id }).from(a).where(eq(a.businessId, businessId))).toEqual([
+    { id: attestations[1].id },
+  ]);
+  await db.delete(o).where(eq(o.businessId, businessId));
+  await db.delete(a).where(eq(a.businessId, businessId));
 });
