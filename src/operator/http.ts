@@ -37,7 +37,7 @@ import {
   type UploadErrors,
   type UploadValues,
 } from "./intake";
-import { COLUMNS, type RowResult } from "../intake/importCsv";
+import { COLUMNS, MAX_ROW_ID, type RowResult } from "../intake/importCsv";
 import { statusSection, type StatusErrors } from "./statusSection";
 import { customerDataSection, type CustomerDataView } from "./customerDataSection";
 
@@ -458,6 +458,7 @@ const ROW_LABELS: Record<RowResult["reason"], string> = {
   duplicate_visit: "Skipped: this visit is already on file",
   attestation_invalid: "Rejected: the consent attestation does not belong to this business",
   missing_row_id: "Rejected: no row ID",
+  row_id_too_long: `Rejected: the row ID is longer than ${MAX_ROW_ID} characters`,
   invalid_phone: "Rejected: the phone number is not a valid US number",
   invalid_email: "Rejected: the email address is not valid",
   invalid_visit_time: "Rejected: the visit time is missing or not a date (use YYYY-MM-DD or M/D/YYYY)",
