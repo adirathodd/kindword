@@ -5,7 +5,8 @@
 import { PAGE_HEADERS, redirect } from "../../../../../../ui/page";
 import { getBusiness } from "../../../../../../operator/businesses";
 import { customerDataSummary } from "../../../../../../operator/customerData";
-import { exportCustomerData, parseExportRequest } from "../../../../../../operator/customerExport";
+import { CUSTOMER_DATA_ERRORS } from "../../../../../../operator/customerDataSection";
+import { exportCustomerData, parseDataRequest } from "../../../../../../operator/customerExport";
 import { bizValues, businessPage, formFields, notFound, requireOperator } from "../../../../../../operator/http";
 
 const withStatus = (res: Response, status: number) => new Response(res.body, { status, headers: res.headers });
@@ -15,7 +16,7 @@ export async function POST(req: Request, ctx: RouteContext<"/operator/businesses
     const { id } = await ctx.params;
     const f = await formFields(req);
     const now = new Date();
-    const input = parseExportRequest(f, now);
+    const input = parseDataRequest(f, CUSTOMER_DATA_ERRORS.export_confirm, now);
     const r = input.ok ? await exportCustomerData(session, id, input.value, undefined, now) : null;
     if (r?.ok)
       // The byte order mark makes Excel read accented names correctly. No business name in the file name.

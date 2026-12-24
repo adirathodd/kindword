@@ -54,16 +54,17 @@ export const EXPORT_COLUMNS = [
   "time_zone",
 ] as const;
 
-// The business's request: the calendar date it asked (YYYY-MM-DD) and who asked.
-export type ExportRequest = { requestedOn: string; requestedBy: string };
-export type ExportRequestErrors = Partial<Record<keyof ExportRequest | "confirm" | "form", string>>;
+// The business's request for a copy or a deletion: the calendar date it asked (YYYY-MM-DD) and who asked.
+export type DataRequest = { requestedOn: string; requestedBy: string };
+export type DataRequestErrors = Partial<Record<keyof DataRequest | "confirm" | "form", string>>;
 export const REQUESTED_BY_MAX = 200;
 
-export function parseExportRequest(
+export function parseDataRequest(
   f: Fields,
+  confirmError: string,
   now = new Date(),
-): { ok: true; value: ExportRequest } | { ok: false; errors: ExportRequestErrors } {
-  const errors: ExportRequestErrors = {};
+): { ok: true; value: DataRequest } | { ok: false; errors: DataRequestErrors } {
+  const errors: DataRequestErrors = {};
   const requestedOn = f.get("requestedOn").trim();
   const day = /^\d{4}-\d{2}-\d{2}$/.test(requestedOn) ? new Date(`${requestedOn}T00:00:00Z`) : null;
   // An impossible date such as 2026-02-30 is invalid or rolls over to another day.
@@ -72,12 +73,12 @@ export function parseExportRequest(
   else if (day > now) errors.requestedOn = "The date can't be in the future.";
   const requestedBy = cleanLine(f.get("requestedBy")); // plain text, 1 to 200 characters on one line
   if (!requestedBy) errors.requestedBy = `Enter who asked: 1 to ${REQUESTED_BY_MAX} characters on one line.`;
-  if (f.get("confirm") !== "yes") errors.confirm = "Tick the box to confirm the business asked for a copy.";
+  if (f.get("confirm") !== "yes") errors.confirm = confirmError;
   if (!requestedBy || Object.keys(errors).length) return { ok: false, errors };
   return { ok: true, value: { requestedOn, requestedBy } };
 }
 
-export type ExportRecord = ExportRequest & { exportedAt: Date };
+export type ExportRecord = DataRequest & { exportedAt: Date };
 
 // The copies downloaded so far, newest first. None before migration 0026 has run.
 export async function listExports(businessId: string, db: Db = defaultDb): Promise<ExportRecord[]> {
@@ -124,7 +125,7 @@ const FORMULA = /^(?!\+\d+$)\s*[=+\-@\t\r]/;
 export async function exportCustomerData(
   session: OperatorSession,
   businessId: string,
-  request: ExportRequest,
+  request: DataRequest,
   db: Db = defaultDb,
   now = new Date(),
 ): Promise<ExportCustomerDataResult> {
@@ -137,7 +138,7 @@ export async function exportCustomerData(
   }
 }
 
-function exportInTx(session: OperatorSession, businessId: string, request: ExportRequest, db: Db, now: Date) {
+function exportInTx(session: OperatorSession, businessId: string, request: DataRequest, db: Db, now: Date) {
   return db.transaction(async (tx): Promise<ExportCustomerDataResult> => {
     const [b] = await tx
       .select({ status: businesses.status })

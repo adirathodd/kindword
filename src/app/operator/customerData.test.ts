@@ -15,6 +15,7 @@ import * as signIn from "./sign-in/route";
 const BASE = "https://reviews.example.test";
 const EMAIL = "ops-custdata@operator.example.test";
 const PW = "operator customer data test password";
+const ASKED = { confirm: "yes", requestedOn: "2026-01-05", requestedBy: "Dana <Owner>" };
 const TOTP = generateTotpSecret();
 const RUN = Math.floor(Math.random() * 250);
 const NAME = `Customer Data Route Test ${crypto.randomUUID().slice(0, 8)}`;
@@ -117,16 +118,17 @@ describe("customer data on an offboarded business (FR-20)", () => {
     expect(body).toContain("2 customers are still stored");
     expect(body).toContain(`action="/operator/businesses/${id}/customer-data"`);
 
-    const res = await customerData.POST(post({ confirm: "yes" }, { cookie }), ctx({ id }));
+    const res = await customerData.POST(post(ASKED, { cookie }), ctx({ id }));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe(`/operator/businesses/${id}#customer-data`);
     expect(await stored(id)).toBe(0);
     const after = await (await business.GET(get(cookie), ctx({ id }))).text();
     expect(after).toContain("No customer records are stored for this business.");
     expect(after).not.toContain('/customer-data"');
+    expect(after).toContain("asked for on 2026-01-05 by Dana &lt;Owner&gt;");
 
     // A second submit (double click, back button) changes nothing and lands on the same page, with or without the box.
-    const again = await customerData.POST(post({ confirm: "yes" }, { cookie }), ctx({ id }));
+    const again = await customerData.POST(post(ASKED, { cookie }), ctx({ id }));
     expect(again.status).toBe(303);
     const unticked = await customerData.POST(post({}, { cookie }), ctx({ id }));
     expect(unticked.status).toBe(303);
@@ -135,11 +137,25 @@ describe("customer data on an offboarded business (FR-20)", () => {
   it("refuses without the ticked box (400) and deletes nothing", async () => {
     const cookie = await signedIn();
     const id = await businessWith("offboarded", 1);
-    const res = await customerData.POST(post({}, { cookie }), ctx({ id }));
+    const res = await customerData.POST(post({ ...ASKED, confirm: "" }, { cookie }), ctx({ id }));
     expect(res.status).toBe(400);
     const body = await res.text();
+    expect(body.match(/aria-invalid="true"/g)).toHaveLength(1);
+    expect(body.match(/value="Dana &lt;Owner&gt;"/g)).toHaveLength(1); // kept in the deletion form only
     expect(body).toContain("Tick the box to confirm the business asked for this.");
     expect(body).toContain('aria-invalid="true"');
+    expect(await stored(id)).toBe(1);
+  });
+
+  it("refuses without the date and the name (400), with an error under each, and deletes nothing", async () => {
+    const cookie = await signedIn();
+    const id = await businessWith("offboarded", 1);
+    const res = await customerData.POST(post({ confirm: "yes" }, { cookie }), ctx({ id }));
+    expect(res.status).toBe(400);
+    const body = await res.text();
+    expect(body).toContain('id="customer-data-on-error"');
+    expect(body).toContain('id="customer-data-by-error"');
+    expect(body).not.toContain('id="customer-export-on-error"');
     expect(await stored(id)).toBe(1);
   });
 
@@ -147,7 +163,7 @@ describe("customer data on an offboarded business (FR-20)", () => {
     const cookie = await signedIn();
     for (const status of ["onboarding", "live", "paused"] as const) {
       const id = await businessWith(status, 1);
-      const res = await customerData.POST(post({ confirm: "yes" }, { cookie }), ctx({ id }));
+      const res = await customerData.POST(post(ASKED, { cookie }), ctx({ id }));
       expect(res.status).toBe(409);
       expect(await stored(id)).toBe(1);
       expect(await (await business.GET(get(cookie), ctx({ id }))).text()).not.toContain("Customer data");
@@ -156,23 +172,18 @@ describe("customer data on an offboarded business (FR-20)", () => {
 
   it("answers 404 for an unknown business, and needs a signed-in operator and a same-origin post", async () => {
     const cookie = await signedIn();
-    const missing = await customerData.POST(post({ confirm: "yes" }, { cookie }), ctx({ id: crypto.randomUUID() }));
+    const missing = await customerData.POST(post(ASKED, { cookie }), ctx({ id: crypto.randomUUID() }));
     expect(missing.status).toBe(404);
 
     const id = await businessWith("offboarded", 1);
-    const anon = await customerData.POST(post({ confirm: "yes" }), ctx({ id }));
+    const anon = await customerData.POST(post(ASKED), ctx({ id }));
     expect(anon.status).toBe(303);
     expect(anon.headers.get("location")).toBe("/operator/sign-in");
-    const cross = await customerData.POST(
-      post({ confirm: "yes" }, { cookie, origin: "https://evil.example" }),
-      ctx({ id }),
-    );
+    const cross = await customerData.POST(post(ASKED, { cookie, origin: "https://evil.example" }), ctx({ id }));
     expect(cross.status).toBe(403);
     expect(await stored(id)).toBe(1);
   });
 });
-
-const ASKED = { confirm: "yes", requestedOn: "2026-01-05", requestedBy: "Dana <Owner>" };
 
 describe("exporting an offboarded business's customer data (FR-20)", () => {
   it("downloads a CSV after the ticked box, uncached, and changes nothing", async () => {

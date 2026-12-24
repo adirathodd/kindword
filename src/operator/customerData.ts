@@ -9,27 +9,35 @@
 // - consent_evidence: proof of consent for every number we texted, kept 4 years after the last text (D-13).
 // - sms_opt_ins (opt-in page sign-ups) and consent_attestations: consent records, deleted with the business at day 29.
 // - customer_data_exports: when a copy was asked for and by whom; deleted with the business at day 29.
-// - audit_log: IDs and actions only (FR-19).
+// - customer_data_deletions: when this deletion was asked for and by whom; deleted with the business at day 29.
+// - audit_log: IDs and actions only (FR-19), with the date of the request but not the name.
 // Everything else (reviews, drafts, locations, the business itself) still goes with the offboarding purge.
 //
 // Only for an offboarded business: sends have stopped and intake refuses it, so nothing adds a customer back. Each
 // batch still re-checks the status under a share lock and takes the importer's per-location lock, like the purges.
+// The request is recorded in the same transaction as the first customers deleted, so nothing is deleted without it.
 // Idempotent: a second submit finds nothing left and writes nothing.
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
-import { auditLog, businesses, customers, locations } from "../db/schema";
+import { auditLog, businesses, customerDataDeletions, customers, locations } from "../db/schema";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
-import { listExports, type ExportRecord } from "./customerExport";
+import { listExports, type DataRequest, type ExportRecord } from "./customerExport";
 
 const BATCH = 500;
 
 // One batch's outcome: stopped (business gone or no longer offboarded), or how many were deleted.
 type Batch = { stop: "no_business" | "not_offboarded" } | { deleted: number; full: boolean };
 
-export type CustomerDataSummary = { status: string; customers: number; exports: ExportRecord[] };
+export type DeletionRecord = DataRequest & { recordedAt: Date };
+export type CustomerDataSummary = {
+  status: string;
+  customers: number;
+  exports: ExportRecord[];
+  deletions: DeletionRecord[];
+};
 
-// How many customer rows a business still holds and the copies downloaded so far, or null for an unknown business.
+// How many customer rows a business still holds and the copies and deletions so far, or null for an unknown business.
 export async function customerDataSummary(businessId: string, db: Db = defaultDb): Promise<CustomerDataSummary | null> {
   if (!UUID_RE.test(businessId)) return null;
   const [b] = await db.select({ status: businesses.status }).from(businesses).where(eq(businesses.id, businessId));
@@ -38,23 +46,31 @@ export async function customerDataSummary(businessId: string, db: Db = defaultDb
     .select({ n: sql<number>`count(*)::int` })
     .from(customers)
     .where(eq(customers.businessId, businessId));
-  return { status: b.status, customers: n, exports: await listExports(businessId, db) };
+  const deletions = await db
+    .select({
+      requestedOn: customerDataDeletions.requestedOn,
+      requestedBy: customerDataDeletions.requestedBy,
+      recordedAt: customerDataDeletions.recordedAt,
+    })
+    .from(customerDataDeletions)
+    .where(eq(customerDataDeletions.businessId, businessId))
+    .orderBy(desc(customerDataDeletions.recordedAt), desc(customerDataDeletions.id));
+  return { status: b.status, customers: n, exports: await listExports(businessId, db), deletions };
 }
 
 export type DeleteCustomerDataResult =
   | { ok: true; deleted: number }
   // no_business: unknown ID (or deleted by the purge meanwhile). not_offboarded: the business is not offboarded.
-  // needs_confirmation: the box was not ticked.
-  | { ok: false; reason: "no_business" | "not_offboarded" | "needs_confirmation" };
+  | { ok: false; reason: "no_business" | "not_offboarded" };
 
 export async function deleteCustomerDataOnRequest(
   session: OperatorSession,
   businessId: string,
-  opts: { confirmed: boolean; now?: Date; batch?: number; afterBatch?: () => Promise<void> }, // afterBatch: tests only
+  request: DataRequest,
+  opts: { now?: Date; batch?: number; afterBatch?: () => Promise<void> } = {}, // afterBatch: tests only
   db: Db = defaultDb,
 ): Promise<DeleteCustomerDataResult> {
   if (!UUID_RE.test(businessId)) return { ok: false, reason: "no_business" };
-  if (!opts.confirmed) return { ok: false, reason: "needs_confirmation" };
   const now = opts.now ?? new Date();
   const batch = opts.batch ?? BATCH;
   const actor = `operator_session:${session.sessionId}`;
@@ -78,7 +94,7 @@ export async function deleteCustomerDataOnRequest(
         entityId: businessId,
         action: "customer_data_deleted",
         actor,
-        detail: `customers=${deleted}`,
+        detail: `customers=${deleted};requested=${request.requestedOn}`,
         at: now,
       });
   };
@@ -105,6 +121,7 @@ export async function deleteCustomerDataOnRequest(
           .limit(batch)
           .for("update");
         if (!rows.length) return { deleted: 0, full: false };
+        if (!total) await tx.insert(customerDataDeletions).values({ businessId, ...request, recordedAt: now });
         const deleted = await tx
           .delete(customers)
           .where(
