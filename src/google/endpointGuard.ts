@@ -1,5 +1,5 @@
 // Repo-wide Google endpoint guard (SPEC Provider notes: Google OAuth: "one Google client module that exposes only
-// list reviews and post reply; no other endpoint is called anywhere; a test fails the build if another Google host,
+// list reviews, get one review and post reply; no other endpoint is called anywhere; a test fails the build if another Google host,
 // path or HTTP method is used", methods pinned 2026-11-29). endpointGuard.test.ts runs it over every source file in the repo on each `npm test`, so CI's check job
 // fails when a Google URL, OAuth scope, SDK package or endpoint path appears outside the allowlist below.
 // businessProfile.test.ts and googleSheets.test.ts already check, at run time, which URLs each module requests; this
@@ -12,7 +12,7 @@
 // - src/intake/googleSheets.ts (FR-2a, our own service account, not an owner's Business Profile grant): the token
 //   endpoint, the read-only Sheets scope and `${SHEETS_API}/{sheetId}/values/{range}` (values.get).
 // - public/landing/index.html: Google Fonts stylesheets, loaded by visitors' browsers with no credentials.
-// HTTP methods are pinned per module (O-86-1): GET list reviews, PUT post reply (FR-15) and POST token
+// HTTP methods are pinned per module (O-86-1): GET list reviews and one review, PUT post reply (FR-15) and POST token
 // in businessProfile.ts; GET values.get and POST token in googleSheets.ts. A DELETE (Google's delete reply) or PATCH
 // fails the build, and so does a method that is not a string literal.
 // Not allowed yet: the OAuth consent screen and token revoke (accounts.google.com, oauth2.googleapis.com/revoke). The
@@ -43,7 +43,7 @@ const TOKEN = "https://oauth2.googleapis.com/token";
 export const GOOGLE_ALLOWLIST: Record<string, ModuleRule> = {
   "src/google/businessProfile.ts": {
     constants: { TOKEN_URL: TOKEN, REVIEWS_API: "https://mybusiness.googleapis.com/v4" },
-    bases: { REVIEWS_API: ["/{}/reviews?{}", "/{}/reviews/{}/reply"] },
+    bases: { REVIEWS_API: ["/{}/reviews?{}", "/{}/reviews/{}", "/{}/reviews/{}/reply"] },
     methods: ["GET", "PUT", "POST"],
   },
   "src/intake/googleSheets.ts": {

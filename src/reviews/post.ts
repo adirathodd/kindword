@@ -21,6 +21,10 @@
 // - A review that already has a reply on Google (has_reply) is never posted to: posting could replace a reply the
 //   owner wrote on Google themselves (D-6). The review poll (src/reviews/poll.ts) settles such a draft: posted when
 //   Google's reply is this draft's text and an attempt of ours is recorded, answered_on_google otherwise.
+//   The poll can be minutes old by the time we post, so the review is read from Google again just before each post
+//   (D-21). If it has a reply by then, nothing is posted and the draft is settled here the same way. If it cannot be
+//   read, nothing is posted either; that counts as a failed try. A reply the owner writes in the moment between that
+//   read and our post can still be replaced: Google offers no "only if there is no reply yet".
 // - Failures: Google refusing this reply for good (rejected, invalid_reply, invalid_review) marks the draft failed,
 //   which puts it back in the owner's inbox (D-21, src/inbox/inbox.ts) to edit and approve again.
 //   Anything a later run or a reconnect can fix (timeouts, 5xx, revoked access, no access, a 404, a token we cannot
@@ -45,16 +49,18 @@ import {
   replyDrafts,
   reviews,
 } from "../db/schema";
-import { GoogleReviewsError, REPLY_REFUSED, type ReplyPoster } from "../google/businessProfile";
+import { GoogleReviewsError, REPLY_REFUSED, type GoogleReview, type ReplyPoster } from "../google/businessProfile";
 import { decryptRefreshToken } from "../google/tokenCrypto";
+import { settleAnswered } from "./poll";
 import { MANUAL_REVIEW_PREFIX } from "../operator/manualReviews";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 const ACTOR = "system:reply_post";
-// Google calls per run; the rest wait an hour for the next one. Counted in calls, not drafts read, so drafts stuck
+// Replies tried with Google per run (each reads the review, then posts); the rest wait an hour for the next one.
+// Counted in replies tried, not drafts read, so drafts stuck
 // at a location Google refuses (403, revoked) cannot fill the batch and starve every other location.
 export const POST_BATCH = 25;
-export const POST_BUDGET_MS = 60_000; // no new draft is started after this; one call can take about a minute more
+export const POST_BUDGET_MS = 60_000; // no new draft is started after this; one draft can take about two minutes more
 export const RETRY_MS = 3 * 24 * 60 * 60 * 1000; // D-21: then the reply goes back to the owner
 export const POST_FAILURE_ACTIONS = ["reply_post_failed", "reply_post_blocked"];
 // Reasons to wait that are not failures. has_reply: the review poll settles the draft.
@@ -71,6 +77,7 @@ export type PostDeps = {
 export type PostOutcome = { draftId: string; code: string };
 export type PostResult = {
   posted: number;
+  answered: number; // already had a reply on Google: closed, not posted
   failed: PostOutcome[]; // marked failed: back in the owner's inbox, not posted unless approved again
   waiting: PostOutcome[]; // still approved: the next run tries again
 };
@@ -195,7 +202,7 @@ export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): P
     )
     .orderBy(asc(replyDrafts.approvedAt));
 
-  const result: PostResult = { posted: 0, failed: [], waiting: [] };
+  const result: PostResult = { posted: 0, answered: 0, failed: [], waiting: [] };
   const tokens = new Map<string, string | null>(); // decrypted once per location per run
   const blocked = new Map<string, string>(); // location -> code, for the rest of this run (no access, revoked or unreadable token)
   let calls = 0;
@@ -249,7 +256,7 @@ export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): P
       continue;
     }
 
-    type Outcome = { kind: "posted" } | { kind: "failed" | "waiting"; code: string } | null;
+    type Outcome = { kind: "posted" } | { kind: "answered" } | { kind: "failed" | "waiting"; code: string } | null;
     let outcome: Outcome;
     try {
       outcome = await db.transaction(async (tx): Promise<Outcome> => {
@@ -293,15 +300,16 @@ export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): P
         // reply is ours (an earlier run reached Google but could not record it), answered_on_google otherwise.
         if (row.hasReply) return { kind: "waiting", code: "has_reply" };
 
-        // Committed on its own connection before Google is called, so it survives a rollback of this transaction.
-        await audit(db, "reply_post_attempt", null);
+        const at = { googleLocationId: d.googleLocationId!, refreshToken };
+        let onGoogle: GoogleReview;
         calls++;
         try {
-          await deps.poster.postReply(
-            { googleLocationId: d.googleLocationId!, refreshToken },
-            row.googleReviewId,
-            row.finalText ?? row.draftText,
-          );
+          onGoogle = await deps.poster.getReview(at, row.googleReviewId);
+          if (!onGoogle.hasReply) {
+            // Committed on its own connection before the post, so it survives a rollback of this transaction.
+            await audit(db, "reply_post_attempt", null);
+            await deps.poster.postReply(at, row.googleReviewId, row.finalText ?? row.draftText);
+          }
         } catch (e) {
           const code = e instanceof GoogleReviewsError ? e.code : "error";
           if (REPLY_REFUSED.has(code)) return fail(code);
@@ -318,6 +326,16 @@ export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): P
           return { kind: "waiting", code };
         }
 
+        if (onGoogle.hasReply) {
+          await tx
+            .update(reviews)
+            .set({ hasReply: true })
+            .where(and(eq(reviews.locationId, d.locationId), eq(reviews.googleReviewId, row.googleReviewId)));
+          const replies = new Map([[row.googleReviewId, onGoogle.replyComment ?? null]]);
+          const ours = await settleAnswered(tx, d.locationId, replies, { now, actor: ACTOR, via: "reread" });
+          return ours ? { kind: "posted" } : { kind: "answered" };
+        }
+
         await tx.update(replyDrafts).set({ status: "posted", postedAt: now }).where(eq(replyDrafts.id, d.draftId));
         await audit(tx, "reply_posted", null);
         return { kind: "posted" };
@@ -330,6 +348,7 @@ export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): P
     }
     // Counted only after the transaction committed.
     if (outcome?.kind === "posted") result.posted++;
+    else if (outcome?.kind === "answered") result.answered++;
     else if (outcome?.kind === "failed") result.failed.push({ draftId: d.draftId, code: outcome.code });
     else if (outcome) wait(outcome.code);
   }

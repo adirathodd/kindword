@@ -29,7 +29,7 @@ vi.mock("../requests/requests", async (orig) => ({
 vi.mock("../reviews/poll", () => ({ pollReviews: track("pollReviews", { locations: 0, newReviews: 0, failed: [] }) }));
 vi.mock("../reviews/draft", () => ({ draftPendingReviews: track("draftPendingReviews", { drafted: 0 }) }));
 vi.mock("../reviews/post", () => ({
-  postApprovedReplies: track("postApprovedReplies", { posted: 0, failed: [], waiting: [] }),
+  postApprovedReplies: track("postApprovedReplies", { posted: 0, answered: 0, failed: [], waiting: [] }),
 }));
 vi.mock("../notifications/ownerEmails", () => ({
   sendLowRatingAlerts: track("sendLowRatingAlerts", { sent: 0, failed: 0 }),
