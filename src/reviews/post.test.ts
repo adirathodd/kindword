@@ -611,6 +611,25 @@ describe("a reply that keeps failing (D-21)", () => {
     }
   });
 
+  // Owner decision 2026-12-24 (A-187-1): a pause does not stop the 3 days once they have started.
+  it("keeps running out during a pause once it has failed: goes back at the next failure, not while paused", async () => {
+    const l = await location();
+    const d = await draft(l);
+    const poster = refuse(d, "no_access");
+    const setStatus = (status: "live" | "paused") =>
+      db.update(s.businesses).set({ status }).where(eq(s.businesses.id, l.businessId));
+    await run(poster);
+    await setStatus("paused");
+    await run(poster, { now: later(RETRY_MS + 1000) });
+    expect(poster.for(d.googleReviewId)).toHaveLength(1);
+    expect((await draftRow(d.draftId)).status).toBe("approved");
+
+    await setStatus("live");
+    await run(poster, { now: later(RETRY_MS + 2000) });
+    expect(poster.for(d.googleReviewId)).toHaveLength(2);
+    expect(await draftRow(d.draftId)).toMatchObject({ status: "failed", postedAt: null });
+  });
+
   it("is marked posted when the review check later finds our text on Google after all", async () => {
     const l = await location();
     const d = await draft(l);
