@@ -12,7 +12,8 @@
 //   audit check plus idempotency key (low-rating email).
 // - owner-digest: per-location advisory lock, one audit row per local day, idempotency key.
 // - purge: deletes under row locks; a rerun finds nothing left.
-// - operator-alerts: one advisory lock, one audit row per alerted problem, idempotency key.
+// - operator-alerts: one advisory lock, one audit row per alerted problem (or per day, for the replies email),
+//   idempotency key.
 // - optout-confirmations: each attempt is claimed by a guarded update; an unknown outcome is checked with Twilio
 //   before any resend; nothing is sent after 5 minutes (src/optout/confirmations.ts).
 //
@@ -28,6 +29,7 @@ import { GoogleSheetsError, GoogleSheetsReader, googleSheetsConfigFromEnv } from
 import { pollSheet } from "../intake/pollSheet";
 import { sendMonthlyReports } from "../reports/monthly";
 import { sendOperatorAlerts } from "../notifications/operatorAlerts";
+import { sendRepliesToPostEmail } from "../notifications/repliesToPost";
 import { sendDailyDigests, sendLowRatingAlerts } from "../notifications/ownerEmails";
 import { purgePendingReceipts, runReviewRequestJobs, sendConfigFromEnv } from "../requests/requests";
 import { sendPendingConfirmations } from "../optout/confirmations";
@@ -72,6 +74,12 @@ async function steps(list: Record<string, () => Promise<StepResult>>): Promise<J
 }
 
 const email = () => new ResendEmail(configure(() => resendConfigFromEnv()));
+const operatorEmail = () =>
+  configure(() => {
+    const v = process.env.OPERATOR_EMAIL?.trim();
+    if (!v) throw new Error("OPERATOR_EMAIL missing");
+    return v;
+  });
 const googleTokenSecret = () =>
   configure(() => {
     const s = process.env.GOOGLE_TOKEN_SECRET;
@@ -207,16 +215,17 @@ export const JOBS: Record<string, () => Promise<JobResult>> = {
 
   // SPEC Reliability: alert the operator when a send fails, a Google token expires, or the review check has not run
   // in 3 hours. Every hour, on its own schedule so a stopped or misconfigured reviews job is still noticed.
+  // Then the FR-15 email about replies to post by hand, at most once a day.
   "operator-alerts": () =>
     steps({
-      alerts: async () => {
-        const operatorEmail = configure(() => {
-          const v = process.env.OPERATOR_EMAIL?.trim();
-          if (!v) throw new Error("OPERATOR_EMAIL missing");
-          return v;
-        });
-        return { ...(await sendOperatorAlerts({ email: email(), operatorEmail })) };
-      },
+      alerts: async () => ({ ...(await sendOperatorAlerts({ email: email(), operatorEmail: operatorEmail() })) }),
+      repliesToPost: async () => ({
+        ...(await sendRepliesToPostEmail({
+          email: email(),
+          operatorEmail: operatorEmail(),
+          baseUrl: configure(() => inboxBaseUrl()),
+        })),
+      }),
     }),
 
   // FR-8, Flow 2 step 4 (audit F-9-2): the inbound webhook publishes this job with a 100 s delay when its confirmation

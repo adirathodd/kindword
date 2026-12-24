@@ -21,6 +21,7 @@ export const POST_ERRORS = {
   needs_outcome: "Choose what happened on Google.",
   not_waiting: "That reply is no longer waiting to be posted by hand. Nothing changed.",
   not_live: "This business is not live, so nothing was recorded.",
+  not_authorized: "No written authorization is on record for this business, so nothing was recorded.",
 } as const;
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
@@ -28,12 +29,17 @@ const plural = (n: number) => (n === 1 ? "1 approved reply" : `${n} approved rep
 const pageUrl = (businessId: string, locationId: string) =>
   `/operator/businesses/${e(businessId)}/locations/${e(locationId)}/replies`;
 
-// The line on the business page, one link per location with replies to post; empty when there are none.
+// The line on the business page, one link per location with replies to post; empty when there are none. Replies with no
+// written authorization (D-20) are named as such, so they do not wait unseen until they are deleted.
 export const repliesWaitingLine = (waiting: RepliesWaiting[]) =>
   waiting
     .map(
       (w) =>
-        `<p><a href="${pageUrl(w.businessId, w.locationId)}">Post ${plural(w.replies)} by hand: ${e(w.locationName)}</a></p>`,
+        `<p><a href="${pageUrl(w.businessId, w.locationId)}">${
+          w.authorized
+            ? `Post ${plural(w.replies)} by hand`
+            : `${plural(w.replies)} cannot be posted without a written authorization`
+        }: ${e(w.locationName)}</a></p>`,
     )
     .join("");
 
@@ -61,6 +67,7 @@ function replyCard(t: ManualReviewTarget, r: ReplyToPost, error?: string) {
 export function manualPostsPage(
   t: ManualReviewTarget,
   replies: ReplyToPost[],
+  authorized: boolean, // the business's written authorization is on record (D-20)
   opts: { notice?: string | null; error?: keyof typeof POST_ERRORS; errorDraftId?: string; status?: number } = {},
 ) {
   const intro = `<p class="meta">${e(t.businessName)} · ${e(t.locationName)}</p>${opts.notice ? noticeLine(opts.notice) : ""}${formError(
@@ -85,6 +92,12 @@ export function manualPostsPage(
         replies.length ? ` ${plural(replies.length)} ${replies.length === 1 ? "waits" : "wait"} here until then.` : ""
       }</p>`,
     );
+  if (!authorized)
+    return page(
+      `<p>No written authorization to reply on Google is on record for this business, so its replies cannot be posted.${
+        replies.length ? ` ${plural(replies.length)} ${replies.length === 1 ? "waits" : "wait"} here.` : ""
+      }</p><p class="meta">An authorization is on record when the owner signed up for this business and confirmed their email, or when a login was linked to it with an authorization reference during onboarding.</p>`,
+    );
   const connected = t.polled
     ? '<p class="meta">This location is connected to Google. Only replies to reviews you added by hand are listed here.</p>'
     : "";
@@ -93,7 +106,7 @@ export function manualPostsPage(
       `<p class="empty">No approved replies are waiting to be posted by hand.</p>${connected}<p class="meta">A reply shows here once the owner approves it.</p>`,
     );
   return page(
-    `<p>The owner approved ${replies.length === 1 ? "this reply" : "these replies"}. Find the review on the business's Google profile, paste the reply, then record it here.</p><p class="meta">Post only if the business has authorized us in writing to reply on its behalf. If the review already has a reply on Google, do not replace it. After its "Post by" date a reply is deleted with its review, posted or not.</p>${connected}${replies
+    `<p>The owner approved ${replies.length === 1 ? "this reply" : "these replies"}. Find the review on the business's Google profile, paste the reply, then record it here.</p><p class="meta">If the review already has a reply on Google, do not replace it. After its "Post by" date a reply is deleted with its review, posted or not.</p>${connected}${replies
       .map((r) => replyCard(t, r, opts.errorDraftId === r.draftId && opts.error ? POST_ERRORS[opts.error] : undefined))
       .join("")}`,
   );

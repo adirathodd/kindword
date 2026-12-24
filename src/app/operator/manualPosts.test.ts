@@ -53,7 +53,8 @@ async function signedIn() {
   return res.headers.get("set-cookie")!.split(";")[0];
 }
 
-async function setup(status: Status = "live") {
+// signUp: a login that signed up for this business and confirmed its email (the authorization, D-20).
+async function setup(status: Status = "live", { signUp = true } = {}) {
   const [b] = await db
     .insert(s.businesses)
     .values({ name: "Post Route Test <Co>", vertical: "roofing", status })
@@ -76,7 +77,25 @@ async function setup(status: Status = "live") {
       tokenExpiresAt: NOW,
     })
     .returning({ id: s.ownerSessions.id });
+  if (signUp) await addLogin(b.id, { emailVerifiedAt: NOW });
   return { id: b.id, locationId: l.id, ownerSessionId: o.id };
+}
+async function addLogin(businessId: string, extra: Partial<typeof s.ownerAccounts.$inferInsert> = {}) {
+  const email = `owner-post-${businessId}@example.test`;
+  const [a] = await db
+    .insert(s.ownerAccounts)
+    .values({
+      businessId,
+      name: "Pat Owner",
+      email,
+      normalizedEmail: email,
+      passwordHash: "not-a-real-hash",
+      termsVersion: "test",
+      termsAcceptedAt: NOW,
+      ...extra,
+    })
+    .returning({ id: s.ownerAccounts.id });
+  return a.id;
 }
 type Target = Awaited<ReturnType<typeof setup>>;
 
@@ -182,7 +201,15 @@ describe("replies to post by hand", () => {
       [later.draftId, "Edited by the owner."],
     ]);
     expect(await repliesWaiting(t.id)).toEqual([
-      { businessId: t.id, locationId: t.locationId, locationName: "Nutley", replies: 2 },
+      {
+        businessId: t.id,
+        businessName: "Post Route Test <Co>",
+        locationId: t.locationId,
+        locationName: "Nutley",
+        replies: 2,
+        postBy: list[0].postBy,
+        authorized: true,
+      },
     ]);
   });
 
@@ -308,6 +335,63 @@ describe("recordManualPost", () => {
       ok: false,
       reason: "not_found",
     });
+    expect((await draft(draftId)).status).toBe("approved");
+  });
+});
+
+// D-20 (owner 2026-12-23): posting by hand needs the same authorization as automatic posting.
+describe("written authorization", () => {
+  it("records nothing without one: no login, an unconfirmed email, a disabled login, or a link with no reference", async () => {
+    const none = await setup("live", { signUp: false });
+    const unconfirmed = await setup("live", { signUp: false });
+    await addLogin(unconfirmed.id);
+    const disabled = await setup("live", { signUp: false });
+    await addLogin(disabled.id, { emailVerifiedAt: NOW, disabledAt: NOW });
+    const nicknameOnly = await setup("live", { signUp: false });
+    // The login's own business may have a link row with no reference; it holds only the nickname.
+    await db
+      .insert(s.accountBusinesses)
+      .values({ accountId: await addLogin(nicknameOnly.id), businessId: nicknameOnly.id, nickname: "Shop" });
+    for (const t of [none, unconfirmed, disabled, nicknameOnly]) {
+      const { draftId, reviewId } = await addDraft(t);
+      expect(await repliesWaiting(t.id)).toMatchObject([{ replies: 1, authorized: false }]);
+      for (const outcome of ["posted", "answered"] as const)
+        expect(await record(t, draftId, outcome)).toEqual({ ok: false, reason: "not_authorized" });
+      expect(await draft(draftId)).toMatchObject({ status: "approved", postedAt: null });
+      expect((await review(reviewId)).hasReply).toBe(false);
+      expect(await auditOf(draftId)).toEqual([]);
+    }
+  });
+
+  it("accepts a login linked with a reference to the signed document, for that business only", async () => {
+    const own = await setup("live", { signUp: false });
+    const linked = await setup("live", { signUp: false });
+    const accountId = await addLogin(own.id); // never confirmed its email, so it does not authorize its own business
+    await db
+      .insert(s.accountBusinesses)
+      .values({ accountId, businessId: linked.id, authorizationRef: "signed-doc-17" });
+    const a = await addDraft(linked);
+    const b = await addDraft(own);
+    expect(await repliesWaiting(linked.id)).toMatchObject([{ authorized: true }]);
+    expect(await record(linked, a.draftId)).toEqual({ ok: true });
+    expect(await record(own, b.draftId)).toEqual({ ok: false, reason: "not_authorized" });
+  });
+
+  it("shows no reply on the page, says why, and names the waiting count on the business pages", async () => {
+    const cookie = await signedIn();
+    const t = await setup("live", { signUp: false });
+    const { draftId } = await addDraft(t);
+    const url = `/operator/businesses/${t.id}/locations/${t.locationId}/replies`;
+    const link = `<a href="${url}">1 approved reply cannot be posted without a written authorization: Nutley</a>`;
+    expect(await (await home.GET(get(cookie))).text()).toContain(link);
+    expect(await (await business.GET(get(cookie), ctx(t))).text()).toContain(link);
+    const body = await (await repliesRoute.GET(get(cookie), ctx(t))).text();
+    expect(body).toContain("No written authorization to reply on Google is on record");
+    expect(body).toContain("1 approved reply waits here.");
+    for (const hidden of ["come again", "Fixed", "Robin", draftId]) expect(body).not.toContain(hidden);
+    const res = await repliesRoute.POST(post({ draftId, outcome: "posted" }, { cookie }), ctx(t));
+    expect(res.status).toBe(409);
+    expect(await res.text()).toContain("so nothing was recorded.");
     expect((await draft(draftId)).status).toBe("approved");
   });
 });

@@ -52,6 +52,9 @@ vi.mock("../retention/waitlist", () => ({ purgeExpiredWaitlist: track("purgeExpi
 vi.mock("../notifications/operatorAlerts", () => ({
   sendOperatorAlerts: track("sendOperatorAlerts", { sent: 0, sendFailed: 0, tokenExpired: 0, reviewCheckStale: 0 }),
 }));
+vi.mock("../notifications/repliesToPost", () => ({
+  sendRepliesToPostEmail: track("sendRepliesToPostEmail", { sent: 0, replies: 0 }),
+}));
 vi.mock("../reports/monthly", () => ({
   sendMonthlyReports: track("sendMonthlyReports", { sent: 0, failed: 0, waiting: 0 }),
 }));
@@ -128,7 +131,7 @@ describe("dispatch", () => {
       ],
     ],
     ["monthly-report", ["sendMonthlyReports"]],
-    ["operator-alerts", ["sendOperatorAlerts"]],
+    ["operator-alerts", ["sendOperatorAlerts", "sendRepliesToPostEmail"]],
   ])("%s calls its job code", async (job, expected) => {
     await expect(runScheduled(msg(job))).resolves.toBeUndefined();
     expect(calls.list).toEqual(expected);
@@ -174,7 +177,7 @@ describe("run records for the outside jobs-ran check", () => {
       throw new Error("connection reset");
     });
     await expect(runScheduled(msg("operator-alerts"))).resolves.toBeUndefined();
-    expect(calls.list).toEqual(["sendOperatorAlerts"]);
+    expect(calls.list).toEqual(["sendOperatorAlerts", "sendRepliesToPostEmail"]);
     expect(vi.mocked(console.error).mock.calls.map((c) => String(c[0]))).toContain(
       "job operator-alerts: run not recorded (Error)",
     );
