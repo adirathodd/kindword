@@ -4,7 +4,8 @@
 // - Locations: a Google location ID, an active unrevoked token and a live business. Onboarding and paused businesses
 //   wait (FR-24: nothing is sent before the operator switches the business to live; see D-7), offboarded ones are
 //   never posted for (FR-20). The job skips locations whose review poll failed in the same run (skipLocationIds), and
-//   the whole step when polling failed, so has_reply is never older than the last hourly poll.
+//   posts nothing at all when polling failed as a whole (countUncheckedReplies), so has_reply is never older than the
+//   last hourly poll.
 //   The business status is read again under a lock before each post, like the send claim (F-158-1): a pause or
 //   offboarding waits for an open post or is seen by it, so nothing is posted once it shows as done.
 // - Written authorization (D-20, owner 2026-12-23): a post needs the business's recorded authorization, which is either
@@ -70,7 +71,7 @@ export type PostDeps = {
   poster: ReplyPoster;
   tokenSecret: string;
   now?: Date;
-  skipLocationIds?: ReadonlySet<string>; // locations whose poll failed in this run: has_reply may be stale
+  skipLocationIds?: Pick<ReadonlySet<string>, "has">; // locations whose poll failed in this run: has_reply may be stale
   clock?: () => number; // milliseconds, for the time budget
   budgetMs?: number;
 };
@@ -166,6 +167,22 @@ async function giveUp(stuck: (PostOutcome & { locationId: string })[], now: Date
     return done;
   });
 }
+
+const neverCalled = () => Promise.reject(new Error("no Google call without a review check"));
+
+// For a run whose whole review check failed (a missing setting, a database error): no location's has_reply is fresh, so
+// Google is never called, but the run still counts toward the retry limit (D-21, audit F-187-1). Without it, replies
+// would wait with no limit, and the owner would never hear, for as long as the check stays down.
+export const countUncheckedReplies = (opts: { now?: Date } = {}, db: Db = defaultDb): Promise<PostResult> =>
+  postApprovedReplies(
+    {
+      poster: { getReview: neverCalled, postReply: neverCalled },
+      tokenSecret: "", // no token is read: every location is skipped first
+      skipLocationIds: { has: () => true },
+      now: opts.now,
+    },
+    db,
+  );
 
 export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): Promise<PostResult> {
   const now = deps.now ?? new Date();

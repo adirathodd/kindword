@@ -32,7 +32,8 @@
 //   stays overdue.
 // - reply_blocked: Google refused us access when we posted an approved reply (403, or a 404, which Google also answers
 //   when access is lost; D-21). Alerted once per location when it first fails, and again only for a reply that fails
-//   after another one was posted there. Refused access found by the review check is token_expired or
+//   after another one was posted there through Google (a post the operator records by hand does not show that access
+//   works again, audit F-187-2). Refused access found by the review check is token_expired or
 //   review_check_stale. The dashboard shows every reply that is not posted (src/operator/dashboard.ts).
 // Offboarded businesses are left out, except for purge_overdue: nothing sends or polls for them.
 //
@@ -44,7 +45,24 @@
 // failed send records nothing, so the next run tries again under the same key; a crash between send and commit is
 // caught by the key (Resend keeps keys for 24 hours).
 import { createHash } from "node:crypto";
-import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lte, max, min, ne, notExists, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  max,
+  min,
+  ne,
+  notExists,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db as defaultDb, type Db } from "../db/client";
 import {
@@ -588,7 +606,7 @@ async function blockedReplies(q: Q): Promise<ReplyBlocked[]> {
     .groupBy(replyDrafts.id, locations.id, locations.name, businesses.name)
     .orderBy(asc(locations.id));
   if (!rows.length) return [];
-  const latest = async (action: string) =>
+  const latest = async (action: string, extra?: SQL) =>
     new Map(
       (
         await q
@@ -601,13 +619,14 @@ async function blockedReplies(q: Q): Promise<ReplyBlocked[]> {
                 rows.map((r) => r.locationId),
               ),
               eq(auditLog.action, action),
+              extra,
             ),
           )
           .groupBy(auditLog.locationId)
       ).map((r) => [r.locationId, r.at!]),
     );
   const alerted = await latest(ALERT_ACTIONS.reply_blocked);
-  const posted = await latest("reply_posted");
+  const posted = await latest("reply_posted", or(isNull(auditLog.detail), ne(auditLog.detail, "via=manual")));
   const out = new Map<string, ReplyBlocked>();
   for (const { first, ...place } of rows) {
     const last = alerted.get(place.locationId);
