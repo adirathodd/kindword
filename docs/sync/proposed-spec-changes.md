@@ -130,7 +130,7 @@ Posting replies by hand (feature run 2026-12-23, FR-15 manual fallback) changed 
 
 The customer data export decisions (FR-20, built 2026-12-24) changed, in `docs/SPEC.md`: the **Implementation status** FR-19 row (the customer\_data\_exported clause) and FR-20 row (the "Export on request" part), a new **Data model** row customer\_data\_exports, before consent\_attestations, and under **Decisions needed** the "Customer data export" item ("The three app changes are not built yet." is replaced by what was built). Copy all four from `docs/SPEC.md` into the Claude Doc.
 
-The deletion-request table (FR-20, 2026-12-24) added one **Data model** row to `docs/SPEC.md`, customer\_data\_deletions, after customer\_data\_exports. Copy it into the Claude Doc.
+Recording who asked for a business-wide deletion (FR-20, built 2026-12-24) changed, in `docs/SPEC.md`: the **Implementation status** FR-19 row (the customer\_data\_deleted clause) and FR-20 row (the "Deletion on request" part and the closing "not built yet" list), a new **Data model** row customer\_data\_deletions, after customer\_data\_exports, and under **Decisions needed** the "Customer data deletion on request" item ("Neither change is built yet." is replaced). Copy all four from `docs/SPEC.md` into the Claude Doc.
 
 #175 (customer data export, FR-20, 2026-12-15) changed, in `docs/SPEC.md`: the **Implementation status** FR-19 and FR-20 rows, and a new open item under **Decisions needed**, "Customer data export (FR-20, Security; …)", after "Customer data deletion on request". Copy all three from `docs/SPEC.md` into the Claude Doc.
 

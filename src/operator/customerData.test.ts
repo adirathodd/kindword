@@ -7,9 +7,10 @@ import { db } from "../db/client";
 import * as s from "../db/schema";
 import { customerDataSummary, deleteCustomerDataOnRequest } from "./customerData";
 import { customerDataSection } from "./customerDataSection";
-import { EXPORT_COLUMNS, exportCustomerData, listExports, parseExportRequest } from "./customerExport";
+import { EXPORT_COLUMNS, exportCustomerData, listExports, parseDataRequest } from "./customerExport";
 
 const RUN = crypto.randomUUID().slice(0, 8);
+const REQUEST = { requestedOn: "2026-12-20", requestedBy: "Dana Owner" };
 const SESSION = { sessionId: crypto.randomUUID() };
 const DAY = 24 * 60 * 60 * 1000;
 const daysAgo = (d: number) => new Date(Date.now() - d * DAY);
@@ -99,7 +100,7 @@ describe("deleteCustomerDataOnRequest (FR-20)", () => {
     const b = await business("offboarded", 2);
     const a = await customer(b, b.locs[0]);
     const c = await customer(b, b.locs[1]);
-    const r = await deleteCustomerDataOnRequest(SESSION, b.id, { confirmed: true });
+    const r = await deleteCustomerDataOnRequest(SESSION, b.id, REQUEST);
     expect(r).toEqual({ ok: true, deleted: 2 });
     expect(await customersOf(b.id)).toHaveLength(0);
     expect(
@@ -146,7 +147,7 @@ describe("deleteCustomerDataOnRequest (FR-20)", () => {
       consentWordingVersion: "v1",
       consentAt: daysAgo(60),
     });
-    expect(await deleteCustomerDataOnRequest(SESSION, b.id, { confirmed: true })).toEqual({ ok: true, deleted: 1 });
+    expect(await deleteCustomerDataOnRequest(SESSION, b.id, REQUEST)).toEqual({ ok: true, deleted: 1 });
     expect(await customersOf(b.id)).toHaveLength(0);
     expect(
       await db
@@ -165,7 +166,7 @@ describe("deleteCustomerDataOnRequest (FR-20)", () => {
     const b = await business("offboarded");
     const c1 = await customer(b);
     const c2 = await customer(b);
-    await deleteCustomerDataOnRequest(SESSION, b.id, { confirmed: true });
+    await deleteCustomerDataOnRequest(SESSION, b.id, REQUEST);
     const rows = await auditsFor([c1.id, c2.id, b.id]);
     const perCustomer = rows.filter((x) => x.entity === "customer");
     expect(perCustomer).toHaveLength(2);
@@ -176,7 +177,7 @@ describe("deleteCustomerDataOnRequest (FR-20)", () => {
     }
     const summary = rows.filter((x) => x.entity === "business");
     expect(summary).toHaveLength(1);
-    expect(summary[0]).toMatchObject({ action: "customer_data_deleted", detail: "customers=2" });
+    expect(summary[0]).toMatchObject({ action: "customer_data_deleted", detail: "customers=2;requested=2026-12-20" });
     for (const x of rows) {
       expect(x.detail).not.toContain(c1.phone);
       expect(x.detail).not.toContain("example.test");
@@ -186,7 +187,7 @@ describe("deleteCustomerDataOnRequest (FR-20)", () => {
   it("works through several batches", async () => {
     const b = await business("offboarded", 2);
     for (let i = 0; i < 5; i++) await customer(b, b.locs[i % 2]);
-    expect(await deleteCustomerDataOnRequest(SESSION, b.id, { confirmed: true, batch: 2 })).toEqual({
+    expect(await deleteCustomerDataOnRequest(SESSION, b.id, REQUEST, { batch: 2 })).toEqual({
       ok: true,
       deleted: 5,
     });
@@ -196,16 +197,16 @@ describe("deleteCustomerDataOnRequest (FR-20)", () => {
   it("is idempotent: a second submit deletes nothing and writes no audit row", async () => {
     const b = await business("offboarded");
     const c = await customer(b);
-    await deleteCustomerDataOnRequest(SESSION, b.id, { confirmed: true });
+    await deleteCustomerDataOnRequest(SESSION, b.id, REQUEST);
     const before = await auditsFor([c.id, b.id]);
-    expect(await deleteCustomerDataOnRequest(SESSION, b.id, { confirmed: true })).toEqual({ ok: true, deleted: 0 });
+    expect(await deleteCustomerDataOnRequest(SESSION, b.id, REQUEST)).toEqual({ ok: true, deleted: 0 });
     expect(await auditsFor([c.id, b.id])).toHaveLength(before.length);
   });
 
   it.each(["onboarding", "live", "paused"] as const)("refuses a %s business and deletes nothing", async (status) => {
     const b = await business(status);
     const c = await customer(b);
-    expect(await deleteCustomerDataOnRequest(SESSION, b.id, { confirmed: true })).toEqual({
+    expect(await deleteCustomerDataOnRequest(SESSION, b.id, REQUEST)).toEqual({
       ok: false,
       reason: "not_offboarded",
     });
@@ -216,8 +217,7 @@ describe("deleteCustomerDataOnRequest (FR-20)", () => {
   it("stops at once if the business is switched back from offboarded mid-run, keeping the rest", async () => {
     const b = await business("offboarded");
     for (let i = 0; i < 3; i++) await customer(b);
-    const r = await deleteCustomerDataOnRequest(SESSION, b.id, {
-      confirmed: true,
+    const r = await deleteCustomerDataOnRequest(SESSION, b.id, REQUEST, {
       batch: 1,
       afterBatch: async () => {
         await db.update(s.businesses).set({ status: "live" }).where(eq(s.businesses.id, b.id));
@@ -226,14 +226,13 @@ describe("deleteCustomerDataOnRequest (FR-20)", () => {
     expect(r).toEqual({ ok: true, deleted: 1 });
     expect(await customersOf(b.id)).toHaveLength(2);
     const summary = (await auditsFor([b.id])).filter((x) => x.action === "customer_data_deleted");
-    expect(summary.map((x) => x.detail)).toEqual(["customers=1"]);
+    expect(summary.map((x) => x.detail)).toEqual(["customers=1;requested=2026-12-20"]);
   });
 
   it("stops when the purge deletes the business mid-run", async () => {
     const b = await business("offboarded");
     for (let i = 0; i < 2; i++) await customer(b);
-    const r = await deleteCustomerDataOnRequest(SESSION, b.id, {
-      confirmed: true,
+    const r = await deleteCustomerDataOnRequest(SESSION, b.id, REQUEST, {
       batch: 1,
       afterBatch: async () => {
         await db.delete(s.businesses).where(eq(s.businesses.id, b.id));
@@ -242,19 +241,31 @@ describe("deleteCustomerDataOnRequest (FR-20)", () => {
     expect(r).toEqual({ ok: true, deleted: 1 });
   });
 
-  it("needs the ticked confirmation", async () => {
+  it("records the request once, with the first customers deleted, and removes it with the business", async () => {
+    const b = await business("offboarded", 2);
+    for (const loc of b.locs) for (let i = 0; i < 3; i++) await customer(b, loc);
+    const records = async () => (await customerDataSummary(b.id))?.deletions;
+    await deleteCustomerDataOnRequest(SESSION, b.id, REQUEST, { batch: 2 });
+    await deleteCustomerDataOnRequest(SESSION, b.id, REQUEST); // nothing left: no second record
+    expect(await records()).toEqual([{ ...REQUEST, recordedAt: expect.any(Date) }]);
+    expect(JSON.stringify(await auditsFor([b.id]))).not.toContain(REQUEST.requestedBy);
+    await db.delete(s.businesses).where(eq(s.businesses.id, b.id));
+    expect(await db.select().from(s.customerDataDeletions).where(eq(s.customerDataDeletions.businessId, b.id))).toEqual(
+      [],
+    );
+  });
+
+  it("deletes nothing when the request cannot be recorded", async () => {
     const b = await business("offboarded");
-    await customer(b);
-    expect(await deleteCustomerDataOnRequest(SESSION, b.id, { confirmed: false })).toEqual({
-      ok: false,
-      reason: "needs_confirmation",
-    });
-    expect(await customersOf(b.id)).toHaveLength(1);
+    const c = await customer(b);
+    await expect(deleteCustomerDataOnRequest(SESSION, b.id, { ...REQUEST, requestedBy: "" })).rejects.toThrow();
+    expect(await customersOf(b.id)).toEqual([{ id: c.id }]);
+    expect(await auditsFor([c.id, b.id])).toEqual([]);
   });
 
   it("answers no_business for an unknown or malformed ID", async () => {
     for (const id of [crypto.randomUUID(), "not-a-uuid"])
-      expect(await deleteCustomerDataOnRequest(SESSION, id, { confirmed: true })).toEqual({
+      expect(await deleteCustomerDataOnRequest(SESSION, id, REQUEST)).toEqual({
         ok: false,
         reason: "no_business",
       });
@@ -265,7 +276,7 @@ describe("deleteCustomerDataOnRequest (FR-20)", () => {
     const other = await business("offboarded");
     await customer(gone);
     const kept = await customer(other);
-    await deleteCustomerDataOnRequest(SESSION, gone.id, { confirmed: true });
+    await deleteCustomerDataOnRequest(SESSION, gone.id, REQUEST);
     expect(await customersOf(other.id)).toEqual([{ id: kept.id }]);
   });
 });
@@ -275,7 +286,7 @@ describe("customerDataSummary", () => {
     const b = await business("offboarded", 2);
     await customer(b, b.locs[0]);
     await customer(b, b.locs[1]);
-    expect(await customerDataSummary(b.id)).toEqual({ status: "offboarded", customers: 2, exports: [] });
+    expect(await customerDataSummary(b.id)).toEqual({ status: "offboarded", customers: 2, exports: [], deletions: [] });
     expect(await customerDataSummary(crypto.randomUUID())).toBeNull();
     expect(await customerDataSummary("nope")).toBeNull();
   });
@@ -283,38 +294,44 @@ describe("customerDataSummary", () => {
 
 describe("customerDataSection", () => {
   it("offers deletion with a required confirmation while customers are stored", () => {
-    const h = customerDataSection("b-1", { exports: [], customers: 3 });
+    const h = customerDataSection("b-1", { exports: [], deletions: [], customers: 3 });
     expect(h).toContain("3 customers are still stored");
     expect(h).toContain('action="/operator/businesses/b-1/customer-data"');
     expect(h).toMatch(/<input type="checkbox" name="confirm" value="yes" required/);
     expect(h).toContain("Delete customer data now");
     expect(h).not.toContain("aria-invalid");
-    expect(customerDataSection("b-1", { exports: [], customers: 1 })).toContain("1 customer is still stored");
+    expect(customerDataSection("b-1", { exports: [], deletions: [], customers: 1 })).toContain(
+      "1 customer is still stored",
+    );
   });
 
   it("shows the error under the box", () => {
-    const h = customerDataSection("b-1", { exports: [], customers: 1, error: "Tick the box." });
+    const h = customerDataSection("b-1", {
+      exports: [],
+      deletions: [],
+      customers: 1,
+      deletion: { values: { requestedOn: "", requestedBy: "" }, errors: { confirm: "Tick the box." } },
+    });
     expect(h).toContain('aria-invalid="true"');
     expect(h).toContain('aria-describedby="customer-data-hint customer-data-error"');
     expect(h).toContain('<p class="field-error" id="customer-data-error">Tick the box.</p>');
   });
 
   it("says nothing is stored, with no form, once deleted", () => {
-    const h = customerDataSection("b-1", { exports: [], customers: 0 });
+    const h = customerDataSection("b-1", { exports: [], deletions: [], customers: 0 });
     expect(h).toContain("No customer records are stored for this business.");
     expect(h).not.toContain("<form");
   });
 
   it("escapes the business ID", () => {
-    expect(customerDataSection('"><script>', { exports: [], customers: 2 })).not.toContain('"><script>');
+    expect(customerDataSection('"><script>', { exports: [], deletions: [], customers: 2 })).not.toContain('"><script>');
   });
 });
 
-const REQUEST = { requestedOn: "2026-12-20", requestedBy: "Dana Owner" };
-
-describe("parseExportRequest (FR-20)", () => {
+describe("parseDataRequest (FR-20)", () => {
   const NOW = new Date("2026-12-24T15:00:00Z");
-  const parse = (v: Record<string, string>) => parseExportRequest({ get: (k) => v[k] ?? "", all: () => [] }, NOW);
+  const parse = (v: Record<string, string>) =>
+    parseDataRequest({ get: (k) => v[k] ?? "", all: () => [] }, "Tick the box.", NOW);
   const good = { confirm: "yes", requestedOn: "2026-12-24", requestedBy: "  Dana Owner " };
 
   it("takes a ticked box, a date and a name", () => {
@@ -499,7 +516,7 @@ describe("exportCustomerData (FR-20)", () => {
     expect(more).toEqual([]);
     expect(row).toMatchObject(REQUEST);
     expect(row.exportedAt).toBeInstanceOf(Date);
-    await deleteCustomerDataOnRequest(SESSION, b.id, { confirmed: true });
+    await deleteCustomerDataOnRequest(SESSION, b.id, REQUEST);
     expect(await listExports(b.id)).toHaveLength(1);
     await db.delete(s.businesses).where(eq(s.businesses.id, b.id));
     expect(await listExports(b.id)).toEqual([]);
