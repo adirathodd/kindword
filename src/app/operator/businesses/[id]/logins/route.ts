@@ -1,7 +1,7 @@
 // Operator links a business in onboarding to an owner's existing login (SPEC Flow 1 step 1, D-14), with the reference
 // to the written authorization naming that person as an approver (D-18).
 import { redirect } from "../../../../../ui/page";
-import { getBusiness, linkExistingLogin } from "../../../../../operator/businesses";
+import { AUTHORIZATION_REF_ERROR, getBusiness, linkExistingLogin } from "../../../../../operator/businesses";
 import {
   bizValues,
   businessPage,
@@ -15,7 +15,7 @@ import {
 const ERRORS: Record<string, LinkErrors> = {
   no_account: { email: "No Kindword login uses this email." },
   bad_authorization_ref: {
-    authorizationRef: "Enter the document's reference: 1 to 200 characters on one line.",
+    authorizationRef: AUTHORIZATION_REF_ERROR,
   },
   not_onboarding: { form: "A login can be linked only while the business is in onboarding." },
 };

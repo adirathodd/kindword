@@ -139,3 +139,5 @@ Fewer scheduled runs (owner 2026-12-23) changed, in `docs/SPEC.md`: Flow 3 step 
 Owner decisions 2026-12-23, second set (branch chore/spec-open-questions-2026-12-23): **already applied in the Doc (rev 346)**. Six items under **Decisions needed** (D-21 failed reply posts, customer data export, test request, operator revoke, posting replies by hand, D-23 dashboard), Flow 1 step 4 and the Provider note on Google endpoints. The Doc's items are shorter: they leave out the background kept in `docs/SPEC.md`.
 
 Owner email authorization reference, migration (2026-12-24, D-22) changed, in `docs/SPEC.md`: the **Data model** businesses row only (new column owner\_email\_authorization\_ref). Copy it into the Claude Doc.
+
+Owner email authorization reference, code (2026-12-24, D-22) changed, in `docs/SPEC.md`: the **Data model** businesses row again, and under **Decisions needed** the "Operator access (D-22)" item (now built). Copy both into the Claude Doc.

@@ -254,11 +254,28 @@ describe("businesses and locations", () => {
     expect(badPage).toContain('value="pat@nowhere"');
     expect(await db.select().from(s.businesses).where(eq(s.businesses.name, "Route Test Owner Bad"))).toEqual([]);
 
-    const id = await created(cookie, { ownerName: "Pat <Owner>", ownerEmail: "Pat@route-test.example.test" });
+    // No reference to the signed document (D-22): nothing is saved, and what was typed stays.
+    const address = { ownerName: "Pat <Owner>", ownerEmail: "Pat@route-test.example.test" };
+    const noRef = await newBusiness.POST(post(bizForm({ name: "Route Test Owner Bad", ...address }), { cookie }));
+    expect(noRef.status).toBe(400);
+    const noRefPage = await noRef.text();
+    expect(noRefPage).toContain('id="b-ownerEmailAuthorizationRef-error"');
+    expect(noRefPage).toContain('value="Pat@route-test.example.test"');
+    expect(await db.select().from(s.businesses).where(eq(s.businesses.name, "Route Test Owner Bad"))).toEqual([]);
+
+    const id = await created(cookie, { ...address, ownerEmailAuthorizationRef: "DOC <7>" });
     expect(await row(id)).toMatchObject({ ownerName: "Pat <Owner>", ownerEmail: "pat@route-test.example.test" });
     const view = await (await business.GET(get(cookie), ctx({ id }))).text();
     expect(view).toContain('value="pat@route-test.example.test"');
     expect(view).toContain('value="Pat &lt;Owner&gt;"');
+    expect(view).toContain("On file now: DOC &lt;7&gt;.");
+    const change = await business.POST(
+      post(bizForm({ ownerName: "", ownerEmail: "new@route-test.example.test" }), { cookie }),
+      ctx({ id }),
+    );
+    expect(change.status).toBe(400);
+    expect(await change.text()).toContain('id="b-ownerEmailAuthorizationRef-error"');
+    expect((await row(id)).ownerEmail).toBe("pat@route-test.example.test");
 
     // A form opened before these fields existed does not clear them.
     expect((await business.POST(post(bizForm(), { cookie }), ctx({ id }))).status).toBe(303);

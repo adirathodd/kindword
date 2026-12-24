@@ -51,6 +51,10 @@ export const businesses = pgTable(
     ownerName: text("owner_name"),
     ownerPhone: text("owner_phone"),
     ownerEmail: text("owner_email"),
+    // The operator's reference to the signed document naming this address (D-22): whoever reads it can approve
+    // replies. Set when the operator sets or changes owner_email; null for an address given at self-serve sign-up,
+    // where the owner accepted the terms and confirmed it. Same plain-text rule as account_businesses.authorization_ref.
+    ownerEmailAuthorizationRef: text("owner_email_authorization_ref"),
     ownerContactConsentRef: text("owner_contact_consent_ref"),
     languages: text("languages")
       .array()
@@ -68,6 +72,10 @@ export const businesses = pgTable(
   },
   (t) => [
     check("owner_phone_requires_consent", sql`${t.ownerPhone} is null or ${t.ownerContactConsentRef} is not null`),
+    check(
+      "owner_email_authorization_ref_plain_text",
+      sql`${t.ownerEmailAuthorizationRef} is null or (char_length(${t.ownerEmailAuthorizationRef}) between 1 and 200 and ${t.ownerEmailAuthorizationRef} = btrim(${t.ownerEmailAuthorizationRef}) and ${t.ownerEmailAuthorizationRef} !~ '[[:cntrl:]]')`,
+    ),
   ],
 );
 
