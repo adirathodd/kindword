@@ -6,16 +6,33 @@
 // what we did with it (request, reminder, link click, opt-outs at that location). One row per visit, so a customer with
 // two visits has two rows. Times are the location's own, with its time zone beside them.
 // Left out: reviews and reply drafts (Google content under the 30-day limit, not customer data from the business),
-// internal IDs, and platform-wide opt-outs, which can come from another client's customers.
+// and internal IDs.
+// Decided by the owner on 2026-12-23:
+// - do_not_contact is "yes" for a customer who opted out at that location or platform-wide. A platform-wide opt-out can
+//   come from another client's customers, so the file never says where or when it was made.
+// - A request or reminder that may or may not have gone out says "unknown", never a time and never an empty cell.
+// - The date of the business's request and who made it are recorded (customer_data_exports), with every copy.
 //
 // The file holds phone numbers and emails, so it is only ever the response to the operator's own form post: never stored,
-// emailed, cached or logged. The audit row carries counts only (FR-19) and is written before the file is returned.
-import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
+// emailed, cached or logged. The audit row carries counts and the request date only, never the name
+// (FR-19). It and the record of the request commit before the file is returned.
+import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, ne, not, or, sql } from "drizzle-orm";
 import Papa from "papaparse";
 import { db as defaultDb, type Db } from "../db/client";
-import { auditLog, businesses, customers, locations, reviewRequests, suppressionList, visits } from "../db/schema";
+import { cleanAuthorizationRef as cleanLine, isMissingTable } from "../accounts/accounts";
+import {
+  auditLog,
+  businesses,
+  customerDataExports,
+  customers,
+  locations,
+  reviewRequests,
+  suppressionList,
+  visits,
+} from "../db/schema";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
+import type { Fields } from "./businesses";
 
 export const EXPORT_COLUMNS = [
   "location",
@@ -29,6 +46,7 @@ export const EXPORT_COLUMNS = [
   "evidence_ref",
   "texts_opted_out",
   "emails_opted_out",
+  "do_not_contact",
   "visit_time",
   "request_sent",
   "reminder_sent",
@@ -36,10 +54,55 @@ export const EXPORT_COLUMNS = [
   "time_zone",
 ] as const;
 
+// The business's request: the calendar date it asked (YYYY-MM-DD) and who asked.
+export type ExportRequest = { requestedOn: string; requestedBy: string };
+export type ExportRequestErrors = Partial<Record<keyof ExportRequest | "confirm" | "form", string>>;
+export const REQUESTED_BY_MAX = 200;
+
+export function parseExportRequest(
+  f: Fields,
+  now = new Date(),
+): { ok: true; value: ExportRequest } | { ok: false; errors: ExportRequestErrors } {
+  const errors: ExportRequestErrors = {};
+  const requestedOn = f.get("requestedOn").trim();
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(requestedOn) ? new Date(`${requestedOn}T00:00:00Z`) : null;
+  // An impossible date such as 2026-02-30 is invalid or rolls over to another day.
+  if (!day || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== requestedOn || requestedOn < "2000")
+    errors.requestedOn = "Enter the date the business asked, as YYYY-MM-DD.";
+  else if (day > now) errors.requestedOn = "The date can't be in the future.";
+  const requestedBy = cleanLine(f.get("requestedBy")); // plain text, 1 to 200 characters on one line
+  if (!requestedBy) errors.requestedBy = `Enter who asked: 1 to ${REQUESTED_BY_MAX} characters on one line.`;
+  if (f.get("confirm") !== "yes") errors.confirm = "Tick the box to confirm the business asked for a copy.";
+  if (!requestedBy || Object.keys(errors).length) return { ok: false, errors };
+  return { ok: true, value: { requestedOn, requestedBy } };
+}
+
+export type ExportRecord = ExportRequest & { exportedAt: Date };
+
+// The copies downloaded so far, newest first. None before migration 0026 has run.
+export async function listExports(businessId: string, db: Db = defaultDb): Promise<ExportRecord[]> {
+  if (!UUID_RE.test(businessId)) return [];
+  try {
+    return await db
+      .select({
+        requestedOn: customerDataExports.requestedOn,
+        requestedBy: customerDataExports.requestedBy,
+        exportedAt: customerDataExports.exportedAt,
+      })
+      .from(customerDataExports)
+      .where(eq(customerDataExports.businessId, businessId))
+      .orderBy(desc(customerDataExports.exportedAt), desc(customerDataExports.id));
+  } catch (e) {
+    if (isMissingTable(e)) return [];
+    throw e;
+  }
+}
+
 export type ExportCustomerDataResult =
   | { ok: true; csv: string; customers: number }
   // no_customers: none are stored (never imported, or already deleted).
-  | { ok: false; reason: "no_business" | "not_offboarded" | "needs_confirmation" | "no_customers" };
+  // not_ready: the request cannot be recorded because migration 0026 has not run yet, so no file is given.
+  | { ok: false; reason: "no_business" | "not_offboarded" | "no_customers" | "not_ready" };
 
 // "2026-12-15 14:05" on the location's clock: a form our own import reads back (src/intake/normalize.ts).
 // One formatter per zone: making one is slow, and a large file has tens of thousands of times.
@@ -61,11 +124,20 @@ const FORMULA = /^(?!\+\d+$)\s*[=+\-@\t\r]/;
 export async function exportCustomerData(
   session: OperatorSession,
   businessId: string,
-  opts: { confirmed: boolean; now?: Date },
+  request: ExportRequest,
   db: Db = defaultDb,
+  now = new Date(),
 ): Promise<ExportCustomerDataResult> {
   if (!UUID_RE.test(businessId)) return { ok: false, reason: "no_business" };
-  if (!opts.confirmed) return { ok: false, reason: "needs_confirmation" };
+  try {
+    return await exportInTx(session, businessId, request, db, now);
+  } catch (e) {
+    if (isMissingTable(e)) return { ok: false, reason: "not_ready" };
+    throw e;
+  }
+}
+
+function exportInTx(session: OperatorSession, businessId: string, request: ExportRequest, db: Db, now: Date) {
   return db.transaction(async (tx): Promise<ExportCustomerDataResult> => {
     const [b] = await tx
       .select({ status: businesses.status })
@@ -75,16 +147,47 @@ export async function exportCustomerData(
     if (!b) return { ok: false, reason: "no_business" };
     if (b.status !== "offboarded") return { ok: false, reason: "not_offboarded" };
 
+    // A row is marked sent before the provider is called. Only the provider's message ID or the "sent" audit row
+    // shows the send was recorded as done; without either its outcome is unknown (as in operatorAlerts.ts).
+    const recorded = or(
+      isNotNull(reviewRequests.providerMessageId),
+      exists(
+        tx
+          .select({ x: sql`1` })
+          .from(auditLog)
+          .where(
+            and(
+              eq(auditLog.entity, "review_request"),
+              eq(auditLog.entityId, reviewRequests.id),
+              eq(auditLog.action, "sent"),
+            ),
+          ),
+      ),
+    )!;
+    const isSent = eq(reviewRequests.status, "sent");
     const firstSent = (attempt: number) =>
       sql<Date | null>`min(${reviewRequests.sentAt}) filter (where ${and(
-        eq(reviewRequests.status, "sent"),
+        isSent,
         eq(reviewRequests.attempt, attempt),
+        recorded,
       )})`.mapWith(reviewRequests.sentAt);
+    // May have reached the customer: a timeout or lost connection, or an email that then waited for a retry.
+    const maybeSent = (attempt: number) =>
+      sql<boolean>`coalesce(bool_or(${and(
+        eq(reviewRequests.attempt, attempt),
+        or(
+          eq(reviewRequests.outcomeUnknown, true),
+          and(ne(reviewRequests.status, "sent"), isNotNull(reviewRequests.maybeSentAt)),
+          and(isSent, not(recorded)),
+        ),
+      )}), false)`;
     const requests = tx
       .select({
         visitId: reviewRequests.visitId,
         requestSent: firstSent(1).as("request_sent"),
         reminderSent: firstSent(2).as("reminder_sent"),
+        requestUnknown: maybeSent(1).as("request_unknown"),
+        reminderUnknown: maybeSent(2).as("reminder_unknown"),
         clicked: sql<Date | null>`min(${reviewRequests.clickedAt})`.mapWith(reviewRequests.clickedAt).as("clicked"),
       })
       .from(reviewRequests)
@@ -98,6 +201,8 @@ export async function exportCustomerData(
         visitAt: visits.visitAt,
         requestSent: requests.requestSent,
         reminderSent: requests.reminderSent,
+        requestUnknown: requests.requestUnknown,
+        reminderUnknown: requests.reminderUnknown,
         clicked: requests.clicked,
       })
       .from(customers)
@@ -124,6 +229,35 @@ export async function exportCustomerData(
       ).map((o) => [`${o.locationId}|${o.channel}|${o.address}`, o.at]),
     );
 
+    // Platform-wide opt-outs of this business's own customers. Only the address is read, not when or from where.
+    const ownAddresses = (address: typeof customers.normalizedPhone | typeof customers.normalizedEmail) =>
+      tx
+        .select({ address })
+        .from(customers)
+        .where(and(eq(customers.businessId, businessId), isNotNull(address)));
+    const platformOptOuts = new Set(
+      (
+        await tx
+          .select({ channel: suppressionList.channel, address: suppressionList.address })
+          .from(suppressionList)
+          .where(
+            and(
+              isNull(suppressionList.locationId),
+              or(
+                and(
+                  eq(suppressionList.channel, "sms"),
+                  inArray(suppressionList.address, ownAddresses(customers.normalizedPhone)),
+                ),
+                and(
+                  eq(suppressionList.channel, "email"),
+                  inArray(suppressionList.address, ownAddresses(customers.normalizedEmail)),
+                ),
+              ),
+            ),
+          )
+      ).map((o) => `${o.channel}|${o.address}`),
+    );
+
     const csv = Papa.unparse(
       {
         fields: [...EXPORT_COLUMNS],
@@ -132,6 +266,14 @@ export async function exportCustomerData(
           const time = (d: Date | null) => localTime(d, r.timeZone);
           const optedOut = (channel: "sms" | "email", address: string | null) =>
             time((address && optOuts.get(`${c.locationId}|${channel}|${address}`)) || null);
+          const textsOut = optedOut("sms", c.normalizedPhone);
+          const emailsOut = optedOut("email", c.normalizedEmail);
+          const optedOutAnywhere =
+            textsOut ||
+            emailsOut ||
+            platformOptOuts.has(`sms|${c.normalizedPhone}`) ||
+            platformOptOuts.has(`email|${c.normalizedEmail}`);
+          const sent = (at: Date | null, unknown: boolean | null) => time(at) || (unknown ? "unknown" : "");
           const row: Record<(typeof EXPORT_COLUMNS)[number], string> = {
             location: r.location,
             name: c.name ?? "",
@@ -142,11 +284,12 @@ export async function exportCustomerData(
             consent_wording_version: c.consentWordingVersion ?? "",
             consent_time: time(c.consentAt),
             evidence_ref: c.consentEvidenceRef ?? "",
-            texts_opted_out: optedOut("sms", c.normalizedPhone),
-            emails_opted_out: optedOut("email", c.normalizedEmail),
+            texts_opted_out: textsOut,
+            emails_opted_out: emailsOut,
+            do_not_contact: optedOutAnywhere ? "yes" : "",
             visit_time: time(r.visitAt),
-            request_sent: time(r.requestSent),
-            reminder_sent: time(r.reminderSent),
+            request_sent: sent(r.requestSent, r.requestUnknown),
+            reminder_sent: sent(r.reminderSent, r.reminderUnknown),
             link_clicked: time(r.clicked),
             time_zone: r.timeZone,
           };
@@ -156,13 +299,14 @@ export async function exportCustomerData(
       { escapeFormulae: FORMULA },
     );
     const n = new Set(rows.map((r) => r.customer.id)).size;
+    await tx.insert(customerDataExports).values({ businessId, ...request, exportedAt: now });
     await tx.insert(auditLog).values({
       entity: "business",
       entityId: businessId,
       action: "customer_data_exported",
       actor: `operator_session:${session.sessionId}`,
-      detail: `customers=${n};rows=${rows.length}`,
-      at: opts.now ?? new Date(),
+      detail: `customers=${n};rows=${rows.length};requested=${request.requestedOn}`,
+      at: now,
     });
     return { ok: true, csv, customers: n };
   });

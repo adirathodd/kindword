@@ -22,7 +22,7 @@ export async function POST(req: Request, ctx: RouteContext<"/operator/businesses
     if (b.status === "offboarded" && !d.customers) return redirect(`/operator/businesses/${id}#customer-data`);
     if (r.reason === "needs_confirmation" && b.status === "offboarded") {
       const error = CUSTOMER_DATA_ERRORS.needs_confirmation;
-      return withStatus(businessPage({ ...b, customerData: { customers: d.customers, error } }, bizValues(b)), 400);
+      return withStatus(businessPage({ ...b, customerData: { ...d, error } }, bizValues(b)), 400);
     }
     // Not offboarded: the business page as it is, and nothing deleted.
     return withStatus(businessPage(b, bizValues(b)), 409);

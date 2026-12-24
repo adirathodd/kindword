@@ -183,6 +183,13 @@
       "when": 1798088801568,
       "tag": "0025_owner_email_authorization_ref",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798119923150,
+      "tag": "0026_customer_data_exports",
+      "breakpoints": true
     }
   ]
 }

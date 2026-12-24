@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   check,
+  date,
   foreignKey,
   index,
   integer,
@@ -361,6 +362,29 @@ export const replyDrafts = pgTable(
     uniqueIndex("one_posted_reply_per_review")
       .on(t.reviewId)
       .where(sql`${t.status} = 'posted'`),
+  ],
+);
+
+// Each copy of an offboarded business's customer data the operator downloaded (FR-20, owner 2026-12-23): the date the
+// business asked and who asked. The name is why this is not in audit_log, which holds IDs only. Deleted with the
+// business.
+export const customerDataExports = pgTable(
+  "customer_data_exports",
+  {
+    id: id(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    requestedOn: date("requested_on", { mode: "string" }).notNull(), // the calendar date, YYYY-MM-DD
+    requestedBy: text("requested_by").notNull(),
+    exportedAt: ts("exported_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index().on(t.businessId),
+    check(
+      "requested_by_plain_text",
+      sql`char_length(${t.requestedBy}) between 1 and 200 and ${t.requestedBy} = btrim(${t.requestedBy}) and ${t.requestedBy} !~ '[[:cntrl:]]'`,
+    ),
   ],
 );
 
