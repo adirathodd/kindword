@@ -11,6 +11,7 @@ import { listInbox } from "../../inbox/inbox";
 import { recordManualPost, repliesToPost, repliesWaiting } from "../../operator/manualPosts";
 import { TOTP_PERIOD_S, generateTotpSecret, totpCode } from "../../operator/totp";
 import { ownFigures } from "../../reports/monthly";
+import { purgeExpiredReviews } from "../../reviews/purge";
 import * as repliesRoute from "./businesses/[id]/locations/[locationId]/replies/route";
 import * as reviewsRoute from "./businesses/[id]/locations/[locationId]/reviews/route";
 import * as business from "./businesses/[id]/route";
@@ -232,18 +233,17 @@ describe("recordManualPost", () => {
     const inbox = await listInbox({ sessionId: t.ownerSessionId, locationId: t.locationId }, { now: NOW });
     expect(inbox.approved).toEqual([]);
     expect(inbox.posted.map((i) => i.draftId)).toEqual([draftId]);
-    const month = await ownFigures(
-      db,
-      t.locationId,
-      new Date("2026-12-01T05:00:00Z"),
-      new Date("2027-01-01T05:00:00Z"),
-    );
+    const [start, end] = [new Date("2026-12-01T05:00:00Z"), new Date("2027-01-01T05:00:00Z")];
+    const month = await ownFigures(db, t.locationId, start, end);
     expect(month.repliesPosted).toBe(1);
 
     for (const outcome of ["posted", "answered"] as const)
       expect(await record(t, draftId, outcome)).toEqual({ ok: false, reason: "not_waiting" });
     expect(await auditOf(draftId)).toHaveLength(1);
     expect(await repliesToPost(t.locationId)).toEqual([]);
+    await purgeExpiredReviews({ now: new Date("2027-01-20T15:00:00Z") });
+    expect(await draft(draftId)).toBeUndefined();
+    expect((await ownFigures(db, t.locationId, start, end)).repliesPosted).toBe(1); // still counted after the purge
   });
 
   it("closes the reply as answered on Google when the business had already replied (D-6)", async () => {

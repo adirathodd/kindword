@@ -51,10 +51,10 @@ function replyCard(t: ManualReviewTarget, r: ReplyToPost, error?: string) {
     r.reply,
   )}</textarea></div><fieldset><legend>What happened on Google?</legend>${outcome(
     "posted",
-    "I posted this reply, exactly as written.",
+    "This reply is now on Google, exactly as written.",
   )}${outcome(
     "answered",
-    "The business had already replied, so I did not post this one.",
+    "The business already has a different reply there, so I did not post this one.",
   )}${fieldError(`${id}-error`, error)}</fieldset><button type="submit">Record</button></form></article>`;
 }
 
