@@ -12,6 +12,7 @@ import { SENDABLE_EMAIL_RE } from "../email/resend";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
 import { listAttestations } from "./intake";
+import { ownerSignIns } from "./ownerSignIns";
 
 // Home services only (SPEC Decisions: no healthcare or finance). home_services is the self-serve sign-up default.
 export const VERTICALS = [
@@ -195,7 +196,13 @@ export async function getBusiness(id: string, db: Db = defaultDb) {
     .from(locations)
     .where(eq(locations.businessId, id))
     .orderBy(asc(locations.name));
-  return { ...b, locations: locs, logins: await linkedLogins(id, db), attestations: await listAttestations(id, db) };
+  return {
+    ...b,
+    locations: locs,
+    logins: await linkedLogins(id, db),
+    signIns: await ownerSignIns(id, {}, db),
+    attestations: await listAttestations(id, db),
+  };
 }
 
 export async function createBusinessWithLocation(

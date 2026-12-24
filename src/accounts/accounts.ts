@@ -656,21 +656,33 @@ export async function openInbox(
   if (!acct) return null;
   const secret = newSecret();
   const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
-  const [row] = await db
-    .insert(ownerSessions)
-    .values({
-      locationId,
-      ownerEmail: acct.email,
-      // No emailed link for this session: the login token is a random value that is never sent and already expired.
-      loginTokenHash: sha256(newSecret()),
-      tokenExpiresAt: now,
-      sessionTokenHash: sha256(secret),
-      sessionExpiresAt: expiresAt,
-      accountId: session.accountId,
-      // Opened from /account: signing out of this inbox also ends the account session on this device (A-78-1).
-      openedFromAccount: true,
-    })
-    .returning({ id: ownerSessions.id });
+  // The account session is locked and checked again with the insert: one ended meanwhile by the operator
+  // (src/operator/ownerSignIns.ts) opens nothing, and an operator who comes second waits and then ends this inbox too.
+  const row = await db.transaction(async (tx) => {
+    const [still] = await tx
+      .select({ id: accountSessions.id })
+      .from(accountSessions)
+      .where(and(eq(accountSessions.id, session.sessionId), isNull(accountSessions.revokedAt)))
+      .for("share");
+    if (!still) return null;
+    const [created] = await tx
+      .insert(ownerSessions)
+      .values({
+        locationId,
+        ownerEmail: acct.email,
+        // No emailed link for this session: the login token is a random value that is never sent and already expired.
+        loginTokenHash: sha256(newSecret()),
+        tokenExpiresAt: now,
+        sessionTokenHash: sha256(secret),
+        sessionExpiresAt: expiresAt,
+        accountId: session.accountId,
+        // Opened from /account: signing out of this inbox also ends the account session on this device (A-78-1).
+        openedFromAccount: true,
+      })
+      .returning({ id: ownerSessions.id });
+    return created;
+  });
+  if (!row) return null;
   await db.insert(auditLog).values({
     locationId,
     entity: "owner_session",
