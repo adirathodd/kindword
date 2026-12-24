@@ -5,7 +5,10 @@
 //   current values and fetched_at moves to now, which keeps it out of the 30-day purge (src/reviews/purge.ts).
 // - A new review without a reply is inserted, ready for drafting (src/reviews/draft.ts).
 // - A known review that now has a reply on Google closes every open draft for it (answered_on_google, D-6): the owner
-//   acted on Google, so the draft leaves the inbox and digest and can never be posted over the owner's reply.
+//   acted on Google, so the draft leaves the inbox and digest and can never be posted over the owner's reply. The
+//   exception is our own post that was never recorded (FR-15, src/reviews/post.ts): an approved draft with a
+//   reply_post_attempt whose text is the reply on Google is marked posted instead. Google's reply text is compared in
+//   memory and never stored.
 // - A known review whose stored has_reply was true and which Google now shows without a reply had its Google reply
 //   removed (D-6, 2026-11-30). It is audited once (reply_removed_on_google) and, with has_reply false again, the
 //   drafting job writes a new draft for the owner's approval as usual: a draft closed as answered_on_google no longer
@@ -19,7 +22,7 @@
 // When Google says our access was revoked (invalid_grant), the location's token is marked refresh_failed and no
 // longer polled until someone reconnects. Audit rows carry IDs and short codes only, never review text, reviewer
 // names or tokens. Rating averages and review counts are never computed or stored.
-import { and, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, businesses, locations, oauthTokens, replyDrafts, reviews } from "../db/schema";
 import { GoogleReviewsError, type GoogleReview, type ReviewSource } from "../google/businessProfile";
@@ -180,6 +183,56 @@ async function store(locationId: string, found: GoogleReview[], now: Date, db: D
 
       const answered = batch.filter((r) => known.has(r.reviewId) && r.hasReply).map((r) => r.reviewId);
       if (answered.length) {
+        // Our own post that was never recorded (FR-15): an approved draft with a reply_post_attempt whose text is the
+        // reply now on Google is marked posted, not closed. Any other reply is the owner's (D-6, closed below).
+        const replyText = new Map(batch.map((r) => [r.reviewId, r.replyComment?.trim() ?? null]));
+        const tried = await tx
+          .select({
+            id: replyDrafts.id,
+            googleReviewId: reviews.googleReviewId,
+            text: sql<string>`coalesce(${replyDrafts.finalText}, ${replyDrafts.draftText})`,
+          })
+          .from(replyDrafts)
+          .innerJoin(reviews, eq(reviews.id, replyDrafts.reviewId))
+          .where(
+            and(
+              eq(reviews.locationId, locationId),
+              inArray(reviews.googleReviewId, answered),
+              eq(replyDrafts.status, "approved"),
+              isNull(replyDrafts.postedAt),
+              exists(
+                tx
+                  .select({ one: sql`1` })
+                  .from(auditLog)
+                  .where(
+                    and(
+                      eq(auditLog.entity, "reply_draft"),
+                      eq(auditLog.entityId, replyDrafts.id),
+                      eq(auditLog.action, "reply_post_attempt"),
+                    ),
+                  ),
+              ),
+            ),
+          )
+          .for("update", { of: replyDrafts });
+        const ours = tried.filter((d) => replyText.get(d.googleReviewId) === d.text.trim()).map((d) => d.id);
+        if (ours.length) {
+          await tx
+            .update(replyDrafts)
+            .set({ status: "posted", postedAt: now })
+            .where(and(inArray(replyDrafts.id, ours), eq(replyDrafts.status, "approved")));
+          await tx.insert(auditLog).values(
+            ours.map((id) => ({
+              locationId,
+              entity: "reply_draft",
+              entityId: id,
+              action: "reply_posted",
+              actor: ACTOR,
+              detail: "via=poll",
+              at: now,
+            })),
+          );
+        }
         const closed = await tx
           .update(replyDrafts)
           .set({ status: "answered_on_google" })
