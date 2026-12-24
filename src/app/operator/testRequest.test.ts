@@ -176,6 +176,30 @@ describe("test request page", () => {
     expect(fake.mail).toHaveLength(0);
   });
 
+  it("offers no form while a self-serve owner has not confirmed their address", async () => {
+    const cookie = await signedIn();
+    const c = await created(cookie);
+    const email = `unconfirmed-${c.id}@example.test`;
+    await setOwner(c.id, email);
+    await db.insert(s.ownerAccounts).values({
+      businessId: c.id,
+      name: "Test Owner",
+      email,
+      normalizedEmail: email,
+      passwordHash: "x",
+      termsVersion: "t",
+      termsAcceptedAt: new Date(),
+    });
+    const page = await (await testRequest.GET(get(cookie), ctx(c))).text();
+    expect(page).toContain("has not confirmed this address yet");
+    expect(sendIdOn(page)).toBeUndefined();
+    const form = { sendId: "00000000-0000-4000-8000-0000000000ab", language: "en" };
+    const res = await testRequest.POST(post(form, { cookie }), ctx(c));
+    expect(res.status).toBe(409);
+    expect((await res.text()).match(/has not confirmed this address yet/g)).toHaveLength(1);
+    expect(fake.mail).toHaveLength(0);
+  });
+
   it("shows the read-only page for an offboarded business", async () => {
     const cookie = await signedIn();
     const c = await created(cookie);

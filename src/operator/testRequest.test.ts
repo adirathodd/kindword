@@ -131,6 +131,36 @@ describe("sendTestRequest", () => {
     expect(mail).toHaveLength(0);
   });
 
+  it("waits for a self-serve owner to confirm their address, but not for one the operator typed", async () => {
+    const b = await create();
+    const [account] = await db
+      .insert(s.ownerAccounts)
+      .values({
+        businessId: b.businessId,
+        name: "Test Owner",
+        email: b.ownerEmail,
+        normalizedEmail: b.ownerEmail,
+        passwordHash: "x",
+        termsVersion: "t",
+        termsAcceptedAt: new Date(),
+      })
+      .returning();
+    const sendId = randomUUID();
+    expect(await send(b, sendId)).toEqual({ ok: false, error: "unverified" });
+    expect(mail).toHaveLength(0);
+    expect(await audits(b.locationId)).toHaveLength(0); // the form is not used up
+
+    // The operator replaces the address: it is no longer the one the unconfirmed login signed up with.
+    const typed = `typed-${randomUUID()}@example.test`;
+    await db.update(s.businesses).set({ ownerEmail: typed }).where(eq(s.businesses.id, b.businessId));
+    expect(await send(b)).toEqual({ ok: true });
+
+    await db.update(s.businesses).set({ ownerEmail: b.ownerEmail }).where(eq(s.businesses.id, b.businessId));
+    await db.update(s.ownerAccounts).set({ emailVerifiedAt: new Date() }).where(eq(s.ownerAccounts.id, account.id));
+    expect(await send(b, sendId)).toEqual({ ok: true });
+    expect(mail.map((m) => m.to)).toEqual([typed, b.ownerEmail]);
+  });
+
   it("refuses a missing send ID and a language the business does not use", async () => {
     const b = await create();
     expect(await send(b, "")).toEqual({ ok: false, error: "bad_form" });

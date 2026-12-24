@@ -12,10 +12,13 @@ type Shown = Exclude<TestRequestError, "not_found" | "offboarded"> | "not_set_up
 
 const NO_EMAIL =
   "There is no owner email to send to: none is on file for this business, or the owner's login is disabled.";
+const UNVERIFIED =
+  "The owner has not confirmed this address yet, so no test can go to it. They confirm it with the link in their sign-up email, or by signing in with an emailed link.";
 const NOT_SET_UP = "Sending email is not set up on this server yet, so a test cannot be sent.";
 const ERRORS: Record<Shown, { status: number; text: string }> = {
   bad_form: { status: 400, text: "Nothing was sent. Choose a language and send the test again." },
   no_owner_email: { status: 409, text: `Nothing was sent. ${NO_EMAIL}` },
+  unverified: { status: 409, text: `Nothing was sent. ${UNVERIFIED}` },
   opted_out: {
     status: 409,
     text: "Nothing was sent. The owner's address has unsubscribed from review requests, so no test can go to it. Their other Kindword emails are not affected.",
@@ -58,11 +61,15 @@ export function testRequestPage(
     ? opts.error === "no_owner_email"
       ? ""
       : `<p class="empty">${NO_EMAIL}</p>`
-    : !opts.ready
-      ? opts.error === "not_set_up"
+    : t.unverified
+      ? opts.error === "unverified"
         ? ""
-        : `<p class="empty">${NOT_SET_UP}</p>`
-      : null;
+        : `<p class="empty">${UNVERIFIED}</p>`
+      : !opts.ready
+        ? opts.error === "not_set_up"
+          ? ""
+          : `<p class="empty">${NOT_SET_UP}</p>`
+        : null;
   return html(
     error?.status ?? 200,
     `Test request: ${t.location.name}`,

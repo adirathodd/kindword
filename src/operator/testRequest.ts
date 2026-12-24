@@ -10,10 +10,11 @@
 // Idempotent (SPEC Reliability): the form carries a one-time send ID. It is claimed with an audit row, committed
 // before the provider is called, so a double click or a resubmitted form never sends twice; the same ID is the
 // provider's idempotency key. Audit rows and logs carry IDs, the language and codes only, never the address.
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
+import { normalizeEmail } from "../accounts/accounts";
 import { db as defaultDb, type Db } from "../db/client";
-import { auditLog, businesses, locations } from "../db/schema";
+import { auditLog, businesses, locations, ownerAccounts } from "../db/schema";
 import type { EmailProvider } from "../email/provider";
 import { lockLocation, recipients } from "../notifications/ownerEmails";
 import { isSuppressed, unsubscribeToken } from "../optout/optout";
@@ -35,6 +36,7 @@ export type TestRequestTarget = {
   languages: Lang[]; // the business's languages that have request wording; English when it has none
   location: { id: string; name: string; timezone: string; reviewLink: string };
   ownerEmail: string | null; // null: none on file, or the owner's login is disabled
+  unverified: boolean; // the owner signed up with this address and has not confirmed it yet
   lastSentAt: Date | null;
 };
 
@@ -54,6 +56,20 @@ export async function testRequestTarget(
   const { business: b, location: l } = row;
   // Same rule as every other owner email: not offboarded, and no disabled login.
   const [to] = await recipients(db, [l.id]);
+  // Owner 2026-12-23: a mistyped sign-up address must not get a test, so it waits for the owner to confirm it. An
+  // address the operator typed is not a login's address, and needs no confirmation.
+  const [pending] = to
+    ? await db
+        .select({ id: ownerAccounts.id })
+        .from(ownerAccounts)
+        .where(
+          and(
+            eq(ownerAccounts.businessId, b.id),
+            eq(ownerAccounts.normalizedEmail, normalizeEmail(to.ownerEmail)),
+            isNull(ownerAccounts.emailVerifiedAt),
+          ),
+        )
+    : [];
   const [last] = await db
     .select({ at: auditLog.at })
     .from(auditLog)
@@ -67,6 +83,7 @@ export async function testRequestTarget(
     languages: b.languages.length ? [...new Set(b.languages.map(pickLanguage))] : ["en"],
     location: { id: l.id, name: l.name, timezone: l.timezone, reviewLink: l.reviewLink },
     ownerEmail: to?.ownerEmail ?? null,
+    unverified: !!pending,
     lastSentAt: last?.at ?? null,
   };
 }
@@ -76,6 +93,7 @@ export type TestRequestError =
   | "offboarded"
   | "bad_form" // no valid send ID, or a language the business does not use
   | "no_owner_email"
+  | "unverified"
   | "opted_out"
   | "already_used" // this form was submitted before
   | "not_sent" // the provider refused it
@@ -110,6 +128,7 @@ export async function sendTestRequest(
     if (t.status === "offboarded") return "offboarded" as const;
     if (!isUuid(sendId) || !t.languages.some((l) => l === language)) return "bad_form" as const;
     if (!t.ownerEmail) return "no_owner_email" as const;
+    if (t.unverified) return "unverified" as const;
     await lockLocation(tx, ENTITY, sendId); // two submits of one form run one after the other
     const [used] = await tx
       .select({ id: auditLog.id })
