@@ -1,0 +1,2 @@
+ALTER TABLE "businesses" ADD COLUMN "owner_email_authorization_ref" text;--> statement-breakpoint
+ALTER TABLE "businesses" ADD CONSTRAINT "owner_email_authorization_ref_plain_text" CHECK ("businesses"."owner_email_authorization_ref" is null or (char_length("businesses"."owner_email_authorization_ref") between 1 and 200 and "businesses"."owner_email_authorization_ref" = btrim("businesses"."owner_email_authorization_ref") and "businesses"."owner_email_authorization_ref" !~ '[[:cntrl:]]'));

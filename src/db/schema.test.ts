@@ -378,6 +378,18 @@ describe("remaining constraints", () => {
       .values({ name: "B", vertical: "hvac", ownerPhone: "+12015550101", ownerContactConsentRef: "msa.pdf" });
   });
 
+  // Raw SQL: schema.ts gets the column in the next PR, once this migration is on production (D-22).
+  it("keeps an owner email's authorization reference as plain text, and does not require one", async () => {
+    const set = (ref: string | null) =>
+      client.query(
+        "update businesses set owner_email = 'owner@example.com', owner_email_authorization_ref = $1 where id = $2",
+        [ref, businessId],
+      );
+    for (const ok of [null, "D-1", "x".repeat(200)]) expect((await set(ok)).rowCount).toBe(1);
+    for (const bad of ["", " D-1", "D-1 ", "D\n1", "x".repeat(201)])
+      await rejects(() => set(bad), "owner_email_authorization_ref_plain_text");
+  });
+
   it("rejects attempt other than 1 or 2", async () => {
     const visitId = await visit();
     await rejects(() => db.insert(s.reviewRequests).values({ ...request(visitId), attempt: 3 }), "attempt_1_or_2");
