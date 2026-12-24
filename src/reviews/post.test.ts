@@ -6,7 +6,8 @@ import { db } from "../db/client";
 import * as s from "../db/schema";
 import { GoogleReviewsError, type ReplyPoster, type ReviewSourceLocation } from "../google/businessProfile";
 import { encryptRefreshToken } from "../google/tokenCrypto";
-import { POST_BATCH, postApprovedReplies } from "./post";
+import { POST_BATCH, RETRY_MS, postApprovedReplies } from "./post";
+import { pollReviews } from "./poll";
 
 const SECRET = "test-only-google-token-secret-0123456789";
 const NOW = new Date();
@@ -474,5 +475,110 @@ describe("postApprovedReplies", () => {
         ),
       );
     expect(rows).toHaveLength(1);
+  });
+});
+
+describe("a reply that keeps failing (D-21)", () => {
+  const later = (ms: number) => new Date(NOW.getTime() + ms);
+  const refuse = (d: { googleReviewId: string }, code: string) =>
+    new FakePoster(new Map([[d.googleReviewId, { error: new GoogleReviewsError(403, code, false) }]]));
+  const actions = async (id: string) => (await auditOf(id)).map((a) => a.action);
+
+  it("is retried for 3 days, then goes back to the owner and is not tried again", async () => {
+    const d = await draft(await location());
+    const poster = refuse(d, "no_access");
+    await run(poster);
+    await run(poster, { now: later(RETRY_MS - 1) });
+    expect(poster.for(d.googleReviewId)).toHaveLength(2);
+    expect((await draftRow(d.draftId)).status).toBe("approved");
+
+    const res = await run(poster, { now: later(RETRY_MS) });
+    expect(await draftRow(d.draftId)).toMatchObject({ status: "failed", postedAt: null });
+    expect(res.failed).toContainEqual({ draftId: d.draftId, code: "no_access" });
+    expect(res.waiting.filter((w) => w.draftId === d.draftId)).toEqual([]);
+    await run(poster, { now: later(2 * RETRY_MS) });
+    expect(poster.for(d.googleReviewId)).toHaveLength(3);
+    expect((await actions(d.draftId)).filter((a) => a === "reply_returned_to_owner")).toHaveLength(1);
+  });
+
+  it("gets another 3 days once the owner approves it again", async () => {
+    const d = await draft(await location());
+    const poster = refuse(d, "timeout");
+    await run(poster);
+    await run(poster, { now: later(RETRY_MS) });
+    const again = later(RETRY_MS + 1000);
+    await db
+      .update(s.replyDrafts)
+      .set({ status: "approved", approvedAt: again })
+      .where(eq(s.replyDrafts.id, d.draftId));
+    await run(poster, { now: later(RETRY_MS + 2000) });
+    expect((await draftRow(d.draftId)).status).toBe("approved");
+    await run(poster, { now: later(2 * RETRY_MS + 2000) });
+    expect((await draftRow(d.draftId)).status).toBe("failed");
+  });
+
+  it("goes back too when Google is never called: revoked access, a failed review check, or a blocked location", async () => {
+    const gone = await location();
+    const revoked = await draft(gone);
+    await db
+      .update(s.oauthTokens)
+      .set({ status: "refresh_failed" })
+      .where(eq(s.oauthTokens.locationId, gone.locationId));
+    const unread = await location();
+    const unchecked = await draft(unread);
+    const shut = await location();
+    const pair = [await draft(shut), await draft(shut)];
+    const poster = new FakePoster(
+      new Map(pair.map((d) => [d.googleReviewId, { error: new GoogleReviewsError(403, "no_access", false) }])),
+    );
+    const extra = { skipLocationIds: new Set([unread.locationId]) };
+    const all = [revoked, unchecked, ...pair];
+    await run(poster, extra);
+    await run(poster, extra);
+    for (const d of all) expect((await draftRow(d.draftId)).status).toBe("approved");
+    // The first time is recorded once, not on every run.
+    for (const d of [revoked, unchecked]) expect(await actions(d.draftId)).toEqual(["reply_post_blocked"]);
+    await run(poster, { ...extra, now: later(RETRY_MS) });
+    for (const d of all) expect((await draftRow(d.draftId)).status).toBe("failed");
+    expect(poster.for(revoked.googleReviewId)).toEqual([]);
+    expect(poster.for(unchecked.googleReviewId)).toEqual([]);
+  });
+
+  it("does not run out while it only waits for an authorization or for the business to be live", async () => {
+    const noLogin = await draft(await location({ login: "none" }));
+    const paused = await draft(await location({ status: "paused" }));
+    await run(new FakePoster());
+    await run(new FakePoster(), { now: later(2 * RETRY_MS) });
+    for (const d of [noLogin, paused]) {
+      expect((await draftRow(d.draftId)).status).toBe("approved");
+      expect(await actions(d.draftId)).toEqual([]);
+    }
+  });
+
+  it("is marked posted when the review check later finds our text on Google after all", async () => {
+    const l = await location();
+    const d = await draft(l);
+    const poster = refuse(d, "timeout");
+    await run(poster);
+    await run(poster, { now: later(RETRY_MS) });
+    expect((await draftRow(d.draftId)).status).toBe("failed");
+    const review = {
+      reviewId: d.googleReviewId,
+      rating: 5,
+      comment: "Fixed the leak fast.",
+      reviewerName: "Sam Example",
+      createdAt: NOW,
+      hasReply: true,
+      replyComment: "Thanks for choosing us!",
+    };
+    await pollReviews({
+      source: {
+        listReviews: async (x: ReviewSourceLocation) =>
+          x.googleLocationId === l.googleLocationId ? [review as never] : [],
+      },
+      tokenSecret: SECRET,
+      now: later(RETRY_MS + 1000),
+    });
+    expect((await draftRow(d.draftId)).status).toBe("posted");
   });
 });

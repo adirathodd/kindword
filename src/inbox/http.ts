@@ -15,7 +15,7 @@ import {
 import { escapeHtml as e } from "../ui/escape";
 import { html, messagePage } from "../ui/page";
 import { cookieHeader } from "../web/request";
-import { MAX_REPLY_CHARS, type Inbox, type InboxContext, type InboxItem } from "./inbox";
+import { MAX_REPLY_CHARS, needsCare, type Inbox, type InboxContext, type InboxItem } from "./inbox";
 
 export const SESSION_COOKIE = "owner_session";
 
@@ -64,8 +64,8 @@ const doneAt = (i: InboxItem) => (i.status === "posted" ? i.postedAt : i.approve
 const doneOrder = (inbox: Inbox) => [...inbox.approved, ...inbox.posted].sort((a, b) => doneAt(b) - doneAt(a));
 const doneChip = (i: InboxItem) => (i.status === "posted" ? chip("Posted", "ok") : chip("Posting soon"));
 
-// Flagged and overdue drafts first, then oldest first (listInbox already returns oldest first).
-const urgent = (i: InboxItem) => i.status === "held" || i.overdue;
+// Flagged, overdue and not-posted drafts first, then oldest first (listInbox already returns oldest first).
+const urgent = (i: InboxItem) => i.status === "held" || i.status === "failed" || i.overdue;
 export const waitingOrder = (items: InboxItem[]) => [...items.filter(urgent), ...items.filter((i) => !urgent(i))];
 
 function row(i: InboxItem, tab: InboxTab, open: boolean) {
@@ -75,7 +75,9 @@ function row(i: InboxItem, tab: InboxTab, open: boolean) {
   const chips =
     tab === "done"
       ? doneChip(i)
-      : (i.status === "held" ? chip("Needs extra care", "care") : "") + (i.overdue ? chip("Overdue", "late") : "");
+      : (i.problem ? chip("Not posted", "late") : "") +
+        (needsCare(i) ? chip("Needs extra care", "care") : "") +
+        (i.overdue ? chip("Overdue", "late") : "");
   return `<li><a class="ib-row" href="${href}"${open ? ' aria-current="true"' : ""}><span class="ib-row-top">${stars(i.rating)}<span class="ib-who">${who(i)}</span><span class="ib-date">${date(when)}</span></span><span class="ib-snip">${
     i.reviewText ? e(i.reviewText) : "Rating only, no text"
   }</span>${chips ? `<span class="ib-chips">${chips}</span>` : ""}</a></li>`;
@@ -89,10 +91,19 @@ function reviewHead(i: InboxItem, position: string) {
   }</div>`;
 }
 
+// Why an approved reply is back (D-21).
+const PROBLEMS: Record<NonNullable<InboxItem["problem"]>, string> = {
+  refused:
+    "<strong>Google didn't accept this reply.</strong> It was not posted. Change the wording and approve it again.",
+  not_posted:
+    "<strong>This reply was not posted.</strong> We tried for 3 days and could not post it to Google. Approve it again and we will keep trying for another 3 days.",
+};
+
 // One form per draft: the reply is always editable, Approve posts what is in the box (an edit when it changed) and
 // Reject skips the required fields. A held draft needs the confirmation box (FR-16; Flow 3).
 function openDraft(i: InboxItem, position: string, next: InboxItem | undefined) {
-  const held = i.status === "held";
+  const held = needsCare(i);
+  const problem = i.problem ? careNote(`<p>${PROBLEMS[i.problem]}</p>`) : "";
   const care = held
     ? careNote(
         `<p><strong>Needs extra care.</strong> Read the review and the reply before you approve.</p>${
@@ -101,7 +112,7 @@ function openDraft(i: InboxItem, position: string, next: InboxItem | undefined) 
       )
     : "";
   // The confirmation box sits in the action bar, so on a phone it stays in view with the buttons pinned to the bottom.
-  return `<article class="ib-open" id="d-${i.draftId}">${reviewHead(i, position)}<div class="ib-body">${care}<form class="ib-form" method="post" action="/inbox/drafts/${i.draftId}"><div><div class="label-row"><label for="t-${i.draftId}">Suggested reply</label><span class="hint">You can edit it before approving</span></div><textarea id="t-${i.draftId}" name="text" required maxlength="${MAX_REPLY_CHARS}" rows="4">${e(i.draftText)}</textarea></div><div class="ib-actions">${
+  return `<article class="ib-open" id="d-${i.draftId}">${reviewHead(i, position)}<div class="ib-body">${problem}${care}<form class="ib-form" method="post" action="/inbox/drafts/${i.draftId}"><div><div class="label-row"><label for="t-${i.draftId}">${i.problem ? "Your reply" : "Suggested reply"}</label><span class="hint">You can edit it before approving</span></div><textarea id="t-${i.draftId}" name="text" required maxlength="${MAX_REPLY_CHARS}" rows="4">${e(i.problem ? (i.finalText ?? i.draftText) : i.draftText)}</textarea></div><div class="ib-actions">${
     held
       ? `<label class="ib-confirm"><input type="checkbox" name="confirm" value="yes" required> I have read this reply and want it posted as written.</label>`
       : ""
@@ -214,7 +225,7 @@ export function inboxPage(
     200,
     "Review replies",
     `${notes}<div class="ib-grid"><div class="ib-head"><h1>Review replies</h1>${tabs("Inbox sections", sections)}${
-      view.tab === "waiting" ? "<p>Flagged and overdue first, then oldest.</p>" : ""
+      view.tab === "waiting" ? "<p>Not posted, flagged and overdue first, then oldest.</p>" : ""
     }</div>${main}<section class="ib-rows" aria-labelledby="ib-rows-h"><h2 id="ib-rows-h">${LIST_NAMES[view.tab]} (${items.length})</h2>${rows}</section></div>`,
     {},
     { header },

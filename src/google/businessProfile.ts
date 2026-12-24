@@ -56,6 +56,9 @@ export interface ReplyPoster {
   postReply(location: ReviewSourceLocation, reviewId: string, comment: string): Promise<void>;
 }
 
+// Codes that mean Google refused this reply itself: retrying the same text cannot help.
+export const REPLY_REFUSED: ReadonlySet<string> = new Set(["rejected", "invalid_reply", "invalid_review"]);
+
 // code: invalid_location (refused before any call), token_revoked (the owner revoked our access or the grant
 // expired: Google answered invalid_grant; someone must reconnect), auth_failed (Google refused our OAuth client:
 // fix the configuration), no_access (403, or 404 on a read: the token's user cannot read this location),

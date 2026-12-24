@@ -22,7 +22,7 @@ import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
 import { auditLog, businesses, locations, ownerAccounts, replyDrafts, reviews } from "../db/schema";
 import type { EmailMessage, EmailProvider } from "../email/provider";
 import { escapeHtml as e } from "../ui/escape";
-import { OVERDUE_MS } from "../inbox/inbox";
+import { OVERDUE_MS, WAITING_FOR_OWNER } from "../inbox/inbox";
 import { recordOwnerEmailFailure, utcDay } from "./sendFailures";
 
 // Local hour from which a location's digest may go out. The SPEC says one digest a day; the time of day is ours.
@@ -112,10 +112,15 @@ type DigestDraft = { rating: number; status: string; createdAt: Date };
 
 export function digestEmail(r: Recipient, drafts: DigestDraft[], day: string, baseUrl: string, now: Date) {
   const n = drafts.length;
-  const overdue = drafts.filter((d) => now.getTime() - d.createdAt.getTime() >= OVERDUE_MS).length;
+  // A reply that came back unposted (D-21) was approved in time, so it is never overdue.
+  const isLate = (d: DigestDraft) => d.status !== "failed" && now.getTime() - d.createdAt.getTime() >= OVERDUE_MS;
+  const overdue = drafts.filter(isLate).length;
   const lines = drafts.map((d) => {
-    const late = now.getTime() - d.createdAt.getTime() >= OVERDUE_MS;
-    const parts = [`${d.rating}-star review`, waited(d.createdAt, now)];
+    const late = isLate(d);
+    const parts = [
+      `${d.rating}-star review`,
+      d.status === "failed" ? "approved but not posted to Google, please check it" : waited(d.createdAt, now),
+    ];
     if (d.status === "held") parts.push("needs extra care");
     if (late) parts.push("overdue");
     return { text: parts.join(", "), stars: stars(d.rating), late };
@@ -153,7 +158,7 @@ export function digestEmail(r: Recipient, drafts: DigestDraft[], day: string, ba
   } satisfies EmailMessage;
 }
 
-// One digest per location per local day, on days with drafts waiting (awaiting_owner or held), sent on the first
+// One digest per location per local day, on days with drafts waiting (awaiting_owner, held, or failed: not posted, D-21), sent on the first
 // run at or after DIGEST_HOUR local time. A draft stays in every digest until the owner acts (Flow 3 step 5).
 export async function sendDailyDigests(
   deps: OwnerEmailDeps,
@@ -166,7 +171,7 @@ export async function sendDailyDigests(
   const waiting = await db
     .selectDistinct({ locationId: replyDrafts.locationId })
     .from(replyDrafts)
-    .where(and(inArray(replyDrafts.status, ["awaiting_owner", "held"]), lte(replyDrafts.createdAt, now)));
+    .where(and(inArray(replyDrafts.status, WAITING_FOR_OWNER), lte(replyDrafts.createdAt, now)));
   if (!waiting.length) return { sent: 0, failed: 0 };
 
   const result = { sent: 0, failed: 0 };
@@ -202,7 +207,7 @@ export async function sendDailyDigests(
           .where(
             and(
               eq(replyDrafts.locationId, r.locationId),
-              inArray(replyDrafts.status, ["awaiting_owner", "held"]),
+              inArray(replyDrafts.status, WAITING_FOR_OWNER),
               lte(replyDrafts.createdAt, now),
             ),
           )
@@ -326,7 +331,7 @@ function unalertedLowRatings(tx: Pick<Db, "select">, locationId?: string) {
             .where(
               and(
                 eq(replyDrafts.reviewId, reviews.id),
-                inArray(replyDrafts.status, ["approved", "rejected", "posted"]),
+                inArray(replyDrafts.status, ["approved", "rejected", "posted", "failed"]),
               ),
             ),
         ),

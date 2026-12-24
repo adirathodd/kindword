@@ -141,3 +141,5 @@ Owner decisions 2026-12-23, second set (branch chore/spec-open-questions-2026-12
 Owner email authorization reference, migration (2026-12-24, D-22) changed, in `docs/SPEC.md`: the **Data model** businesses row only (new column owner\_email\_authorization\_ref). Copy it into the Claude Doc.
 
 Owner email authorization reference, code (2026-12-24, D-22) changed, in `docs/SPEC.md`: the **Data model** businesses row again, and under **Decisions needed** the "Operator access (D-22)" item (now built). Copy both into the Claude Doc.
+
+Failed reply posts (2026-12-24, D-21) changed, in `docs/SPEC.md`: the **Implementation status** rows FR-15 (what happens to a reply that cannot be posted) and FR-18 (unposted replies on the dashboard), and the D-21 item under **Decisions needed** (built, except re-reading the review before each post). Copy all three into the Claude Doc.

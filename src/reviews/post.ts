@@ -21,14 +21,19 @@
 // - A review that already has a reply on Google (has_reply) is never posted to: posting could replace a reply the
 //   owner wrote on Google themselves (D-6). The review poll (src/reviews/poll.ts) settles such a draft: posted when
 //   Google's reply is this draft's text and an attempt of ours is recorded, answered_on_google otherwise.
-// - Failures: Google refusing this reply for good (rejected, invalid_reply, invalid_review) marks the draft failed.
+// - Failures: Google refusing this reply for good (rejected, invalid_reply, invalid_review) marks the draft failed,
+//   which puts it back in the owner's inbox (D-21, src/inbox/inbox.ts) to edit and approve again.
 //   Anything a later run or a reconnect can fix (timeouts, 5xx, revoked access, no access, a 404, a token we cannot
 //   read, a database error) leaves it approved for the next run; a revoked grant also marks the token refresh_failed,
 //   like a poll. A 404 stays approved because Google also answers 404 when access to the location is lost; a review
 //   deleted on Google is purged within 30 days (FR-22), which deletes its draft.
+//   Such a reply is tried for RETRY_MS from its first failure after the owner's approval, then marked failed too, so
+//   it goes back to the owner as not posted. A reply we could not even try (the review check failed, access already
+//   lost earlier in the run or in an earlier one) counts as failing: its first time is recorded as
+//   reply_post_blocked. Waiting for an authorization, for the business to be live or for the next batch is not.
 // - Each run stops taking new drafts after POST_BUDGET_MS so a slow Google cannot run the job past its time limit.
 // Audit rows carry IDs and short codes only, never reply text, review text, names or tokens.
-import { and, asc, eq, exists, isNotNull, isNull, notLike, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gte, inArray, isNotNull, isNull, lte, min, notLike, or, sql } from "drizzle-orm";
 import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
 import {
   accountBusinesses,
@@ -40,7 +45,7 @@ import {
   replyDrafts,
   reviews,
 } from "../db/schema";
-import { GoogleReviewsError, type ReplyPoster } from "../google/businessProfile";
+import { GoogleReviewsError, REPLY_REFUSED, type ReplyPoster } from "../google/businessProfile";
 import { decryptRefreshToken } from "../google/tokenCrypto";
 import { MANUAL_REVIEW_PREFIX } from "../operator/manualReviews";
 
@@ -50,8 +55,10 @@ const ACTOR = "system:reply_post";
 // at a location Google refuses (403, revoked) cannot fill the batch and starve every other location.
 export const POST_BATCH = 25;
 export const POST_BUDGET_MS = 60_000; // no new draft is started after this; one call can take about a minute more
-// Google refused this reply itself: retrying cannot help, so the draft leaves the queue.
-const PERMANENT = new Set(["rejected", "invalid_reply", "invalid_review"]);
+export const RETRY_MS = 3 * 24 * 60 * 60 * 1000; // D-21: then the reply goes back to the owner
+export const POST_FAILURE_ACTIONS = ["reply_post_failed", "reply_post_blocked"];
+// Reasons to wait that are not failures. has_reply: the review poll settles the draft.
+const NOT_FAILURES = new Set(["no_authorization", "not_live", "time_budget", "batch_full", "has_reply"]);
 
 export type PostDeps = {
   poster: ReplyPoster;
@@ -64,7 +71,7 @@ export type PostDeps = {
 export type PostOutcome = { draftId: string; code: string };
 export type PostResult = {
   posted: number;
-  failed: PostOutcome[]; // marked failed: will not be posted
+  failed: PostOutcome[]; // marked failed: back in the owner's inbox, not posted unless approved again
   waiting: PostOutcome[]; // still approved: the next run tries again
 };
 
@@ -89,6 +96,70 @@ const authorizedToPost = (db: Pick<Db, "select">) =>
       ),
   );
 
+// Of the replies that could not be posted in this run, records the first failure of each since its approval, and marks
+// failed the ones failing for RETRY_MS. Returns those drafts' IDs.
+async function giveUp(stuck: (PostOutcome & { locationId: string })[], now: Date, db: Db): Promise<Set<string>> {
+  if (!stuck.length) return new Set();
+  const ids = stuck.map((s) => s.draftId);
+  const first = new Map(
+    (
+      await db
+        .select({ id: replyDrafts.id, at: min(auditLog.at) })
+        .from(replyDrafts)
+        .innerJoin(
+          auditLog,
+          and(
+            eq(auditLog.entity, "reply_draft"),
+            eq(auditLog.entityId, replyDrafts.id),
+            inArray(auditLog.action, POST_FAILURE_ACTIONS),
+            gte(auditLog.at, replyDrafts.approvedAt),
+          ),
+        )
+        .where(inArray(replyDrafts.id, ids))
+        .groupBy(replyDrafts.id)
+    ).map((r) => [r.id, r.at!]),
+  );
+  const row = (s: (typeof stuck)[number], action: string) => ({
+    locationId: s.locationId,
+    entity: "reply_draft",
+    entityId: s.draftId,
+    action,
+    actor: ACTOR,
+    detail: `code=${s.code}`,
+    at: now,
+  });
+  const fresh = stuck.filter((s) => !first.has(s.draftId));
+  if (fresh.length) await db.insert(auditLog).values(fresh.map((s) => row(s, "reply_post_blocked")));
+
+  const cutoff = new Date(now.getTime() - RETRY_MS);
+  const old = stuck.filter((s) => (first.get(s.draftId) ?? now) <= cutoff);
+  if (!old.length) return new Set();
+  return db.transaction(async (tx) => {
+    // Still approved, by the same approval: another run may have posted it, or the poll settled it.
+    const returned = await tx
+      .update(replyDrafts)
+      .set({ status: "failed" })
+      .where(
+        and(
+          inArray(
+            replyDrafts.id,
+            old.map((s) => s.draftId),
+          ),
+          eq(replyDrafts.status, "approved"),
+          isNull(replyDrafts.postedAt),
+          lte(replyDrafts.approvedAt, cutoff),
+        ),
+      )
+      .returning({ id: replyDrafts.id });
+    const done = new Set(returned.map((r) => r.id));
+    if (done.size)
+      await tx
+        .insert(auditLog)
+        .values(old.filter((s) => done.has(s.draftId)).map((s) => row(s, "reply_returned_to_owner")));
+    return done;
+  });
+}
+
 export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): Promise<PostResult> {
   const now = deps.now ?? new Date();
   const clock = deps.clock ?? Date.now;
@@ -100,6 +171,7 @@ export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): P
       businessId: businesses.id,
       googleLocationId: locations.googleLocationId,
       tokenId: oauthTokens.id,
+      tokenStatus: oauthTokens.status,
       encrypted: oauthTokens.encryptedRefreshToken,
       authorized: sql<boolean>`${authorizedToPost(db)}`,
     })
@@ -114,7 +186,8 @@ export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): P
         isNotNull(replyDrafts.approvedAt),
         isNull(replyDrafts.postedAt),
         isNotNull(locations.googleLocationId),
-        eq(oauthTokens.status, "active"),
+        // refresh_failed: Google refused our access. Nothing is posted, but the retry limit still runs.
+        inArray(oauthTokens.status, ["active", "refresh_failed"]),
         isNull(oauthTokens.revokedAt),
         eq(businesses.status, "live"),
         notLike(reviews.googleReviewId, `${MANUAL_REVIEW_PREFIX}%`),
@@ -133,12 +206,8 @@ export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): P
       wait("no_authorization");
       continue;
     }
-    if (clock() >= deadline) {
-      wait("time_budget");
-      continue;
-    }
-    if (calls >= POST_BATCH) {
-      wait("batch_full");
+    if (d.tokenStatus !== "active") {
+      wait("token_revoked");
       continue;
     }
     if (deps.skipLocationIds?.has(d.locationId)) {
@@ -148,6 +217,14 @@ export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): P
     const block = blocked.get(d.locationId);
     if (block) {
       wait(block);
+      continue;
+    }
+    if (clock() >= deadline) {
+      wait("time_budget");
+      continue;
+    }
+    if (calls >= POST_BATCH) {
+      wait("batch_full");
       continue;
     }
     const audit = (tx: Db | Tx, action: string, detail: string | null) =>
@@ -227,7 +304,7 @@ export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): P
           );
         } catch (e) {
           const code = e instanceof GoogleReviewsError ? e.code : "error";
-          if (PERMANENT.has(code)) return fail(code);
+          if (REPLY_REFUSED.has(code)) return fail(code);
           // No access to the location (403) fails the same way for its other drafts: skip them this run.
           if (code === "no_access") blocked.set(d.locationId, code);
           if (code === "token_revoked") {
@@ -256,5 +333,14 @@ export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): P
     else if (outcome?.kind === "failed") result.failed.push({ draftId: d.draftId, code: outcome.code });
     else if (outcome) wait(outcome.code);
   }
+
+  const places = new Map(due.map((d) => [d.draftId, d.locationId]));
+  const gaveUp = await giveUp(
+    result.waiting.filter((w) => !NOT_FAILURES.has(w.code)).map((w) => ({ ...w, locationId: places.get(w.draftId)! })),
+    now,
+    db,
+  );
+  result.failed.push(...result.waiting.filter((w) => gaveUp.has(w.draftId)));
+  result.waiting = result.waiting.filter((w) => !gaveUp.has(w.draftId));
   return result;
 }

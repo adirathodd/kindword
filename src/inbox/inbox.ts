@@ -6,7 +6,7 @@ import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import { accountBusinesses, auditLog, businesses, locations, ownerSessions, replyDrafts, reviews } from "../db/schema";
 import { isMissingTable } from "../accounts/accounts";
-import { MAX_REPLY_BYTES } from "../google/businessProfile";
+import { MAX_REPLY_BYTES, REPLY_REFUSED } from "../google/businessProfile";
 import type { OwnerSession } from "./auth";
 
 const HOUR = 60 * 60 * 1000;
@@ -14,9 +14,17 @@ export const OVERDUE_MS = 48 * HOUR; // Flow 3 step 5
 export const POSTED_WINDOW_MS = 30 * 24 * HOUR; // FR-13: replies posted in the last 30 days
 export const MAX_REPLY_CHARS = 4000; // Google caps a reply at 4096 bytes; leave room for multi-byte text
 
+// Drafts the owner has to act on. failed: an approved reply that could not be posted (D-21).
+export const WAITING_FOR_OWNER = ["awaiting_owner", "held", "failed"] as const;
+// A flagged draft needs the owner's confirmation, also when it comes back after a failed post.
+export const needsCare = (d: { status: string; flags: string[] }) =>
+  d.status === "held" || (d.status === "failed" && d.flags.length > 0);
+
 export type InboxItem = {
   draftId: string;
-  status: "awaiting_owner" | "held" | "approved" | "posted";
+  status: "awaiting_owner" | "held" | "approved" | "posted" | "failed";
+  // Why an approved reply came back (status failed, D-21): Google refused it, or we could not post it for 3 days.
+  problem: "refused" | "not_posted" | null;
   rating: number;
   reviewerName: string | null;
   reviewText: string | null;
@@ -83,14 +91,14 @@ export async function inboxContext(session: OwnerSession, db: Db = defaultDb): P
   };
 }
 
-// How many drafts wait for the owner at each location (awaiting approval or held), for the business switcher and the
+// How many drafts wait for the owner at each location (awaiting approval, held or not posted), for the business switcher and the
 // account page. Only counts; callers pass locations the owner's login is linked to.
 export async function waitingCounts(locationIds: string[], db: Db = defaultDb): Promise<Map<string, number>> {
   if (!locationIds.length) return new Map();
   const rows = await db
     .select({ locationId: replyDrafts.locationId, n: sql<number>`count(*)::int` })
     .from(replyDrafts)
-    .where(and(inArray(replyDrafts.locationId, locationIds), inArray(replyDrafts.status, ["awaiting_owner", "held"])))
+    .where(and(inArray(replyDrafts.locationId, locationIds), inArray(replyDrafts.status, WAITING_FOR_OWNER)))
     .groupBy(replyDrafts.locationId);
   return new Map(rows.map((r) => [r.locationId, r.n]));
 }
@@ -110,6 +118,11 @@ export async function listInbox(session: OwnerSession, opts: { now?: Date } = {}
     createdAt: replyDrafts.createdAt,
     approvedAt: replyDrafts.approvedAt,
     postedAt: replyDrafts.postedAt,
+    failure: sql<string | null>`case when ${replyDrafts.status} = 'failed' then (
+      select ${auditLog.detail} from ${auditLog}
+      where ${auditLog.entity} = 'reply_draft' and ${auditLog.entityId} = ${replyDrafts.id}
+        and ${auditLog.action} in ('reply_post_failed', 'reply_post_blocked')
+      order by ${auditLog.at} desc limit 1) end`,
   };
   const base = () =>
     db
@@ -120,7 +133,7 @@ export async function listInbox(session: OwnerSession, opts: { now?: Date } = {}
 
   const [pending, approved, posted] = await Promise.all([
     base()
-      .where(and(here, inArray(replyDrafts.status, ["awaiting_owner", "held"])))
+      .where(and(here, inArray(replyDrafts.status, WAITING_FOR_OWNER)))
       .orderBy(asc(replyDrafts.createdAt)),
     base()
       .where(and(here, eq(replyDrafts.status, "approved")))
@@ -135,8 +148,10 @@ export async function listInbox(session: OwnerSession, opts: { now?: Date } = {}
       )
       .orderBy(desc(replyDrafts.postedAt)),
   ]);
-  const item = (r: (typeof pending)[number]): InboxItem => ({
+  const item = ({ failure, ...r }: (typeof pending)[number]): InboxItem => ({
     ...r,
+    problem:
+      r.status !== "failed" ? null : REPLY_REFUSED.has(failure?.replace("code=", "") ?? "") ? "refused" : "not_posted",
     status: r.status as InboxItem["status"],
     overdue:
       (r.status === "awaiting_owner" || r.status === "held") && now.getTime() - r.createdAt.getTime() >= OVERDUE_MS,
@@ -149,6 +164,8 @@ export async function listInbox(session: OwnerSession, opts: { now?: Date } = {}
 // edit: the text in the reply box is approved (held or not). Unchanged text on a held draft is not an edit, so it
 // needs confirmed, like approve_anyway.
 // reject: the draft is never posted.
+// A failed draft (D-21) takes edit and reject: the reply box holds the text the owner approved, and approving it
+// again, changed or not, sends it to the poster once more. A flagged one needs confirmed again when unchanged.
 export type Decision =
   | { action: "approve" }
   | { action: "approve_anyway"; confirmed: boolean }
@@ -162,8 +179,8 @@ export type DecisionResult =
 const ALLOWED_FROM = {
   approve: ["awaiting_owner"],
   approve_anyway: ["held"],
-  edit: ["awaiting_owner", "held"],
-  reject: ["awaiting_owner", "held"],
+  edit: WAITING_FOR_OWNER,
+  reject: WAITING_FOR_OWNER,
 } as const;
 
 export async function decide(
@@ -189,22 +206,32 @@ export async function decide(
   return db.transaction(async (tx) => {
     // Lock the draft so a double submit or a second tab sees the first decision.
     const [d] = await tx
-      .select({ status: replyDrafts.status, draftText: replyDrafts.draftText, createdAt: replyDrafts.createdAt })
+      .select({
+        status: replyDrafts.status,
+        draftText: replyDrafts.draftText,
+        finalText: replyDrafts.finalText,
+        createdAt: replyDrafts.createdAt,
+        flags: reviews.flags,
+      })
       .from(replyDrafts)
+      .innerJoin(reviews, eq(reviews.id, replyDrafts.reviewId))
       .where(and(eq(replyDrafts.id, draftId), eq(replyDrafts.locationId, session.locationId)))
-      .for("update");
+      .for("update", { of: replyDrafts });
     if (!d) return { ok: false, reason: "not_found" } as const; // includes another location's draft
     if (!(ALLOWED_FROM[decision.action] as readonly string[]).includes(d.status))
       return { ok: false, reason: "not_allowed" } as const;
 
     // A held draft has no one-tap approve (SPEC, AI reply generation: "the owner must edit it or open it and confirm
     // 'Approve anyway'"). Saving the pre-filled reply unchanged is not an edit, so it needs the confirmation too.
-    const unchanged = text !== undefined && text === d.draftText.replace(/\r\n/g, "\n").trim();
-    if (decision.action === "edit" && d.status === "held" && unchanged && !decision.confirmed)
+    const again = d.status === "failed";
+    const shown = again ? (d.finalText ?? d.draftText) : d.draftText; // what the reply box held
+    const flagged = needsCare(d);
+    const unchanged = text !== undefined && text === shown.replace(/\r\n/g, "\n").trim();
+    if (decision.action === "edit" && flagged && unchanged && !decision.confirmed)
       return { ok: false, reason: "needs_confirmation" } as const;
 
     const approving = decision.action !== "reject";
-    const finalText = approving ? (unchanged ? d.draftText : (text ?? d.draftText)) : null;
+    const finalText = approving ? (unchanged ? shown : (text ?? shown)) : null;
     const edited = approving && finalText !== d.draftText;
     await tx
       .update(replyDrafts)
@@ -220,11 +247,12 @@ export async function decide(
       locationId: session.locationId,
       entity: "reply_draft",
       entityId: draftId,
-      action: approving ? "approved" : "rejected",
+      // approved_again: the monthly report counts each reply's first approval and the time it took.
+      action: approving ? (again ? "approved_again" : "approved") : "rejected",
       actor: `owner_session:${session.sessionId}`,
       detail: approving
-        ? `edited=${edited ? "yes" : "no"};minutes=${minutes};flagged=${d.status === "held" ? "yes" : "no"}`
-        : `minutes=${minutes};flagged=${d.status === "held" ? "yes" : "no"}`,
+        ? `edited=${edited ? "yes" : "no"};minutes=${minutes};flagged=${flagged ? "yes" : "no"}`
+        : `minutes=${minutes};flagged=${flagged ? "yes" : "no"}`,
     });
     return { ok: true, status: approving ? "approved" : "rejected", edited } as const;
   });

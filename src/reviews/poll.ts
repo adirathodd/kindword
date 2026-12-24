@@ -198,7 +198,8 @@ async function store(locationId: string, found: GoogleReview[], now: Date, db: D
             and(
               eq(reviews.locationId, locationId),
               inArray(reviews.googleReviewId, answered),
-              eq(replyDrafts.status, "approved"),
+              // failed: it went back to the owner after 3 days of failures (D-21), one of which did reach Google.
+              inArray(replyDrafts.status, ["approved", "failed"]),
               isNull(replyDrafts.postedAt),
               exists(
                 tx
@@ -220,7 +221,7 @@ async function store(locationId: string, found: GoogleReview[], now: Date, db: D
           await tx
             .update(replyDrafts)
             .set({ status: "posted", postedAt: now })
-            .where(and(inArray(replyDrafts.id, ours), eq(replyDrafts.status, "approved")));
+            .where(and(inArray(replyDrafts.id, ours), inArray(replyDrafts.status, ["approved", "failed"])));
           await tx.insert(auditLog).values(
             ours.map((id) => ({
               locationId,
