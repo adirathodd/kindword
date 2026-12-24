@@ -1,11 +1,13 @@
 // Runs against the Postgres in DATABASE_URL. Fake data only: example.test emails, 555-01xx numbers.
 import { and, eq, inArray, like } from "drizzle-orm";
+import Papa from "papaparse";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "../db/client";
 import * as s from "../db/schema";
 import { customerDataSummary, deleteCustomerDataOnRequest } from "./customerData";
 import { customerDataSection } from "./customerDataSection";
+import { EXPORT_COLUMNS, exportCustomerData } from "./customerExport";
 
 const RUN = crypto.randomUUID().slice(0, 8);
 const SESSION = { sessionId: crypto.randomUUID() };
@@ -298,5 +300,146 @@ describe("customerDataSection", () => {
 
   it("escapes the business ID", () => {
     expect(customerDataSection('"><script>', { customers: 2 })).not.toContain('"><script>');
+  });
+});
+
+describe("exportCustomerData (FR-20)", () => {
+  const exported = async (id: string) => {
+    const r = await exportCustomerData(SESSION, id, { confirmed: true });
+    if (!r.ok) throw new Error(r.reason);
+    return { ...r, rows: Papa.parse<Record<string, string>>(r.csv, { header: true }).data };
+  };
+
+  it("has every customer of every location with its visit, request, consent and opt-out, in local time", async () => {
+    const b = await business("offboarded", 2);
+    const a = await customer(b, b.locs[0]);
+    await customer(b, b.locs[1]);
+    const other = await customer(await business("offboarded"));
+    const at = (iso: string) => new Date(iso);
+    await db
+      .update(s.customers)
+      .set({ consentAt: at("2026-06-30T16:00:00Z") })
+      .where(eq(s.customers.id, a.id));
+    await db
+      .update(s.visits)
+      .set({ visitAt: at("2026-07-01T03:30:00Z") })
+      .where(eq(s.visits.id, a.visitId));
+    await db
+      .update(s.reviewRequests)
+      .set({ sentAt: at("2026-07-01T14:00:00Z"), clickedAt: at("2026-07-02T14:05:00Z") })
+      .where(eq(s.reviewRequests.id, a.requestId));
+    await db.insert(s.reviewRequests).values([
+      // A reminder that went out, and an email that failed: only the first is a reminder the customer got.
+      {
+        visitId: a.visitId,
+        scheduledFor: at("2026-07-04T14:00:00Z"),
+        sentAt: at("2026-07-04T14:00:00Z"),
+        channel: "sms",
+        attempt: 2,
+        status: "sent",
+      },
+      {
+        visitId: a.visitId,
+        scheduledFor: at("2026-07-01T13:00:00Z"),
+        sentAt: at("2026-07-01T13:00:00Z"),
+        channel: "email",
+        attempt: 1,
+        status: "failed",
+      },
+    ]);
+    await db.insert(s.suppressionList).values([
+      {
+        locationId: a.locationId,
+        channel: "sms",
+        address: a.phone,
+        source: `custdata-${RUN}`,
+        createdAt: at("2026-07-05T14:00:00Z"),
+      },
+      { locationId: null, channel: "email", address: a.email, source: `custdata-${RUN}` }, // maybe another client's
+    ]);
+
+    const { rows, customers } = await exported(b.id);
+    expect(customers).toBe(2);
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r) => r.email === a.email)).toEqual({
+      location: "Loc 0",
+      name: "Pat Example",
+      phone: a.phone,
+      email: a.email,
+      language: "",
+      consent_method: "signed_estimate",
+      consent_wording_version: "v1",
+      consent_time: "2026-06-30 12:00",
+      evidence_ref: "estimate.pdf",
+      texts_opted_out: "2026-07-05 10:00",
+      emails_opted_out: "",
+      visit_time: "2026-06-30 23:30",
+      request_sent: "2026-07-01 10:00",
+      reminder_sent: "2026-07-04 10:00",
+      link_clicked: "2026-07-02 10:05",
+      time_zone: "America/New_York",
+    });
+    expect(Object.keys(rows[0])).toEqual([...EXPORT_COLUMNS]);
+    expect(rows.map((r) => r.email)).not.toContain(other.email);
+  });
+
+  it("gives a row per visit, and one to a customer with no visit", async () => {
+    const b = await business("offboarded");
+    const a = await customer(b);
+    const none = await customer(b);
+    await db.delete(s.visits).where(eq(s.visits.id, none.visitId));
+    await db.insert(s.visits).values({
+      customerId: a.id,
+      locationId: a.locationId,
+      visitAt: daysAgo(10),
+      source: "csv",
+      externalVisitId: `cd-${RUN}-second`,
+    });
+    const { rows, customers } = await exported(b.id);
+    expect(customers).toBe(2);
+    expect(rows.filter((r) => r.email === a.email)).toHaveLength(2);
+    expect(rows.filter((r) => r.email === none.email).map((r) => r.visit_time)).toEqual([""]);
+  });
+
+  it("makes cells that look like formulas harmless, and leaves phone numbers and accents alone", async () => {
+    const b = await business("offboarded");
+    const c = await customer(b);
+    const names = [
+      '=HYPERLINK("https://evil.example")',
+      "+1+cmd|x",
+      "-2+3",
+      "@SUM(A1)",
+      "  =1+1",
+      'José, "Pepe"\nNuñez',
+    ];
+    for (const name of names) {
+      await db.update(s.customers).set({ name }).where(eq(s.customers.id, c.id));
+      const { rows } = await exported(b.id);
+      expect(rows[0].name).toBe(name.startsWith("José") ? name : `'${name}`);
+      expect(rows[0].phone).toBe(c.phone);
+    }
+  });
+
+  it("audits counts only, and keeps the data", async () => {
+    const b = await business("offboarded");
+    await customer(b);
+    await exported(b.id);
+    const audits = await auditsFor([b.id]);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({ action: "customer_data_exported", detail: "customers=1;rows=1" });
+    expect(await customersOf(b.id)).toHaveLength(1);
+  });
+
+  it("refuses without confirmation, for other statuses, with no customers, and for an unknown business", async () => {
+    const b = await business("offboarded");
+    const run = (id: string, confirmed = true) => exportCustomerData(SESSION, id, { confirmed });
+    expect(await run(b.id)).toEqual({ ok: false, reason: "no_customers" });
+    await customer(b);
+    expect(await run(b.id, false)).toEqual({ ok: false, reason: "needs_confirmation" });
+    const live = await business("live");
+    await customer(live);
+    expect(await run(live.id)).toEqual({ ok: false, reason: "not_offboarded" });
+    for (const id of [crypto.randomUUID(), "nope"]) expect(await run(id)).toEqual({ ok: false, reason: "no_business" });
+    expect(await auditsFor([b.id, live.id])).toEqual([]);
   });
 });
