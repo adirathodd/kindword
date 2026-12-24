@@ -46,7 +46,12 @@ const normalize = (ch: Channel, address: string) =>
   ch === "sms" ? (normalizePhone(address) ?? address) : address.trim().toLowerCase();
 
 // Called before every send: true if the address is suppressed at this location or platform-wide.
-export async function isSuppressed(locationId: string, ch: Channel, address: string, db: Db = defaultDb) {
+export async function isSuppressed(
+  locationId: string,
+  ch: Channel,
+  address: string,
+  db: Pick<Db, "select"> = defaultDb,
+) {
   const [row] = await db
     .select({ id: suppressionList.id })
     .from(suppressionList)

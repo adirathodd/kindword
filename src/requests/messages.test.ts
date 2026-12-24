@@ -68,6 +68,18 @@ describe("review request email (FR-6, CAN-SPAM)", () => {
     expect(html).not.toContain("<Pipes>");
   });
 
+  it("marks a test to the owner in the subject and above the unchanged message, and nothing else (Flow 1 step 4)", () => {
+    const real = reviewEmail(args);
+    const m = reviewEmail({ ...args, test: true });
+    expect(m.subject).toBe(`[Test] ${real.subject}`);
+    expect(m.text).toMatch(/^This is a test from Kindword/);
+    expect(m.text.endsWith(real.text)).toBe(true);
+    expect(m.html).toContain("sent to you as the owner of Bob&#39;s &lt;Pipes&gt; &amp; Co");
+    expect(m.html).not.toContain("<Pipes>");
+    expect(m.headers).toEqual(real.headers);
+    for (const part of [real.subject, real.text, real.html]) expect(part).not.toMatch(/\[Test\]|This is a test/);
+  });
+
   it("writes Spanish when asked", () => {
     const m = reviewEmail({ ...args, lang: "es" });
     expect(m.subject).toMatch(/reseña/);

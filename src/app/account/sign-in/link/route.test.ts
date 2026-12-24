@@ -336,7 +336,11 @@ describe("inbox sign-out: emailed link versus opened from the account", () => {
   it("an inbox opened from the account also signs out of the account on this device", async () => {
     const { businessId, locations } = await business("acctopen@link.example.test", ["Main"]);
     const accountId = await withAccount(businessId, "acctopen@link.example.test");
-    const opened = await openInbox({ sessionId: "unused", accountId, businessId }, locations[0].id);
+    const [acct] = await db
+      .insert(s.accountSessions)
+      .values({ accountId, sessionTokenHash: crypto.randomUUID(), expiresAt: new Date(Date.now() + 60_000) })
+      .returning();
+    const opened = await openInbox({ sessionId: acct.id, accountId, businessId }, locations[0].id);
     const [sess] = await db.select().from(s.ownerSessions).where(eq(s.ownerSessions.locationId, locations[0].id));
     expect(sess.accountId).toBe(accountId);
     expect(sess.openedFromAccount).toBe(true);

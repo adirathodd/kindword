@@ -16,7 +16,7 @@ const GO_LIVE_CHECKLIST = [
   "The owner's signed consent attestation is on file, and the opt-in, SMS terms and privacy pages are published.",
   "The business's 10DLC brand and campaign are approved, or you have agreed with the owner to start by email only until they are.",
   "The owner's Google Business Profile is connected, or the manual fallback is set up.",
-  "A first customer list is loaded, a test request reached the owner's own phone and email, and the owner can sign in.",
+  "A first customer list is loaded, a test request reached the owner's own email (Send a test request, under Locations) and phone (Kindword cannot send the test text yet), and the owner can sign in.",
 ];
 
 const MOVE: Record<string, { title: string; text: string; button: string; primary: boolean }> = {

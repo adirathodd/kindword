@@ -55,6 +55,11 @@ const UNSUBSCRIBE: Record<Lang, string> = { en: "Unsubscribe", es: "Cancelar sus
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
+// Flow 1 step 4: the note on top of a test request, which goes to the owner and never to a customer. English, like
+// every owner email.
+const testNote = (b: string) =>
+  `This is a test from Kindword, sent to you as the owner of ${b}. Your customers get the message below without this note. Check that the link opens your Google review page, but don't review your own business: Google does not allow it. The unsubscribe link is real: using it stops review requests, tests included, to this address, not your other Kindword emails.`;
+
 // CAN-SPAM (SPEC Compliance, FR-6): accurate sender, physical postal address and a working opt-out in every email.
 export function reviewEmail(args: {
   lang: Lang;
@@ -64,12 +69,15 @@ export function reviewEmail(args: {
   link: string;
   unsubscribeUrl: string;
   postalAddress: string;
+  test?: boolean; // a test request to the owner: "[Test]" in the subject and a note above the same message
 }): EmailMessage {
   const { lang, attempt, business, link, unsubscribeUrl, postalAddress } = args;
   const t = EMAIL[lang];
   const intro = t.intro[attempt](business);
   const footer = `${t.footer} ${business}.`;
+  const note = args.test ? testNote(business) : null;
   const text = [
+    ...(note ? [note, "", "--", ""] : []),
     intro,
     "",
     `${t.button}: ${link}`,
@@ -80,7 +88,7 @@ export function reviewEmail(args: {
     postalAddress,
   ].join("\n");
   const html = `<!doctype html><html lang="${lang}"><body style="font-family:sans-serif;line-height:1.5">
-<p>${esc(intro)}</p>
+${note ? `<p>${esc(note)}</p>\n<hr>\n` : ""}<p>${esc(intro)}</p>
 <p><a href="${esc(link)}">${esc(t.button)}</a></p>
 <hr>
 <p style="font-size:12px;color:#555">${esc(footer)}<br>
@@ -90,7 +98,7 @@ ${esc(postalAddress)}</p>
   return {
     to: args.to,
     fromName: business,
-    subject: t.subject(business),
+    subject: `${args.test ? "[Test] " : ""}${t.subject(business)}`,
     text,
     html,
     // RFC 8058 one-click unsubscribe: mail clients POST to the URL; our route handles that POST.
