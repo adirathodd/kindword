@@ -17,6 +17,7 @@ const GO_LIVE_CHECKLIST = [
   "The owner's signed consent attestation is recorded here (Kindword checks this one if a location has a texting number), and the opt-in, SMS terms and privacy pages are published.",
   "The business's 10DLC brand and campaign are approved, or you have agreed with the owner to start by email only until they are.",
   "The owner's Google Business Profile is connected, or the manual fallback is set up.",
+  "The written authorization to reply on Google is on record: the owner signed up here and confirmed their email, or a login is linked with its reference. A login can't be linked after the switch, and without one no reply can be posted.",
   "A first customer list is loaded, a test request reached the owner's own email (Send a test request, under Locations) and phone (Kindword cannot send the test text yet), and the owner can sign in.",
 ];
 

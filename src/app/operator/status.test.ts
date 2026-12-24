@@ -100,6 +100,7 @@ describe("operator status actions", () => {
     expect(before.body).toContain(`action="/operator/businesses/${id}/status"`);
     expect(before.body).toContain("Switch to live");
     expect(before.body).toContain("10DLC brand and campaign are approved");
+    expect(before.body).toContain("The written authorization to reply on Google is on record");
     expect(before.body).not.toContain("Pause business");
     const r = await status.POST(post({ from: "onboarding", to: "live" }, { cookie }), ctx({ id }));
     expect(r.status).toBe(303);

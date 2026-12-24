@@ -148,4 +148,4 @@ Re-read before each post (2026-12-24, D-21) changed, in `docs/SPEC.md`: the **Im
 
 Status safeguards (2026-12-24) changed, in `docs/SPEC.md`: the **Implementation status** row FR-1 (going live, offboarding), and the **Operator status changes** and **Operator revoke of owner sign-ins** items under **Decisions needed** (all three changes built). Copy all three into the Claude Doc.
 
-Authorization and daily email for posting by hand (2026-12-24) changed, in `docs/SPEC.md`: the **Implementation status** rows FR-15 (the authorization check and the email) and FR-19 (the email's audit row), and the **Posting replies by hand** item under **Decisions needed** (both changes built). Copy all three into the Claude Doc.
+Authorization and daily email for posting by hand (2026-12-24) changed, in `docs/SPEC.md`: the **Implementation status** rows FR-15 (the authorization check and the email) and FR-19 (the email's audit row), and the **Posting replies by hand** and **Written authorization to post (D-20)** items under **Decisions needed** (both changes built). Copy all four into the Claude Doc.
