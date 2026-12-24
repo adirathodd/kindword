@@ -10,12 +10,12 @@
     "status": "complete_with_documented_unresolved_issues",
     "end_sha": "3f44e58bc6d8dca6f92ac4b6c0d3d910e2b5f2c6",
     "fix_prs": [],
-    "record_note": "Its record is in open PR #200, not on main (and the one before it in #195). This record replaces both, keeps their results under previous_audit_records, and carries #200's test, so #195 and #200 can be closed."
+    "record_note": "Its record merged as #200 (1e15860) while this audit was finishing. The one before it is still in open PR #195; its results are under previous_audit_records, so #195 can be closed."
   },
   "baseline": {
     "sha": "3f44e58bc6d8dca6f92ac4b6c0d3d910e2b5f2c6",
     "inferred": false,
-    "reasoning": "next_audit_starts_after of audit-2026-12-24-03 (read from the branch of open PR #200)"
+    "reasoning": "next_audit_starts_after of audit-2026-12-24-03 (record merged as #200)"
   },
   "end_sha": "04d401ff2b02a6ad38e610e31715d0b37eaafefc",
   "end_sha_note": "origin/main was f64a20f at the start; #204 (04d401f) merged during the audit and was included because it fixes F-197-1. 7 squash commits, linear.",
@@ -23,7 +23,10 @@
     "file": "docs/SPEC.md",
     "note": "Status rows and decision notes changed in the audited PRs. Claude Doc not read or written. This audit does not edit the SPEC."
   },
-  "not_in_scope": ["open, unmerged PRs #195, #196, #200, #205: next cycle if merged"],
+  "not_in_scope": [
+    "#200 (1e15860, the previous audit's record and one test), merged after this audit's end commit: next cycle",
+    "open, unmerged PRs #195, #196, #205: next cycle if merged"
+  ],
   "direct_commits_outside_prs": [],
   "in_scope": [
     {
@@ -351,8 +354,7 @@
     }
   ],
   "tests_added": [
-    "src/operator/customerDeletion.test.ts: 'a repeat submit writes nothing when only one of the customer's addresses was entered' (#206)",
-    "carried from #200: src/reviews/post.test.ts: 'keeps running out during a pause once it has failed: goes back at the next failure, not while paused'"
+    "src/operator/customerDeletion.test.ts: 'a repeat submit writes nothing when only one of the customer's addresses was entered' (#206)"
   ],
   "validation": {
     "environment": "local Postgres 16 (CI uses 17); Node 24 via npx; 4 shards, one database each",
@@ -367,12 +369,18 @@
       "drizzle_kit_generate": "no schema changes",
       "regression_fails_without_fix": "1 test"
     },
-    "fix_206_on_04d401f": { "vitest": "1268/1268" },
-    "main_04d401f_plus_this_record": { "format_check": "pass", "lint": "pass", "vitest": "1268/1268" },
+    "fix_206_on_04d401f": {
+      "vitest": "1268/1268"
+    },
+    "main_04d401f_plus_this_record": {
+      "format_check": "pass",
+      "lint": "pass",
+      "vitest": "1268/1268"
+    },
     "combined_206_204_200": {
       "merge": "clean",
       "vitest": "1269/1269",
-      "note": "same app code as main 04d401f plus #206 plus this record's test"
+      "note": "same app and test code as main 1e15860 plus #206"
     },
     "not_run": "no live Google, Twilio or Resend call; no browser check; Vercel project and production not inspected"
   },
