@@ -154,6 +154,8 @@ Failed reply posts (2026-12-24, D-21) changed, in `docs/SPEC.md`: the **Implemen
 
 Re-read before each post (2026-12-24, D-21) changed, in `docs/SPEC.md`: the **Implementation status** row FR-15, the Google OAuth provider note under Integrations (the GET of one review is built) and the D-21 item under **Decisions needed** (all built). Copy all three into the Claude Doc.
 
+Texting registration page (2026-12-24, FR-23, Flow 1 step 2) changed, in `docs/SPEC.md`: the **Implementation status** row FR-1 only (a sentence before "The business form also sets the owner's name and email"). Copy it into the Claude Doc.
+
 Status safeguards (2026-12-24) changed, in `docs/SPEC.md`: the **Implementation status** row FR-1 (going live, offboarding), and the **Operator status changes** and **Operator revoke of owner sign-ins** items under **Decisions needed** (all three changes built). Copy all three into the Claude Doc.
 
 Owner decisions of 2026-12-24, in `docs/SPEC.md`: the **Proposed success metrics** table (Overview) row "Time from new review to draft ready" (now under 90 minutes) and the item "Draft-ready target with hourly review checks" (now decided, no longer open); the **Implementation status** row FR-15 and the D-21 item under **Decisions needed** (the 3 days keep running during a pause; the #192 fixes). Copy all four into the Claude Doc.

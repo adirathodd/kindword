@@ -11,6 +11,7 @@ import * as settings from "./account/settings/route";
 import * as draft from "./inbox/drafts/[id]/route";
 import * as inbox from "./inbox/route";
 import * as location from "./operator/businesses/[id]/locations/[locationId]/route";
+import * as textingRegistration from "./operator/businesses/[id]/locations/[locationId]/texting-registration/route";
 import * as locations from "./operator/businesses/[id]/locations/route";
 import * as logins from "./operator/businesses/[id]/logins/route";
 import * as business from "./operator/businesses/[id]/route";
@@ -55,6 +56,7 @@ const OPERATOR: [string, string, Handler][] = [
   ["POST", "/operator/businesses/[id]", business.POST as Handler],
   ["POST", "/operator/businesses/[id]/locations", locations.POST as Handler],
   ["POST", "/operator/businesses/[id]/locations/[locationId]", location.POST as Handler],
+  ["GET", "/operator/businesses/[id]/locations/[locationId]/texting-registration", textingRegistration.GET as Handler],
   ["POST", "/operator/businesses/[id]/logins", logins.POST as Handler],
 ];
 
