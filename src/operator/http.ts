@@ -150,7 +150,7 @@ const STATUS: Record<string, string> = {
   paused: "Paused",
   offboarded: "Offboarded",
 };
-const statusChip = (status: string) => chip(STATUS[status] ?? status);
+export const statusChip = (status: string) => chip(STATUS[status] ?? status);
 const verticalLabel = (id: string) => VERTICALS.find((v) => v.id === id)?.label ?? id;
 const languageLabels = (ids: string[]) => ids.map((id) => LANGUAGES.find((l) => l.id === id)?.label ?? id).join(", ");
 const emails = (list: string[], empty: string) =>
@@ -163,7 +163,7 @@ export const businessListPage = (
   page(
     200,
     "Businesses",
-    `<p><a href="/operator/businesses/new">Add a business</a></p>${
+    `<p><a href="/operator/dashboard">Dashboard</a> · <a href="/operator/businesses/new">Add a business</a></p>${
       rows.length
         ? rows
             .map(

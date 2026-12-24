@@ -1,0 +1,104 @@
+// The operator dashboard page (SPEC FR-18): problems first, then the scheduled jobs, then each business's queue and
+// send counts. Same page rules as the rest of the operator area (src/operator/http.ts, docs/BRAND.md): no scripts,
+// every value escaped, built from the shared components. Read-only: it has no forms except Sign out.
+import { backLink, chip, table, topLine } from "../ui/components";
+import { escapeHtml as e } from "../ui/escape";
+import { html } from "../ui/page";
+import { PROBLEM_DAYS, type Dashboard, type DashboardJob, type DashboardLocation, type SendCounts } from "./dashboard";
+import { statusChip } from "./http";
+
+// The operator's own time (New Jersey), named on the page.
+const when = (d: Date) =>
+  new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "America/New_York" }).format(d);
+
+const JOB_LABEL: Record<string, string> = {
+  "sheet-intake": "Read Google Sheets",
+  "review-requests": "Send review requests",
+  reviews: "Check Google reviews",
+  "operator-alerts": "Operator alerts",
+  "optout-confirmations": "Opt-out confirmations",
+  "owner-digest": "Daily digest",
+  "monthly-report": "Monthly report",
+  purge: "Data deletion",
+};
+
+const jobState = (j: DashboardJob) =>
+  [
+    j.state === "never"
+      ? chip("Never run", "care")
+      : j.state === "late"
+        ? chip("Late", "late")
+        : j.lastResult === "failed"
+          ? chip("Last run failed", "care")
+          : chip("OK", "ok"),
+    j.gaveUpAt ? `${chip("Gave up", "care")} ${e(`after every retry failed, ${when(j.gaveUpAt)}`)}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+const jobsTable = (jobs: DashboardJob[]) =>
+  table(
+    "Scheduled jobs",
+    ["Job", "Last run", "State"],
+    jobs.map((j) => [e(JOB_LABEL[j.name] ?? j.name), j.lastRunAt ? e(when(j.lastRunAt)) : "None", jobState(j)]),
+  );
+
+const COUNTS: [keyof SendCounts, string][] = [
+  ["requests", "Requests sent"],
+  ["reminders", "Reminders sent"],
+  ["texts", "Sent by text"],
+  ["emails", "Sent by email"],
+  ["clicks", "Link clicks"],
+  ["optOuts", "Opt-outs"],
+];
+const num = (n: number) => `<span class="num">${n}</span>`;
+
+function locationBlock(l: DashboardLocation) {
+  const q = l.queue;
+  const row = (label: string, value: string) => `<dt>${label}</dt><dd>${value}</dd>`;
+  return `<h4>${e(l.name)}</h4><dl>${row(
+    "Review requests waiting to send",
+    `${num(q.scheduled)}${q.due ? e(` (${q.due} due now, the oldest since ${when(q.oldestDue!)})`) : ""}`,
+  )}${row(
+    "Reply drafts waiting for the owner",
+    `${num(q.draftsWaiting)}${q.draftsOverdue ? ` ${chip(`${q.draftsOverdue} overdue`, "late")}` : ""}`,
+  )}${row("Approved replies not yet on Google", num(q.repliesApproved))}${
+    l.sheet
+      ? row(
+          "Google Sheet last read",
+          `${l.sheet.lastReadAt ? e(when(l.sheet.lastReadAt)) : chip("Not read yet", "care")}${l.sheet.late ? ` ${chip("Late", "late")}` : ""}`,
+        )
+      : ""
+  }</dl>${table(
+    `Sent at ${l.name}`,
+    ["", "Last 7 days", "Last 30 days"],
+    COUNTS.map(([k, label]) => [e(label), num(l.sent.days7[k]), num(l.sent.days30[k])]),
+  )}`;
+}
+
+export function dashboardPage(d: Dashboard) {
+  const problems = d.problems.length
+    ? d.problems
+        .map(
+          (p) => `<article><h3>${e(p.title)}</h3><ul>${p.items.map((i) => `<li>${e(i)}</li>`).join("")}</ul></article>`,
+        )
+        .join("")
+    : `<p class="empty">No problems in the last ${PROBLEM_DAYS} days.</p>`;
+  const businesses = d.businesses.length
+    ? d.businesses
+        .map(
+          (b) =>
+            `<article><h3><a class="name" href="/operator/businesses/${e(b.id)}">${e(b.name)}</a> ${statusChip(b.status)}</h3>${
+              b.locations.map(locationBlock).join("") || '<p class="empty">No location yet.</p>'
+            }</article>`,
+        )
+        .join("")
+    : '<p class="empty">No businesses yet.</p>';
+  return html(
+    200,
+    "Dashboard",
+    `<p class="meta">As of ${e(when(d.now))}. Times are Eastern. Problems cover the last ${PROBLEM_DAYS} days and anything still wrong now.</p><h2>Problems</h2>${problems}<h2>Scheduled jobs</h2>${jobsTable(d.jobs)}<h2>Businesses</h2>${businesses}`,
+    {},
+    { top: topLine(backLink("/operator", "Back to businesses"), "/operator/sign-out") },
+  );
+}
