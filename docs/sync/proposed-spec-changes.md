@@ -145,3 +145,5 @@ Owner email authorization reference, code (2026-12-24, D-22) changed, in `docs/S
 Failed reply posts (2026-12-24, D-21) changed, in `docs/SPEC.md`: the **Implementation status** rows FR-15 (what happens to a reply that cannot be posted) and FR-18 (unposted replies on the dashboard), and the D-21 item under **Decisions needed** (built, except re-reading the review before each post). Copy all three into the Claude Doc.
 
 Re-read before each post (2026-12-24, D-21) changed, in `docs/SPEC.md`: the **Implementation status** row FR-15, the Google OAuth provider note under Integrations (the GET of one review is built) and the D-21 item under **Decisions needed** (all built). Copy all three into the Claude Doc.
+
+Status safeguards (2026-12-24) changed, in `docs/SPEC.md`: the **Implementation status** row FR-1 (going live, offboarding), and the **Operator status changes** and **Operator revoke of owner sign-ins** items under **Decisions needed** (all three changes built). Copy all three into the Claude Doc.

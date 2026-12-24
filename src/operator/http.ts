@@ -361,6 +361,7 @@ function loginsSection(
 
 export type BusinessView = {
   id: string;
+  name: string;
   status: string;
   ownerEmailAuthorizationRef: string | null;
   logins: string[];
