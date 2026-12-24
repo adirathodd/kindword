@@ -388,6 +388,28 @@ export const customerDataExports = pgTable(
   ],
 );
 
+// Each time the operator deleted an offboarded business's customer data because the business asked (FR-20, owner
+// 2026-12-23): the date it asked and who asked. Not in audit_log because of the name. Deleted with the business.
+export const customerDataDeletions = pgTable(
+  "customer_data_deletions",
+  {
+    id: id(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    requestedOn: date("requested_on", { mode: "string" }).notNull(), // the calendar date, YYYY-MM-DD
+    requestedBy: text("requested_by").notNull(),
+    recordedAt: ts("recorded_at").notNull().defaultNow(), // when the operator started the deletion
+  },
+  (t) => [
+    index().on(t.businessId),
+    check(
+      "deletion_requested_by_plain_text",
+      sql`char_length(${t.requestedBy}) between 1 and 200 and ${t.requestedBy} = btrim(${t.requestedBy}) and ${t.requestedBy} !~ '[[:cntrl:]]'`,
+    ),
+  ],
+);
+
 // Append-only; no FK so rows survive business deletion (IDs and actions only).
 export const auditLog = pgTable(
   "audit_log",
