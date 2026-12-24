@@ -1,6 +1,12 @@
 // One business (SPEC FR-1): edit its details, its locations, and add locations (a self-serve sign-up has none).
 import { redirect } from "../../../../ui/page";
-import { getBusiness, parseBusinessInput, updateBusiness } from "../../../../operator/businesses";
+import {
+  getBusiness,
+  OWNER_EMAIL_REF_NEEDED,
+  OwnerEmailReferenceNeeded,
+  parseBusinessInput,
+  updateBusiness,
+} from "../../../../operator/businesses";
 import {
   bizValues,
   businessPage,
@@ -38,7 +44,14 @@ export async function POST(req: Request, ctx: RouteContext<"/operator/businesses
     const f = await formFields(req);
     const input = parseBusinessInput(f);
     if (!input.ok) return businessPage(b, bizValues(null, f), { businessErrors: input.errors });
-    if (!(await updateBusiness(session, id, input.value))) return notFound();
+    try {
+      if (!(await updateBusiness(session, id, input.value))) return notFound();
+    } catch (err) {
+      if (!(err instanceof OwnerEmailReferenceNeeded)) throw err;
+      return businessPage(b, bizValues(null, f), {
+        businessErrors: { ownerEmailAuthorizationRef: OWNER_EMAIL_REF_NEEDED },
+      });
+    }
     return redirect(`/operator/businesses/${id}?saved=business`);
   });
 }

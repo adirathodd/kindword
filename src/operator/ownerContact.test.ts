@@ -13,6 +13,7 @@ import { recipients } from "../notifications/ownerEmails";
 import {
   createBusinessWithLocation,
   getBusiness,
+  OwnerEmailReferenceNeeded,
   parseBusinessInput,
   updateBusiness,
   type BusinessInput,
@@ -30,9 +31,10 @@ const BIZ: BusinessInput = {
   toneNotes: null,
   approvedFacts: null,
 };
+const REF = { ownerEmailAuthorizationRef: "DOC-1" }; // the signed document naming the address (D-22)
 const LOC = { name: "Hoboken", reviewLink: "https://g.page/r/oc/review", timezone: "America/New_York" };
 async function create(over: Partial<BusinessInput> = {}) {
-  const r = await createBusinessWithLocation(SESSION, { ...BIZ, ...over }, LOC);
+  const r = await createBusinessWithLocation(SESSION, { ...BIZ, ...(over.ownerEmail ? REF : {}), ...over }, LOC);
   businessIds.push(r.businessId);
   return r;
 }
@@ -115,10 +117,79 @@ describe("an owner the operator set up", () => {
   it("audits the changed field names only, never the name or address", async () => {
     const r = await create();
     const ownerEmail = mail("audit");
-    await updateBusiness(SESSION, r.businessId, { ...BIZ, ownerName: "Sam Secret", ownerEmail });
+    await updateBusiness(SESSION, r.businessId, {
+      ...BIZ,
+      ownerName: "Sam Secret",
+      ownerEmail,
+      ownerEmailAuthorizationRef: "SECRET-DOC",
+    });
     const [a] = await audits(r.businessId, "updated");
-    expect(a.detail).toBe("fields=ownerName,ownerEmail");
-    expect(JSON.stringify(a)).not.toMatch(/Secret|@/);
+    expect(a.detail).toBe("fields=ownerName,ownerEmail,ownerEmailAuthorizationRef");
+    expect(JSON.stringify(a)).not.toMatch(/Secret|@/i);
+  });
+});
+
+describe("the authorization reference for an owner email (D-22)", () => {
+  const stored = async (id: string) => {
+    const b = (await getBusiness(id))!;
+    return [b.ownerEmail, b.ownerEmailAuthorizationRef];
+  };
+
+  it("reads the reference trimmed, leaves an empty one out, and refuses control characters and overlong text", () => {
+    const ref = (ownerEmailAuthorizationRef: string, ownerEmail = "pat@example.test") =>
+      parse({ ownerEmail, ownerEmailAuthorizationRef });
+    expect(ref(" DOC-9 ")).toMatchObject({ ok: true, value: { ownerEmailAuthorizationRef: "DOC-9" } });
+    for (const r of [ref("  "), ref("DOC-9", "")]) expect(r.ok && "ownerEmailAuthorizationRef" in r.value).toBe(false);
+    for (const bad of ["D\n9", "x".repeat(201)]) {
+      const r = ref(bad);
+      expect(r.ok ? [] : Object.keys(r.errors)).toEqual(["ownerEmailAuthorizationRef"]);
+    }
+  });
+
+  it("is needed to set or change the address; without it nothing is saved and nobody is signed out", async () => {
+    const name = `No Ref ${randomUUID()}`;
+    await expect(
+      createBusinessWithLocation(SESSION, { ...BIZ, name, ownerEmail: mail("new") }, LOC),
+    ).rejects.toBeInstanceOf(OwnerEmailReferenceNeeded);
+    expect(await db.select().from(s.businesses).where(eq(s.businesses.name, name))).toEqual([]);
+
+    const ownerEmail = mail("kept");
+    const r = await create({ ownerEmail });
+    const session = await signIn(r.locationId);
+    await expect(
+      updateBusiness(SESSION, r.businessId, { ...BIZ, name: "Not saved", ownerEmail: mail("other") }),
+    ).rejects.toBeInstanceOf(OwnerEmailReferenceNeeded);
+    expect(await getBusiness(r.businessId)).toMatchObject({ name: BIZ.name, ownerEmail });
+    expect(await getOwnerSession(session)).not.toBeNull();
+    expect(await audits(r.businessId, "updated")).toEqual([]);
+
+    const none = await create();
+    await expect(
+      updateBusiness(SESSION, none.businessId, { ...BIZ, ownerEmail: mail("first") }),
+    ).rejects.toBeInstanceOf(OwnerEmailReferenceNeeded);
+  });
+
+  it("stays with an unchanged address, is replaced with a new one, and goes when the address is cleared", async () => {
+    const ownerEmail = mail("ref");
+    const r = await create({ ownerEmail });
+    const save = (over: Partial<BusinessInput>) => updateBusiness(SESSION, r.businessId, { ...BIZ, ...over });
+    await save({ ownerEmail, name: "Renamed" });
+    expect(await stored(r.businessId)).toEqual([ownerEmail, "DOC-1"]);
+    await save({ ownerEmail, ownerEmailAuthorizationRef: "DOC-2" });
+    expect(await stored(r.businessId)).toEqual([ownerEmail, "DOC-2"]);
+    const next = mail("next");
+    await save({ ownerEmail: next, ownerEmailAuthorizationRef: "DOC-3" });
+    expect(await stored(r.businessId)).toEqual([next, "DOC-3"]);
+    await save({ ownerEmail: null });
+    expect(await stored(r.businessId)).toEqual([null, null]);
+  });
+
+  it("is not asked for when a self-serve sign-up's own address is saved unchanged", async () => {
+    const ownerEmail = mail("signup");
+    const r = await create();
+    await db.update(s.businesses).set({ ownerEmail }).where(eq(s.businesses.id, r.businessId));
+    expect(await updateBusiness(SESSION, r.businessId, { ...BIZ, name: "Renamed", ownerEmail })).toBe(true);
+    expect(await stored(r.businessId)).toEqual([ownerEmail, null]);
   });
 });
 
@@ -131,7 +202,7 @@ describe("changing the owner email", () => {
     const unused = (await createSignInLink(r.locationId, { baseUrl: BASE })).url.split("/").pop()!;
 
     const ownerEmail = mail("new");
-    expect(await updateBusiness(SESSION, r.businessId, { ...BIZ, ownerEmail })).toBe(true);
+    expect(await updateBusiness(SESSION, r.businessId, { ...BIZ, ...REF, ownerEmail })).toBe(true);
     expect((await recipients(db, [r.locationId]))[0].ownerEmail).toBe(ownerEmail);
     expect(await getOwnerSession(oldSession)).toBeNull();
     expect(await redeemSignInToken(unused)).toBeNull();

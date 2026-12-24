@@ -4,6 +4,7 @@
 // the shared components (src/ui/components.ts).
 import { inboxBaseUrl } from "../inbox/auth";
 import { escapeHtml as e } from "../ui/escape";
+import { AUTHORIZATION_REF_MAX } from "../accounts/accounts";
 import { notAllowed } from "../accounts/http";
 import { cookieHeader, readCookie, sameOrigin } from "../web/request";
 import {
@@ -186,6 +187,7 @@ type BizValues = {
   approvedFacts: string;
   ownerName: string;
   ownerEmail: string;
+  ownerEmailAuthorizationRef: string; // what was typed; the stored one is shown in the hint, never prefilled
 };
 type LocValues = { name: string; reviewLink: string; timezone: string };
 type Errors<T> = Partial<Record<keyof T, string>>;
@@ -200,6 +202,7 @@ export const bizValues = (b?: Partial<BusinessInput> | null, f?: Fields): BizVal
         approvedFacts: f.get("approvedFacts"),
         ownerName: f.get("ownerName"),
         ownerEmail: f.get("ownerEmail"),
+        ownerEmailAuthorizationRef: f.get("ownerEmailAuthorizationRef"),
       }
     : {
         name: b?.name ?? "",
@@ -209,6 +212,7 @@ export const bizValues = (b?: Partial<BusinessInput> | null, f?: Fields): BizVal
         approvedFacts: b?.approvedFacts ?? "",
         ownerName: b?.ownerName ?? "",
         ownerEmail: b?.ownerEmail ?? "",
+        ownerEmailAuthorizationRef: "",
       };
 export const locValues = (l?: Partial<LocationInput> | null, f?: Fields): LocValues =>
   f
@@ -233,7 +237,7 @@ const timeZoneSelect = (name: string, value: string) => (attrs: string) => {
     .join("")}</select>`;
 };
 
-function businessFields(v: BizValues, errors: Errors<BusinessInput> = {}) {
+function businessFields(v: BizValues, errors: Errors<BusinessInput> = {}, refOnFile: string | null = null) {
   const options = VERTICALS.map(
     (x) => `<option value="${x.id}"${x.id === v.vertical ? " selected" : ""}>${e(x.label)}</option>`,
   ).join("");
@@ -273,6 +277,20 @@ function businessFields(v: BizValues, errors: Errors<BusinessInput> = {}) {
     {
       hint: "The daily digest, low-rating emails, monthly report and emailed sign-in links go here. Whoever reads this inbox can approve replies, so use a person the business has authorized. Left empty, none of these are sent. Changing it signs out anyone who signed in with a link sent to the old address; an owner login keeps its access.",
       error: errors.ownerEmail,
+    },
+  )}${field(
+    "b-ownerEmailAuthorizationRef",
+    "Authorization reference for the owner email",
+    textInput(
+      "ownerEmailAuthorizationRef",
+      v.ownerEmailAuthorizationRef,
+      ` maxlength="${AUTHORIZATION_REF_MAX}" autocomplete="off"`,
+    ),
+    {
+      hint: `The ID of the signed document that names this address. Needed when you add or change the owner email.${
+        refOnFile ? ` On file now: ${refOnFile}. Leave this empty to keep it.` : ""
+      }`,
+      error: errors.ownerEmailAuthorizationRef,
     },
   )}`;
 }
@@ -344,6 +362,7 @@ function loginsSection(
 export type BusinessView = {
   id: string;
   status: string;
+  ownerEmailAuthorizationRef: string | null;
   logins: string[];
   signIns: OwnerSignIns;
   locations: { id: string; name: string; reviewLink: string; timezone: string }[];
@@ -360,7 +379,10 @@ function readOnlyBusiness(b: BusinessView, biz: BizValues) {
   )}${row("Languages", languageLabels(biz.languages))}${row("Tone notes", biz.toneNotes)}${row(
     "Approved facts",
     biz.approvedFacts,
-  )}${row("Owner name", biz.ownerName)}${row("Owner email", biz.ownerEmail)}</dl></article><h2>Locations</h2>${
+  )}${row("Owner name", biz.ownerName)}${row("Owner email", biz.ownerEmail)}${row(
+    "Authorization reference for the owner email",
+    b.ownerEmailAuthorizationRef ?? "",
+  )}</dl></article><h2>Locations</h2>${
     b.locations
       .map(
         (l) =>
@@ -425,6 +447,7 @@ export const businessPage = (
     }<p>${statusChip(b.status)}</p>${repliesWaitingLine(opts.repliesWaiting ?? [])}<form method="post" action="/operator/businesses/${e(b.id)}">${businessFields(
       biz,
       opts.businessErrors,
+      b.ownerEmailAuthorizationRef,
     )}<button type="submit" class="primary">Save business</button></form><h2>Locations</h2>${
       locs || '<p class="empty">No locations yet. Add one to finish setup.</p>'
     }<h2>Add a location</h2><form method="post" action="/operator/businesses/${e(b.id)}/locations">${locationFields(

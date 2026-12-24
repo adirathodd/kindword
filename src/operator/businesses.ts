@@ -6,7 +6,7 @@
 // Every function takes the operator session (src/operator/auth.ts); audit rows carry IDs and field names only.
 import { and, asc, count, eq, gt, inArray, isNull, ne, or } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
-import { linkBusinessToAccount, normalizeEmail, type LinkResult } from "../accounts/accounts";
+import { cleanAuthorizationRef, linkBusinessToAccount, normalizeEmail, type LinkResult } from "../accounts/accounts";
 import { accountBusinesses, auditLog, businesses, locations, ownerAccounts, ownerSessions } from "../db/schema";
 import { SENDABLE_EMAIL_RE } from "../email/resend";
 import { UUID_RE } from "../web/request";
@@ -60,9 +60,19 @@ export type BusinessInput = {
   // Left out when the form did not have the field, so what is stored stays; null clears it.
   ownerName?: string | null;
   ownerEmail?: string | null;
+  // The reference to the signed document naming that address (D-22). Left out when the box was empty: what is stored
+  // then stays, unless the address changes.
+  ownerEmailAuthorizationRef?: string | null;
 };
 export type LocationInput = { name: string; reviewLink: string; timezone: string };
 type Parsed<T> = { ok: true; value: T } | { ok: false; errors: Partial<Record<keyof T, string>> };
+
+export const AUTHORIZATION_REF_ERROR = "Enter the document's reference: 1 to 200 characters on one line.";
+export const OWNER_EMAIL_REF_NEEDED =
+  "Enter the reference of the signed document that names this address. Nothing was saved.";
+// Setting or changing an owner email needs a reference to the signed authorization (D-22, owner 2026-12-23), because
+// whoever reads that inbox can approve replies. Thrown before anything is stored; the routes show it on the field.
+export class OwnerEmailReferenceNeeded extends Error {}
 
 // Not allowed in a name or address (a NUL also makes the database refuse the row).
 const CONTROL_RE = /\p{Cc}/u;
@@ -85,7 +95,7 @@ export function parseBusinessInput(f: Fields): Parsed<BusinessInput> {
   const approvedFacts = optional(f.get("approvedFacts"));
   if (approvedFacts && approvedFacts.length > MAX_FACTS)
     errors.approvedFacts = `Keep approved facts under ${MAX_FACTS} characters.`;
-  const owner: Pick<BusinessInput, "ownerName" | "ownerEmail"> = {};
+  const owner: Pick<BusinessInput, "ownerName" | "ownerEmail" | "ownerEmailAuthorizationRef"> = {};
   if (f.all("ownerName").length) {
     owner.ownerName = optional(f.get("ownerName"));
     if (owner.ownerName && (owner.ownerName.length > MAX_OWNER_NAME || CONTROL_RE.test(owner.ownerName)))
@@ -97,6 +107,12 @@ export function parseBusinessInput(f: Fields): Parsed<BusinessInput> {
     const m = owner.ownerEmail;
     if (m && (m.length > MAX_OWNER_EMAIL || CONTROL_RE.test(m) || !SENDABLE_EMAIL_RE.test(m)))
       errors.ownerEmail = "Enter one valid email address.";
+    const ref = f.get("ownerEmailAuthorizationRef");
+    if (m && ref.trim()) {
+      const clean = cleanAuthorizationRef(ref);
+      if (clean) owner.ownerEmailAuthorizationRef = clean;
+      else errors.ownerEmailAuthorizationRef = AUTHORIZATION_REF_ERROR;
+    }
   }
   if (Object.keys(errors).length) return { ok: false, errors };
   return { ok: true, value: { name, vertical, languages, toneNotes, approvedFacts, ...owner } };
@@ -181,6 +197,7 @@ export async function getBusiness(id: string, db: Db = defaultDb) {
       approvedFacts: businesses.approvedFacts,
       ownerName: businesses.ownerName,
       ownerEmail: businesses.ownerEmail,
+      ownerEmailAuthorizationRef: businesses.ownerEmailAuthorizationRef,
       status: businesses.status,
     })
     .from(businesses)
@@ -212,6 +229,7 @@ export async function createBusinessWithLocation(
   opts: { now?: Date } = {},
   db: Db = defaultDb,
 ) {
+  if (b.ownerEmail && !b.ownerEmailAuthorizationRef) throw new OwnerEmailReferenceNeeded();
   const now = opts.now ?? new Date();
   return db.transaction(async (tx) => {
     const [biz] = await tx.insert(businesses).values(b).returning({ id: businesses.id });
@@ -268,11 +286,11 @@ async function endSessionsOfOldAddress(
 }
 
 // True when the business exists and is not offboarded. Status is never changed here. A changed or cleared owner email
-// also ends the sessions and links emailed to the old address.
+// also ends the sessions and links emailed to the old address, and its reference goes with it.
 export async function updateBusiness(
   session: OperatorSession,
   id: string,
-  b: BusinessInput,
+  input: BusinessInput,
   opts: { now?: Date } = {},
   db: Db = defaultDb,
 ) {
@@ -281,12 +299,15 @@ export async function updateBusiness(
   return db.transaction(async (tx) => {
     const [old] = await tx.select().from(businesses).where(eq(businesses.id, id)).for("update");
     if (!old || old.status === "offboarded") return false;
+    const emailChanged =
+      input.ownerEmail !== undefined && normalizeEmail(old.ownerEmail ?? "") !== (input.ownerEmail ?? "");
+    if (emailChanged && input.ownerEmail && !input.ownerEmailAuthorizationRef) throw new OwnerEmailReferenceNeeded();
+    const b = input.ownerEmail === null ? { ...input, ownerEmailAuthorizationRef: null } : input;
     const changed = (Object.keys(b) as (keyof BusinessInput)[]).filter(
       (k) => JSON.stringify(old[k]) !== JSON.stringify(b[k]),
     );
     await tx.update(businesses).set(b).where(eq(businesses.id, id));
-    if (b.ownerEmail !== undefined && old.ownerEmail && normalizeEmail(old.ownerEmail) !== b.ownerEmail)
-      await endSessionsOfOldAddress(session, id, b.ownerEmail, now, tx);
+    if (emailChanged && old.ownerEmail) await endSessionsOfOldAddress(session, id, b.ownerEmail ?? null, now, tx);
     await tx.insert(auditLog).values({
       entity: "business",
       entityId: id,
