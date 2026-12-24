@@ -137,17 +137,25 @@ describe("sendRepliesToPostEmail", () => {
     expect(email.sent[1].idempotencyKey).not.toBe(email.sent[0].idempotencyKey);
   });
 
-  it("leaves out a business with no written authorization and one that is not live", async () => {
+  it("leaves out a business with no written authorization, one that is not live and one whose Google access was removed", async () => {
     const unauthorized = await waiting({ authorized: false });
     const paused = await waiting({ status: "paused" });
+    const removed = await waiting();
+    await db.insert(s.oauthTokens).values({
+      locationId: removed.locationId,
+      encryptedRefreshToken: "x",
+      scopes: ["business.manage"],
+      status: "refresh_failed",
+    });
     const alone = new FakeEmail();
     await run(alone);
-    for (const m of alone.sent) for (const t of [unauthorized, paused]) expect(m.text).not.toContain(t.businessId);
+    for (const m of alone.sent)
+      for (const t of [unauthorized, paused, removed]) expect(m.text).not.toContain(t.businessId);
     const ok = await waiting();
     const email = new FakeEmail();
     await run(email, dec(11, "13:30"));
     expect(email.sent[0].text).toContain(ok.businessId);
-    for (const t of [unauthorized, paused]) expect(email.sent[0].text).not.toContain(t.businessId);
+    for (const t of [unauthorized, paused, removed]) expect(email.sent[0].text).not.toContain(t.businessId);
   });
 
   it("records nothing when the send fails, and tries again under the same key", async () => {

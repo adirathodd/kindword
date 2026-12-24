@@ -161,3 +161,5 @@ Owner decisions of 2026-12-24, in `docs/SPEC.md`: the **Proposed success metrics
 One customer's deletion request (2026-12-24, FR-20) changed, in `docs/SPEC.md`: the **Implementation status** rows FR-2, FR-17, FR-18, FR-19, FR-20, FR-23 and Retention (Security), the **Data model** suppression\_list row (the deletion\_request source), and the "Customer data deletion on request" item under **Decisions needed** (one-customer deletion built, with its defaults). Copy them all into the Claude Doc.
 
 Authorization and daily email for posting by hand (2026-12-24) changed, in `docs/SPEC.md`: the **Implementation status** rows FR-15 (the authorization check and the email) and FR-19 (the email's audit row), and the **Posting replies by hand** and **Written authorization to post (D-20)** items under **Decisions needed** (both changes built). Copy all four into the Claude Doc.
+
+Replies on hold when Google access is removed (2026-12-24) changed, in `docs/SPEC.md`: the **Implementation status** row FR-15 and the **Written authorization to post (D-20)** item under **Decisions needed**. Copy both into the Claude Doc.
