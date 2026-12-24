@@ -371,7 +371,7 @@ export const auditLog = pgTable(
   },
   (t) => [
     index().on(t.locationId, t.at),
-    // Operator alerts look up "was this entity already alerted / audited" on every 15-minute run.
+    // Operator alerts look up "was this entity already alerted / audited" on every hourly run.
     index().on(t.entity, t.entityId, t.action),
   ],
 );

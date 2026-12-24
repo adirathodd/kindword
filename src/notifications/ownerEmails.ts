@@ -15,7 +15,7 @@
 // Audit rows carry IDs, dates and counts of our own drafts only. Nothing here logs an email address.
 //
 // No scheduler is chosen yet, so callers invoke these: sendDailyDigests every hour or more often (each location gets
-// its digest on the first run at or after DIGEST_HOUR local time), sendLowRatingAlerts every few minutes.
+// its digest on the first run at or after DIGEST_HOUR local time), sendLowRatingAlerts every hour.
 import { createHash } from "node:crypto";
 import { and, asc, eq, inArray, isNull, lte, ne, notExists, sql } from "drizzle-orm";
 import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";

@@ -17,7 +17,7 @@
 // - A new review the business already answered on Google is not stored: nothing would use it, and we collect the
 //   minimum (SPEC Security). If Google later shows the reply removed, the next run stores it like any new review.
 // Every run reads every review, so a missed run is caught up by the next one (FR-11 "catching up on missed runs").
-// No scheduler is chosen yet, so callers invoke it; run it every 15 minutes. It is idempotent: two runs at once store
+// Runs every hour (vercel.json, reviews). It is idempotent: two runs at once store
 // each review once (unique google_review_id) and audit each new review once.
 // When Google says our access was revoked (invalid_grant), the location's token is marked refresh_failed and no
 // longer polled until someone reconnects. Audit rows carry IDs and short codes only, never review text, reviewer

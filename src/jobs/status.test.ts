@@ -33,14 +33,39 @@ beforeEach(async () => {
 afterAll(() => db.$client.end());
 
 describe("limits", () => {
+  // Minutes of the day at which a "minute hour * * *" schedule runs; supports only the forms vercel.json uses.
+  const runsOf = (schedule: string) => {
+    const field = (f: string, size: number) => {
+      const step = /^\*\/(\d+)$/.exec(f);
+      const range = /^(\d+)-(\d+)$/.exec(f);
+      if (!step && !range && f !== "*" && !/^\d+$/.test(f)) throw new Error(`unsupported cron field ${f}`);
+      return Array.from({ length: size }, (_, i) => i).filter((i) =>
+        step ? i % Number(step[1]) === 0 : range ? i >= +range[1] && i <= +range[2] : f === "*" || i === Number(f),
+      );
+    };
+    const [minute, hour, ...days] = schedule.split(" ");
+    expect(days, schedule).toEqual(["*", "*", "*"]);
+    return field(hour, 24).flatMap((h) => field(minute, 60).map((m) => h * 60 + m));
+  };
+  const schedules = async () =>
+    Object.entries(JSON.parse(await readFile("vercel.json", "utf8")).schedules as Record<string, { schedule: string }>);
+
   it("covers exactly the jobs in vercel.json, each allowing a missed run plus retries", async () => {
-    const cfg = JSON.parse(await readFile("vercel.json", "utf8"));
-    expect([...NAMES].sort()).toEqual(Object.keys(cfg.schedules).sort());
-    for (const [name, { schedule }] of Object.entries(cfg.schedules) as [string, { schedule: string }][]) {
-      const [minute, hour] = schedule.split(" ");
-      const interval = minute.startsWith("*/") ? Number(minute.slice(2)) * MIN : hour === "*" ? HOUR : 24 * HOUR;
-      expect(JOB_MAX_AGE_MS[name], name).toBeGreaterThanOrEqual(interval + 45 * MIN);
+    const all = await schedules();
+    expect([...NAMES].sort()).toEqual(all.map(([name]) => name).sort());
+    for (const [name, { schedule }] of all) {
+      const runs = runsOf(schedule);
+      const gaps = runs.map((r, i) => (runs[i + 1] ?? runs[0] + 24 * 60) - r);
+      // 45 minutes for retries, and 15 for Vercel's start delay.
+      expect(JOB_MAX_AGE_MS[name], name).toBeGreaterThanOrEqual(Math.max(...gaps) * MIN + HOUR);
     }
+  });
+
+  // Over 5,000 runs in a billing period, Vercel Hobby skips every scheduled run until the next one (owner 2026-12-23).
+  it("stays well under the Vercel Hobby limit of 5,000 runs a month", async () => {
+    const daily = (await schedules()).reduce((n, [, { schedule }]) => n + runsOf(schedule).length, 0);
+    expect(daily).toBe(127);
+    expect(daily * 31).toBeLessThan(5000 * 0.8);
   });
 });
 
@@ -82,12 +107,12 @@ describe("jobsStatus", () => {
   });
 
   it("reports a job late once its limit has passed, at each job's own limit", async () => {
-    await recordAll(ago(2 * HOUR));
+    await recordAll(ago(4 * HOUR));
     const st = await jobsStatus(now, db);
     expect(st.ok).toBe(false);
-    expect(st.jobs.reviews.state).toBe("late"); // 15-minute job, 1-hour limit
+    expect(st.jobs.reviews.state).toBe("late"); // hourly job, 3-hour limit
     expect(st.jobs["sheet-intake"].state).toBe("late");
-    expect(st.jobs["owner-digest"].state).toBe("ok"); // hourly job, 3-hour limit
+    expect(st.jobs["owner-digest"].state).toBe("ok"); // morning job, 26-hour limit
     expect(st.jobs.purge.state).toBe("ok"); // daily job, 26-hour limit
   });
 
@@ -154,7 +179,7 @@ describe("GET /api/status/jobs", () => {
 
   it("answers 503 when a job is late", async () => {
     await recordAll(ago(MIN));
-    vi.setSystemTime(new Date(now.getTime() + 2 * HOUR)); // checked 2 hours after every job ran
+    vi.setSystemTime(new Date(now.getTime() + 4 * HOUR)); // checked 4 hours after every job ran
     const res = await GET();
     expect(res.status).toBe(503);
     const body = await res.json();
