@@ -44,7 +44,7 @@ function replyCard(t: ManualReviewTarget, r: ReplyToPost, error?: string) {
     check(`<input type="radio" name="outcome" value="${value}" required${aria}>`, label);
   return `<article id="${id}"><p>${stars(r.rating)} <strong>${e(r.reviewerName ?? "No name shown")}</strong></p><dl>${
     r.reviewPostedAt ? `<dt>Date of the review</dt><dd>${day(r.reviewPostedAt)}</dd>` : ""
-  }<dt>Review</dt><dd>${e(r.reviewText ?? "Star rating only, no text")}</dd></dl><form method="post" action="${pageUrl(
+  }<dt>Post by</dt><dd>${day(r.postBy)}</dd><dt>Review</dt><dd>${e(r.reviewText ?? "Star rating only, no text")}</dd></dl><form method="post" action="${pageUrl(
     t.businessId,
     t.locationId,
   )}"><input type="hidden" name="draftId" value="${e(r.draftId)}"><div class="field"><label for="${id}-reply">Approved reply</label><p class="hint" id="${id}-reply-hint">Copy it exactly. This is the text the owner approved.</p><textarea id="${id}-reply" readonly rows="6" aria-describedby="${id}-reply-hint">${e(
@@ -93,7 +93,7 @@ export function manualPostsPage(
       `<p class="empty">No approved replies are waiting to be posted by hand.</p>${connected}<p class="meta">A reply shows here once the owner approves it.</p>`,
     );
   return page(
-    `<p>The owner approved ${replies.length === 1 ? "this reply" : "these replies"}. Find the review on the business's Google profile, paste the reply, then record it here.</p><p class="meta">Post only if the business has authorized us in writing to reply on its behalf. If the review already has a reply on Google, do not replace it.</p>${connected}${replies
+    `<p>The owner approved ${replies.length === 1 ? "this reply" : "these replies"}. Find the review on the business's Google profile, paste the reply, then record it here.</p><p class="meta">Post only if the business has authorized us in writing to reply on its behalf. If the review already has a reply on Google, do not replace it. After its "Post by" date a reply is deleted with its review, posted or not.</p>${connected}${replies
       .map((r) => replyCard(t, r, opts.errorDraftId === r.draftId && opts.error ? POST_ERRORS[opts.error] : undefined))
       .join("")}`,
   );

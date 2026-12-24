@@ -17,6 +17,7 @@ import { and, asc, count, eq, exists, isNotNull, isNull, like, not, or } from "d
 import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, businesses, locations, replyDrafts, reviews } from "../db/schema";
 import { UUID_RE } from "../web/request";
+import { DEFAULT_MARGIN_MS, RETENTION_DAYS } from "../reviews/purge";
 import type { OperatorSession } from "./auth";
 import { MANUAL_REVIEW_PREFIX, polledLocation } from "./manualReviews";
 
@@ -27,6 +28,7 @@ export type ReplyToPost = {
   reviewText: string | null;
   reviewPostedAt: Date | null;
   approvedAt: Date | null;
+  postBy: Date; // the last full day before the review and this reply are deleted (FR-22)
   reply: string; // exactly what the owner approved
 };
 
@@ -44,6 +46,9 @@ const waitsForOperator = (db: Pick<Db, "select">) =>
   );
 const reviewOfDraft = and(eq(reviews.id, replyDrafts.reviewId), eq(reviews.locationId, replyDrafts.locationId));
 
+// The purge may take a review from this long after its last fetch; one day less is always a full day to post in.
+const POST_BY_MS = (RETENTION_DAYS - 1) * 24 * 60 * 60 * 1000 - DEFAULT_MARGIN_MS;
+
 // Oldest approval first. The caller has checked that the location belongs to the business on the page.
 export async function repliesToPost(locationId: string, db: Db = defaultDb): Promise<ReplyToPost[]> {
   const rows = await db
@@ -54,6 +59,7 @@ export async function repliesToPost(locationId: string, db: Db = defaultDb): Pro
       reviewText: reviews.text,
       reviewPostedAt: reviews.postedAt,
       approvedAt: replyDrafts.approvedAt,
+      fetchedAt: reviews.fetchedAt,
       finalText: replyDrafts.finalText,
       draftText: replyDrafts.draftText,
     })
@@ -61,7 +67,11 @@ export async function repliesToPost(locationId: string, db: Db = defaultDb): Pro
     .innerJoin(reviews, reviewOfDraft)
     .where(and(eq(replyDrafts.locationId, locationId), waitsForOperator(db)))
     .orderBy(asc(replyDrafts.approvedAt), asc(replyDrafts.id));
-  return rows.map(({ finalText, draftText, ...r }) => ({ ...r, reply: finalText ?? draftText }));
+  return rows.map(({ finalText, draftText, fetchedAt, ...r }) => ({
+    ...r,
+    postBy: new Date(fetchedAt.getTime() + POST_BY_MS),
+    reply: finalText ?? draftText,
+  }));
 }
 
 export type RepliesWaiting = { businessId: string; locationId: string; locationName: string; replies: number };

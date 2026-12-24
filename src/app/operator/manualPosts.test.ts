@@ -200,6 +200,21 @@ describe("replies to post by hand", () => {
     expect(await record(t, google.draftId)).toEqual({ ok: true });
   });
 
+  // Owner 2026-12-23: the purge deletes an unposted reply with its review, so the page says how long there is.
+  it("gives a post-by day that ends before the purge can take the reply", async () => {
+    const t = await setup();
+    const { draftId } = await addDraft(t);
+    const [r] = await repliesToPost(t.locationId);
+    expect(r.postBy).toEqual(new Date(NOW.getTime() + 28 * 24 * 60 * 60 * 1000));
+    const lastMoment = new Date(`${r.postBy.toISOString().slice(0, 10)}T23:59:59Z`);
+    await purgeExpiredReviews({ now: lastMoment });
+    expect(await draft(draftId)).toBeDefined();
+    const html = await (
+      await repliesRoute.GET(get(await signedIn()), ctx({ id: t.id, locationId: t.locationId }))
+    ).text();
+    expect(html).toContain(`<dt>Post by</dt><dd>${r.postBy.toISOString().slice(0, 10)}</dd>`);
+  });
+
   it("counts waiting replies only for live businesses", async () => {
     for (const status of ["onboarding", "paused", "offboarded"] as const) {
       const t = await setup(status);
