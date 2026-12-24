@@ -176,6 +176,13 @@
       "when": 1796109393539,
       "tag": "0024_operator_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798088801568,
+      "tag": "0025_owner_email_authorization_ref",
+      "breakpoints": true
     }
   ]
 }
