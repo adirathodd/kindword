@@ -209,11 +209,12 @@ describe("replies to post by hand", () => {
         replies: 2,
         postBy: list[0].postBy,
         authorized: true,
+        accessRemoved: false,
       },
     ]);
   });
 
-  it("leaves a connected location's own reviews to automatic posting, but not once its connection fails", async () => {
+  it("leaves a connected location's own reviews to automatic posting", async () => {
     const t = await setup();
     const manual = await addDraft(t);
     const google = await addDraft(t, { manual: false });
@@ -221,10 +222,49 @@ describe("replies to post by hand", () => {
     expect((await repliesToPost(t.locationId)).map((r) => r.draftId)).toEqual([manual.draftId]);
     expect(await record(t, google.draftId)).toEqual({ ok: false, reason: "not_waiting" });
     expect(await draft(google.draftId)).toMatchObject({ status: "approved", postedAt: null });
+  });
 
-    await db.update(s.oauthTokens).set({ status: "refresh_failed" }).where(eq(s.oauthTokens.locationId, t.locationId));
-    expect(await repliesToPost(t.locationId)).toHaveLength(2);
-    expect(await record(t, google.draftId)).toEqual({ ok: true });
+  // D-20 (owner 2026-12-23): when Google access is removed, posting stops, by hand too.
+  it("puts replies on hold while Google access is removed, and lists them again once the owner reconnects", async () => {
+    const t = await setup();
+    const manual = await addDraft(t);
+    const google = await addDraft(t, { manual: false });
+    await connect(t);
+    const setToken = (v: Partial<typeof s.oauthTokens.$inferInsert>) =>
+      db.update(s.oauthTokens).set(v).where(eq(s.oauthTokens.locationId, t.locationId));
+    const cookie = await signedIn();
+    const params = { id: t.id, locationId: t.locationId };
+    for (const lost of [
+      { status: "refresh_failed", revokedAt: null },
+      { status: "revoked", revokedAt: null },
+      { status: "active", revokedAt: NOW },
+    ] as const) {
+      await setToken(lost);
+      expect(await repliesWaiting(t.id)).toMatchObject([{ replies: 2, authorized: true, accessRemoved: true }]);
+      for (const outcome of ["posted", "answered"] as const)
+        for (const d of [manual, google])
+          expect(await record(t, d.draftId, outcome)).toEqual({ ok: false, reason: "access_removed" });
+      expect((await draft(manual.draftId)).status).toBe("approved");
+      expect(await auditOf(manual.draftId)).toEqual([]);
+    }
+    const html = await (await repliesRoute.GET(get(cookie), ctx(params))).text();
+    expect(html).toContain("on hold until the owner reconnects. 2 approved replies wait here.");
+    expect(html).toContain("deleted with its review after 2027-01-07");
+    expect(html).not.toContain("<textarea");
+    expect(html).not.toContain("Robin");
+    const refused = await repliesRoute.POST(
+      post({ draftId: manual.draftId, outcome: "posted" }, { cookie }),
+      ctx(params),
+    );
+    expect(refused.status).toBe(409);
+    expect(await refused.text()).toContain("access for this location was removed, so nothing was recorded.");
+    expect(await (await business.GET(get(cookie), ctx({ id: t.id }))).text()).toContain(
+      "2 approved replies on hold until the owner reconnects Google: Nutley",
+    );
+
+    await setToken({ status: "active", revokedAt: null });
+    expect(await repliesWaiting(t.id)).toMatchObject([{ replies: 1, accessRemoved: false }]);
+    expect(await record(t, manual.draftId)).toEqual({ ok: true });
   });
 
   // Owner 2026-12-23: the purge deletes an unposted reply with its review, so the page says how long there is.

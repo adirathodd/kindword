@@ -128,6 +128,10 @@ export function manualReviewPage(
       t.googleLinked
         ? '<p class="meta">This location was connected to Google, but the connection is not working now. Once it is reconnected, Google&#39;s copy of a review added here is read again and gets a second draft: reject the duplicate in the inbox then.</p>'
         : ""
+    }${
+      t.accessRemoved
+        ? '<p class="meta">Approved replies here are on hold until the owner reconnects Google, including replies to reviews you add now.</p>'
+        : ""
     }${reviewForm(t, opts.values ?? emptyManualReview, errors)}`,
     {},
     top(t),

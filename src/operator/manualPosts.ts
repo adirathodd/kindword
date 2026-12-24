@@ -8,6 +8,8 @@
 // - Only while the business is live: nothing reaches customers before that or during a pause (FR-24, D-7).
 // - Only with the business's recorded written authorization, the same one automatic posting needs (D-20, owner
 //   2026-12-23; ../reviews/authorization.ts). Without it a reply is counted, but never shown or recorded.
+// - Not while the location's Google access is removed (D-20: removing it withdraws the authorization): its replies are
+//   on hold, by hand too, until the owner reconnects. They are counted, but never shown or recorded.
 // - Two outcomes, each recorded once under a lock:
 //   posted    the reply is on Google: the draft becomes posted, so it shows as Posted in the owner's inbox and counts
 //             in the monthly report (FR-17);
@@ -22,7 +24,7 @@ import { UUID_RE } from "../web/request";
 import { authorizedToPost } from "../reviews/authorization";
 import { DEFAULT_MARGIN_MS, RETENTION_DAYS } from "../reviews/purge";
 import type { OperatorSession } from "./auth";
-import { MANUAL_REVIEW_PREFIX, polledLocation } from "./manualReviews";
+import { MANUAL_REVIEW_PREFIX, accessRemoved, polledLocation } from "./manualReviews";
 
 export type ReplyToPost = {
   draftId: string;
@@ -95,6 +97,7 @@ export type RepliesWaiting = {
   replies: number;
   postBy: Date; // the earliest of their post-by days
   authorized: boolean; // false: they wait for a written authorization (D-20) and cannot be posted
+  accessRemoved: boolean; // true: they are on hold until the owner reconnects Google (D-20)
 };
 
 // Live businesses' locations with replies to post, for the business list, the business page and the operator's daily
@@ -112,6 +115,7 @@ export async function repliesWaiting(
       replies: count(replyDrafts.id),
       oldestFetch: min(reviews.fetchedAt),
       authorized: sql<boolean>`${authorizedToPost(db)}`,
+      accessRemoved: sql<boolean>`${exists(accessRemoved(db, locations.id))}`,
     })
     .from(replyDrafts)
     .innerJoin(reviews, reviewOfDraft)
@@ -132,9 +136,9 @@ export async function repliesWaiting(
 export type PostOutcome = "posted" | "answered";
 export type RecordResult =
   // not_found: no such location of this business. not_live: the business is not live. not_authorized:
-  // no written authorization on record (D-20). not_waiting: no such reply here,
+  // no written authorization on record (D-20). access_removed: Google access was removed (D-20). not_waiting: no such reply here,
   // or it was already recorded, closed or purged, or its location is connected to Google now.
-  { ok: true } | { ok: false; reason: "not_found" | "not_live" | "not_authorized" | "not_waiting" };
+  { ok: true } | { ok: false; reason: "not_found" | "not_live" | "not_authorized" | "access_removed" | "not_waiting" };
 
 export async function recordManualPost(
   session: OperatorSession,
@@ -159,6 +163,7 @@ export async function recordManualPost(
     if (!biz) return { ok: false, reason: "not_found" } as const;
     if (biz.status !== "live") return { ok: false, reason: "not_live" } as const;
     if (!biz.authorized) return { ok: false, reason: "not_authorized" } as const;
+    if ((await accessRemoved(tx, locationId)).length) return { ok: false, reason: "access_removed" } as const;
     // The review first, then its draft: the order the poll and the purge take them in. A second submit waits on the
     // review and then finds the draft already recorded.
     const [review] = await tx

@@ -22,6 +22,7 @@ export const POST_ERRORS = {
   not_waiting: "That reply is no longer waiting to be posted by hand. Nothing changed.",
   not_live: "This business is not live, so nothing was recorded.",
   not_authorized: "No written authorization is on record for this business, so nothing was recorded.",
+  access_removed: "Google access for this location was removed, so nothing was recorded.",
 } as const;
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
@@ -30,15 +31,17 @@ const pageUrl = (businessId: string, locationId: string) =>
   `/operator/businesses/${e(businessId)}/locations/${e(locationId)}/replies`;
 
 // The line on the business page, one link per location with replies to post; empty when there are none. Replies with no
-// written authorization (D-20) are named as such, so they do not wait unseen until they are deleted.
+// written authorization, or whose Google access was removed (D-20), are named as such, so they do not wait unseen until they are deleted.
 export const repliesWaitingLine = (waiting: RepliesWaiting[]) =>
   waiting
     .map(
       (w) =>
         `<p><a href="${pageUrl(w.businessId, w.locationId)}">${
-          w.authorized
-            ? `Post ${plural(w.replies)} by hand`
-            : `${plural(w.replies)} cannot be posted without a written authorization`
+          !w.authorized
+            ? `${plural(w.replies)} cannot be posted without a written authorization`
+            : w.accessRemoved
+              ? `${plural(w.replies)} on hold until the owner reconnects Google`
+              : `Post ${plural(w.replies)} by hand`
         }: ${e(w.locationName)}</a></p>`,
     )
     .join("");
@@ -97,6 +100,16 @@ export function manualPostsPage(
       `<p>No written authorization to reply on Google is on record for this business, so its replies cannot be posted.${
         replies.length ? ` ${plural(replies.length)} ${replies.length === 1 ? "waits" : "wait"} here.` : ""
       }</p><p class="meta">An authorization is on record when the owner signed up for this business and confirmed their email, or when a login was linked to it with an authorization reference during onboarding.</p>`,
+    );
+  if (t.accessRemoved)
+    return page(
+      `<p>Google access for this location was removed or stopped working, so its replies are on hold until the owner reconnects.${
+        replies.length ? ` ${plural(replies.length)} ${replies.length === 1 ? "waits" : "wait"} here.` : ""
+      }</p>${
+        replies.length
+          ? `<p class="meta">The first is deleted with its review after ${day(new Date(Math.min(...replies.map((r) => r.postBy.getTime()))))}. Do not post them by hand on Google.</p>`
+          : ""
+      }`,
     );
   const connected = t.polled
     ? '<p class="meta">This location is connected to Google. Only replies to reviews you added by hand are listed here.</p>'
