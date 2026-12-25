@@ -299,6 +299,9 @@ export async function postApprovedReplies(deps: PostDeps, db: Db = defaultDb): P
             await deps.poster.postReply(at, row.googleReviewId, row.finalText ?? row.draftText);
           }
         } catch (e) {
+          // The attempt row needs a second pool connection. Without one nothing was posted and Google did not fail, so
+          // this is not a failed try (D-21): the run stops, as below.
+          if (isPoolUnavailable(e)) throw e;
           const code = e instanceof GoogleReviewsError ? e.code : "error";
           if (REPLY_REFUSED.has(code)) return fail(code);
           // No access to the location (403) fails the same way for its other drafts: skip them this run.
