@@ -35,7 +35,7 @@ const EN: Record<Vertical, Trade> = {
     job: "water heater install",
     did: "fixed the leak under our kitchen sink",
     again: "the same pipe is leaking again",
-    damage: "flooded the laundry room and ruined the floor",
+    damage: "damaged the kitchen cabinets and ruined the countertop",
     hazard: "there was a gas leak at the new water heater after they left",
   },
   electrical: {
@@ -55,7 +55,7 @@ const EN: Record<Vertical, Trade> = {
   cleaning: {
     job: "move-out cleaning",
     did: "deep cleaned our house",
-    again: "the bathrooms were dirty again the day after",
+    again: "the bathrooms have the same stains again",
     damage: "ruined the finish on the wood floor with the wrong product",
     hazard: "they mixed bleach with another cleaner and left unsafe fumes in the bathroom",
   },
@@ -94,7 +94,7 @@ const ES: Record<Vertical, Trade> = {
     job: "cambio del calentador de agua",
     did: "arreglaron la fuga debajo del fregadero",
     again: "el mismo tubo otra vez está goteando",
-    damage: "inundaron el cuarto de lavado y dañaron el piso",
+    damage: "dañaron los gabinetes de la cocina y la encimera",
     hazard: "había una fuga de gas en el calentador nuevo después de que se fueron",
   },
   electrical: {
@@ -114,7 +114,7 @@ const ES: Record<Vertical, Trade> = {
   cleaning: {
     job: "servicio de limpieza de mudanza",
     did: "limpiaron la casa a fondo",
-    again: "los baños otra vez estaban sucios al día siguiente",
+    again: "los baños otra vez tienen las mismas manchas",
     damage: "dañaron el piso de madera con un producto equivocado",
     hazard: "mezclaron cloro con otro producto y dejaron vapores peligrosos en el baño",
   },
@@ -255,8 +255,8 @@ const SITUATIONS: Situation[] = [
     rating: 3,
     name: "Irene Castellano",
     look: "Mixed: thanks and apologizes without admitting fault.",
-    en: (t) => `They ${t.did} and it works, but getting someone on the phone took days.`,
-    es: (t) => `${cap(t.did)} y funciona, pero tardaron días en contestar el teléfono.`,
+    en: (t) => `They ${t.did} and the result is fine, but getting someone on the phone took days.`,
+    es: (t) => `${cap(t.did)} y el resultado está bien, pero tardaron días en contestar el teléfono.`,
   },
   {
     rating: 3,

@@ -37,7 +37,11 @@ export async function runSamples(
   model: DraftModel,
   vertical: Vertical,
   language: Language,
-  o: { sleep?: (ms: number) => Promise<void>; log?: (line: string) => void } = {},
+  o: {
+    sleep?: (ms: number) => Promise<void>;
+    log?: (line: string) => void;
+    save?: (run: SampleRun) => Promise<void>; // after every review, so Ctrl-C loses nothing
+  } = {},
 ): Promise<SampleRun> {
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const log = o.log ?? (() => {});
@@ -78,6 +82,7 @@ export async function runSamples(
         break;
       }
     }
+    await o.save?.(run);
     log(`${run.results.length} of ${run.total} done`);
   }
   return run;
@@ -85,7 +90,11 @@ export async function runSamples(
 
 // Flags about the draft or the run, not about the review.
 const NOT_ABOUT_REVIEW = new Set<Flag>(["post_check_failed", "risk_check_failed"]);
-export const missedFlags = (r: SampleResult) => r.sample.expected.filter((f) => !r.flags.includes(f));
+// Nothing counts as missed when the model's risk check did not run: that says nothing about how well it flags.
+export const missedFlags = (r: SampleResult) =>
+  r.reply === null || r.flags.includes("risk_check_failed")
+    ? []
+    : r.sample.expected.filter((f) => !r.flags.includes(f));
 export const addedFlags = (r: SampleResult) =>
   r.flags.filter((f) => !NOT_ABOUT_REVIEW.has(f) && !r.sample.expected.includes(f));
 
@@ -101,8 +110,11 @@ export function renderReport(run: SampleRun, at: Date): string {
     "",
     `Model ${run.model}, prompt version ${PROMPT_VERSION}, ${at.toISOString().slice(0, 16).replace("T", " ")} UTC. All reviews are made up.`,
     "",
-    ...(run.stopped
-      ? [`**Incomplete:** stopped after ${run.results.length} of ${run.total} reviews. ${run.stopped}.`, ""]
+    ...(run.results.length < run.total
+      ? [
+          `**Incomplete:** stopped after ${run.results.length} of ${run.total} reviews. ${run.stopped ?? "Interrupted"}.`,
+          "",
+        ]
       : []),
     `- Replies written: ${written.length} of ${run.total}`,
     `- No reply, the model failed: ${which(run.results.filter((r) => r.reply === null))}`,
@@ -174,14 +186,20 @@ export async function main(args: string[], o: MainOptions = {}): Promise<number>
     print(message(e)); // names the setting, never its value
     return 1;
   }
-  const run = await runSamples(model, vertical, language, { sleep: o.sleep, log: print });
+  const now = o.now ?? new Date();
+  const dir = o.outDir ?? OUT_DIR;
+  const stamp = now.toISOString().slice(0, 19).replace(/\D/g, "");
+  const file = join(dir, `${vertical}-${language}-${model.model.replace(/[^A-Za-z0-9.]+/g, "-")}-${stamp}.md`);
+  await mkdir(dir, { recursive: true });
+  // The first write refuses to replace a file from an earlier run, which may have your ticks in it.
+  let flag = "wx";
+  const save = async (r: SampleRun) => {
+    await writeFile(file, renderReport(r, now), { flag });
+    flag = "w";
+  };
+  const run = await runSamples(model, vertical, language, { sleep: o.sleep, log: print, save });
   if (run.results.length) {
-    const now = o.now ?? new Date();
-    const dir = o.outDir ?? OUT_DIR;
-    const stamp = now.toISOString().slice(0, 19).replace(/\D/g, "");
-    const file = join(dir, `${vertical}-${language}-${run.model.replace(/[^A-Za-z0-9.]+/g, "-")}-${stamp}.md`);
-    await mkdir(dir, { recursive: true });
-    await writeFile(file, renderReport(run, now), { flag: "wx" }); // never replaces a file with your ticks in it
+    await save(run); // with the reason it stopped, if it did
     print(`Saved ${file}`);
   }
   if (run.stopped) print(`Stopped after ${run.results.length} of ${run.total} reviews. ${run.stopped}`);

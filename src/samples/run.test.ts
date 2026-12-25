@@ -113,6 +113,26 @@ describe("runSamples", () => {
     expect(run.results.map((r) => r.sample.id)).toEqual(Array.from({ length: 30 }, (_, i) => i + 1));
   });
 
+  it("tries the review again when the rate limit hits the risk check", async () => {
+    const model = new FakeModel(
+      () => GOOD,
+      (n) => (n === 1 ? new ModelRateLimitError(1) : []),
+    );
+    const run = await runSamples(model, "hvac", "en", { sleep: async () => {} });
+    expect(run.results).toHaveLength(30);
+    expect(run.results[0].flags).toEqual([]);
+  });
+
+  it("counts no flag as missed when the risk check did not run", async () => {
+    const down = new FakeModel(
+      () => GOOD,
+      () => new DraftModelError(500, "error"),
+    );
+    const refuses = new FakeModel(() => new ModelRefusalError());
+    for (const model of [down, refuses])
+      expect((await runSamples(model, "hvac", "en")).results.flatMap(missedFlags)).toEqual([]);
+  });
+
   it("stops, keeping the replies so far, when the wait is long or never ends", async () => {
     const daily = await runSamples(new FakeModel((n) => (n > 4 ? new ModelRateLimitError(3600) : GOOD)), "hvac", "en", {
       sleep: async () => expect.fail("must not wait an hour"),
@@ -181,6 +201,25 @@ describe("main", () => {
     expect(await readdir(o.outDir)).toEqual(["cleaning-es-fake-org-model-20261225160000.md"]);
     expect(await readFile(join(o.outDir, "cleaning-es-fake-org-model-20261225160000.md"), "utf8")).toContain("Spanish");
     await expect(main(["cleaning", "es"], { ...o, model: new FakeModel() })).rejects.toThrow("EEXIST");
+  });
+
+  it("has saved the replies so far when the run is cut off while waiting", async () => {
+    const o = await setup();
+    const model = new FakeModel((n) => (n > 2 ? new ModelRateLimitError(1) : GOOD));
+    const sleep = async () => {
+      throw new Error("cut off");
+    };
+    await expect(main(["hvac", "en"], { ...o, model, sleep })).rejects.toThrow("cut off");
+    const [file] = await readdir(o.outDir);
+    expect(await readFile(join(o.outDir, file), "utf8")).toContain("stopped after 2 of 30 reviews. Interrupted.");
+  });
+
+  it("keeps the one reply it got before stopping", async () => {
+    const o = await setup();
+    const model = new FakeModel((n) => (n > 1 ? new DraftModelError(503, "error") : GOOD));
+    expect(await main(["hvac", "en"], { ...o, model })).toBe(1);
+    const [file] = await readdir(o.outDir);
+    expect(await readFile(join(o.outDir, file), "utf8")).toContain("stopped after 1 of 30 reviews. AI call failed");
   });
 
   it("exits 1 but keeps partial results", async () => {
