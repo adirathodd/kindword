@@ -25,7 +25,7 @@ Simplest fix: replace the Doc's text with `docs/SPEC.md` from main and keep the 
 
 sync-2026-11-26-04 also changed, outside the table: the header line (then 9f7a119); the **Data model** rows for businesses (offboarded\_at) and review\_requests (outcome\_unknown, send\_attempts, maybe\_sent\_at) and a new optout\_confirmations row; under **Decisions needed**, the F-40-1 item is marked resolved by #68, and the D-11 item says F-9-2 is fixed by #72. Doc rev 279 already has #73's FR-13 row, which still lists F-40-1 as missing and the D-2 entry point as "Missing"; this PR's FR-13 row replaces it (F-40-1 fixed by #68), and the F-40-1 item is now ticked.
 
-The PR for replies the AI cannot draft (2026-12-25) changed the **Implementation status** row FR-12 and added an open item under **Decisions needed**, "Replies the AI cannot draft (FR-12, FR-14, Integrations)", after the D-21 item. Copy both from `docs/SPEC.md`.
+The PR for replies the AI cannot draft (2026-12-25) changed the **Implementation status** row FR-12 and the **Data model** reply\_drafts notes, and added an open item under **Decisions needed**, "Replies the AI cannot draft (FR-12, FR-14, Integrations)", after the D-21 item. Copy all three from `docs/SPEC.md`.
 
 sync-2026-11-26-05 also moved the header line to 6a3b21d.
 
