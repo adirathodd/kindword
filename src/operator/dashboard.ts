@@ -6,6 +6,9 @@
 // Problems are the ones the operator is emailed about (src/notifications/operatorAlerts.ts), shown whether or not the
 // email went out, plus three with their own counts here: failed review checks, reviews the model could not draft for,
 // and approved replies that are not on Google (D-21).
+//
+// Draft decisions are the SPEC's "owner approval rate without edits" (Success metrics; AI reply generation, Quality
+// checks: "track how often owners approve without editing"), per location and per prompt version.
 import {
   and,
   asc,
@@ -22,6 +25,7 @@ import {
   sql,
   type SQL,
 } from "drizzle-orm";
+import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db as defaultDb, type Db } from "../db/client";
 import {
   auditLog,
@@ -67,11 +71,19 @@ export type SendCounts = {
   clicks: number;
   optOuts: number;
 };
+// What owners did with the reply drafts they decided on. Each draft counts once, by the owner's first decision.
+export type DraftDecisions = {
+  asWritten: number; // approved without changing the draft
+  edited: number; // changed, then approved
+  rejected: number;
+};
+export type PromptDecisions = DraftDecisions & { promptVersion: string; model: string };
 export type DashboardLocation = {
   id: string;
   name: string;
   queue: Queue;
   sent: { days7: SendCounts; days30: SendCounts };
+  decisions: { days7: DraftDecisions; days30: DraftDecisions };
   sheet: { lastReadAt: Date | null; late: boolean } | null; // lastReadAt null: not read yet; null: no sheet, or not fully set up
 };
 export type DashboardBusiness = { id: string; name: string; status: string; locations: DashboardLocation[] };
@@ -87,6 +99,7 @@ export type Dashboard = {
   jobs: DashboardJob[];
   problems: ProblemSection[];
   businesses: DashboardBusiness[];
+  prompts: PromptDecisions[]; // decisions in the last 30 days, all businesses together
 };
 
 const NO_QUEUE: Queue = {
@@ -98,6 +111,8 @@ const NO_QUEUE: Queue = {
   repliesApproved: 0,
 };
 const NO_SENDS: SendCounts = { requests: 0, reminders: 0, texts: 0, emails: 0, clicks: 0, optOuts: 0 };
+
+const NO_DECISIONS: DraftDecisions = { asWritten: 0, edited: 0, rejected: 0 };
 
 // Rows keyed by location, without the key in the value.
 const byLocation = <T extends { locationId: string | null }>(rows: T[]) =>
@@ -175,10 +190,89 @@ async function sendCounts(db: Db, now: Date, days: number) {
   return (locationId: string): SendCounts => ({ ...NO_SENDS, ...sends.get(locationId), ...optOuts.get(locationId) });
 }
 
+// One value of an audit row's "key=value;key=value" detail.
+const detailValue = (detail: AnyPgColumn, key: "code" | "reason" | "edited" | "prompt_version" | "model") =>
+  sql<string>`coalesce(substring(${detail} from ${sql.raw(`'(?:^|;)${key}=([^;]*)'`)}), 'unknown')`;
+
+// From the audit log, because drafts are purged with their review. src/inbox/inbox.ts writes one "approved" row per
+// draft, on its first approval ("approved_again" after Google refused the reply, D-21). A draft rejected after it was
+// approved already counts as approved, so that rejection is left out.
+async function draftDecisions(db: Db, now: Date, days: number) {
+  const drafted = alias(auditLog, "drafted");
+  const earlier = alias(auditLog, "earlier");
+  const promptVersion = detailValue(drafted.detail, "prompt_version");
+  const model = detailValue(drafted.detail, "model");
+  const edited = eq(detailValue(auditLog.detail, "edited"), "yes");
+  const approved = eq(auditLog.action, "approved");
+  const countWhere = (x: SQL | undefined) => sql`count(*) filter (where ${x})`.mapWith(Number);
+  return db
+    .select({
+      locationId: auditLog.locationId,
+      promptVersion,
+      model,
+      asWritten: countWhere(and(approved, not(edited))),
+      edited: countWhere(and(approved, edited)),
+      rejected: countWhere(eq(auditLog.action, "rejected")),
+    })
+    .from(auditLog)
+    .innerJoin(locations, eq(locations.id, auditLog.locationId))
+    .innerJoin(businesses, eq(businesses.id, locations.businessId))
+    .leftJoin(
+      drafted,
+      and(eq(drafted.entity, "reply_draft"), eq(drafted.entityId, auditLog.entityId), eq(drafted.action, "drafted")),
+    )
+    .where(
+      and(
+        eq(auditLog.entity, "reply_draft"),
+        inArray(auditLog.action, ["approved", "rejected"]),
+        gte(auditLog.at, new Date(now.getTime() - days * DAY_MS)),
+        lte(auditLog.at, now),
+        ne(businesses.status, "offboarded"),
+        notExists(
+          db
+            .select({ x: sql`1` })
+            .from(earlier)
+            .where(
+              and(
+                eq(auditLog.action, "rejected"),
+                eq(earlier.entity, "reply_draft"),
+                eq(earlier.entityId, auditLog.entityId),
+                eq(earlier.action, "approved"),
+              ),
+            ),
+        ),
+      ),
+    )
+    .groupBy(auditLog.locationId, promptVersion, model);
+}
+
+type DecisionRow = Awaited<ReturnType<typeof draftDecisions>>[number];
+const sumDecisions = (rows: DecisionRow[]): DraftDecisions =>
+  rows.reduce(
+    (a, r) => ({
+      asWritten: a.asWritten + r.asWritten,
+      edited: a.edited + r.edited,
+      rejected: a.rejected + r.rejected,
+    }),
+    NO_DECISIONS,
+  );
+
+// Newest prompt version first, so a new version reads against the one before it.
+function byPrompt(rows: DecisionRow[]): PromptDecisions[] {
+  const groups = new Map<string, DecisionRow[]>();
+  for (const r of rows) {
+    const key = JSON.stringify([r.promptVersion, r.model]);
+    groups.set(key, [...(groups.get(key) ?? []), r]);
+  }
+  return [...groups.values()]
+    .map((g) => ({ promptVersion: g[0].promptVersion, model: g[0].model, ...sumDecisions(g) }))
+    .sort((a, b) => (Number(b.promptVersion) || 0) - (Number(a.promptVersion) || 0) || a.model.localeCompare(b.model));
+}
+
 // Audit rows of these actions since `since`, counted per location and per code or reason (not per whole detail, which can
 // also name the model and prompt version).
 async function auditFailures(db: Db, actions: string[], key: "code" | "reason", since: Date, extra?: SQL) {
-  const code = sql<string>`coalesce(substring(${auditLog.detail} from ${sql.raw(`'${key}=([^;]*)'`)}), 'unknown')`;
+  const code = detailValue(auditLog.detail, key);
   return db
     .select({
       locationId: auditLog.locationId,
@@ -255,7 +349,7 @@ async function loadJobs(db: Db, now: Date): Promise<DashboardJob[]> {
   }));
 }
 
-async function loadBusinesses(db: Db, now: Date): Promise<DashboardBusiness[]> {
+async function loadBusinesses(db: Db, now: Date, decisions30: DecisionRow[]): Promise<DashboardBusiness[]> {
   const rows = await db
     .select({
       id: businesses.id,
@@ -277,6 +371,9 @@ async function loadBusinesses(db: Db, now: Date): Promise<DashboardBusiness[]> {
   const drafts = await draftQueue(db, now);
   const days7 = await sendCounts(db, now, 7);
   const days30 = await sendCounts(db, now, 30);
+  const decisions7 = await draftDecisions(db, now, 7);
+  const decided = (rows: DecisionRow[], locationId: string) =>
+    sumDecisions(rows.filter((d) => d.locationId === locationId));
 
   const out = new Map<string, DashboardBusiness>();
   for (const r of rows) {
@@ -288,6 +385,7 @@ async function loadBusinesses(db: Db, now: Date): Promise<DashboardBusiness[]> {
       name: r.locationName!,
       queue: { ...NO_QUEUE, ...requests.get(r.locationId), ...drafts.get(r.locationId) },
       sent: { days7: days7(r.locationId), days30: days30(r.locationId) },
+      decisions: { days7: decided(decisions7, r.locationId), days30: decided(decisions30, r.locationId) },
       // The same test the intake job uses to pick the sheets it reads (src/jobs/jobs.ts).
       sheet:
         r.sheetId && r.attestationId && r.wording !== null
@@ -299,10 +397,12 @@ async function loadBusinesses(db: Db, now: Date): Promise<DashboardBusiness[]> {
 }
 
 export async function loadDashboard(now: Date = new Date(), db: Db = defaultDb): Promise<Dashboard> {
+  const decisions30 = await draftDecisions(db, now, 30);
   return {
     now,
     jobs: await loadJobs(db, now),
     problems: await loadProblems(db, now),
-    businesses: await loadBusinesses(db, now),
+    businesses: await loadBusinesses(db, now, decisions30),
+    prompts: byPrompt(decisions30),
   };
 }
