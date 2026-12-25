@@ -1,6 +1,6 @@
 // The operator dashboard page (SPEC FR-18): problems first, then the scheduled jobs, then each business's queue,
-// send counts and what the owner did with the reply drafts, then those decisions by prompt version. Same page rules as the rest of the operator area (src/operator/http.ts, docs/BRAND.md): no scripts,
-// every value escaped, built from the shared components. Read-only: it has no forms except Sign out.
+// send counts and what the owner did with the reply drafts, then those decisions by prompt version. Same page rules as
+// the rest of the operator area (src/operator/http.ts, docs/BRAND.md): no scripts, every value escaped, built from the shared components. Read-only: it has no forms except Sign out.
 import { backLink, chip, table, topLine } from "../ui/components";
 import { escapeHtml as e } from "../ui/escape";
 import { html } from "../ui/page";
@@ -70,12 +70,14 @@ const DECISIONS: [keyof DraftDecisions, string][] = [
 const SHARE = "Share approved as written";
 const share = (d: DraftDecisions) => {
   const all = d.asWritten + d.edited + d.rejected;
-  return all ? `<span class="num">${Math.round((100 * d.asWritten) / all)}%</span>` : "None decided";
+  if (!all) return "None decided";
+  const pct = Math.round((100 * d.asWritten) / all);
+  return `<span class="num">${d.asWritten < all ? Math.min(pct, 99) : pct}%</span>`; // 100% only when it is all of them
 };
 
 const promptTable = (prompts: PromptDecisions[]) =>
   prompts.length
-    ? `<p class="meta">Drafts owners decided on in the last 30 days, all businesses together. The share counts rejected drafts too.</p>${table(
+    ? `<p class="meta">Drafts owners decided on in the last 30 days, all businesses together except offboarded ones. The share counts rejected drafts too.</p>${table(
         "Decided in the last 30 days, all businesses",
         ["Prompt version", "Model", SHARE, ...DECISIONS.map(([, label]) => label)],
         prompts.map((p) => [e(p.promptVersion), e(p.model), share(p), ...DECISIONS.map(([k]) => num(p[k]))]),

@@ -285,15 +285,16 @@ describe("draft decisions", () => {
       { action: "edit", text: "My own words. Thank you." },
       { action: "edit", text: "Secret reply text" }, // saved with no change
       { action: "reject" },
+      { action: "approve_anyway", confirmed: true }, // a flagged draft, sent as written
     ] as const) {
-      const reviewId = await draft(l.locationId, "awaiting_owner");
+      const reviewId = await draft(l.locationId, decision.action === "approve_anyway" ? "held" : "awaiting_owner");
       reviewIds.push(reviewId);
       const [row] = await db.select().from(s.replyDrafts).where(eq(s.replyDrafts.reviewId, reviewId));
       expect(await decide(owner, row.id, decision, { now: NOW })).toMatchObject({ ok: true });
     }
     // The audit log is append-only and stamps its own time, so this one reads the dashboard as of now.
     const loadNow = () => loadDashboard(new Date(Date.now() + HOUR));
-    const expected = { asWritten: 2, edited: 1, rejected: 1 };
+    const expected = { asWritten: 3, edited: 1, rejected: 1 };
     expect(businessIn(await loadNow(), l.businessId)!.locations[0].decisions.days7).toEqual(expected);
     await db.delete(s.reviews).where(inArray(s.reviews.id, reviewIds)); // cascades to the drafts
     expect(businessIn(await loadNow(), l.businessId)!.locations[0].decisions.days7).toEqual(expected);
@@ -317,6 +318,10 @@ describe("draft decisions", () => {
     expect(body.match(/67%/g)).toHaveLength(3); // 7 days, 30 days and the prompt version
     expect(body).toContain(model);
     expect(await only(none.businessId)).toContain("None decided");
+    const nearly = [{ promptVersion: "7", model, asWritten: 199, edited: 1, rejected: 0 }];
+    const rounded = await dashboardPage({ ...d, businesses: [], prompts: nearly }).text();
+    expect(rounded).toContain(">99%<");
+    expect(rounded).not.toContain(">100%<");
     expect(await dashboardPage({ ...d, prompts: [] }).text()).toContain("No reply drafts decided in the last 30 days.");
   });
 });
