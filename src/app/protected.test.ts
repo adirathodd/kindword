@@ -15,6 +15,7 @@ import * as locations from "./operator/businesses/[id]/locations/route";
 import * as logins from "./operator/businesses/[id]/logins/route";
 import * as business from "./operator/businesses/[id]/route";
 import * as newBusiness from "./operator/businesses/new/route";
+import * as optOut from "./operator/opt-out/route";
 import * as operator from "./operator/route";
 
 const BASE = "https://reviews.example.test";
@@ -56,6 +57,8 @@ const OPERATOR: [string, string, Handler][] = [
   ["POST", "/operator/businesses/[id]/locations", locations.POST as Handler],
   ["POST", "/operator/businesses/[id]/locations/[locationId]", location.POST as Handler],
   ["POST", "/operator/businesses/[id]/logins", logins.POST as Handler],
+  ["GET", "/operator/opt-out", optOut.GET as Handler],
+  ["POST", "/operator/opt-out", optOut.POST as Handler],
 ];
 
 beforeAll(() => migrate(db, { migrationsFolder: "./drizzle" }));
