@@ -15,7 +15,8 @@
     "db:migrate": "drizzle-kit migrate",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "operator:setup": "node scripts/operator-setup.mjs"
+    "operator:setup": "node scripts/operator-setup.mjs",
+    "drafts:sample": "node --env-file-if-exists=.env scripts/draft-samples.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0",

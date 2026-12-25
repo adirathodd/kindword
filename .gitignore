@@ -47,3 +47,6 @@ next-env.d.ts
 # design kit checker output
 .taste-skill/
 shots/
+
+# output of npm run drafts:sample
+/sample-drafts/

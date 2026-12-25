@@ -31,7 +31,7 @@ const liveDraft = () => ne(replyDrafts.status, "answered_on_google");
 // the run stops and every review waits for the next run, like a rate limit (SPEC Integrations, AI model: "drafting
 // waits for the next run"), so an outage or a configuration mistake can never abandon reviews for good (FR-12).
 const SYSTEM_STATUSES = new Set([401, 403, 404, 408, 409, 429]);
-function causedByReview(e: unknown) {
+export function causedByReview(e: unknown) {
   if (e instanceof ModelRefusalError) return true;
   if (!(e instanceof DraftModelError)) return false;
   if (e.kind === "max_tokens" || e.kind === "empty_response") return true;
@@ -54,7 +54,7 @@ export const MODEL_FLAGS = [
 ] as const;
 export type Flag = (typeof MODEL_FLAGS)[number] | "low_rating" | "post_check_failed" | "risk_check_failed";
 
-const RULES = [
+export const RULES = [
   "Reply in the language of the review; use English if the language is unclear.",
   "Thank the reviewer and refer only to what the review itself says.",
   "Never add details the review does not state: no address, job details, dates of service, prices or staff names. Thanking the reviewer for choosing the business is fine; confirming specifics of the job is not.",
@@ -192,6 +192,26 @@ export function postCheck(draft: string, approvedFacts: string | null): { ok: bo
   return { ok: reasons.length === 0, reasons };
 }
 
+// One reply and its flags, not stored anywhere: the prompt, the risk check and the post-check. Shared by the drafting job
+// and the sample-set run (src/samples/run.ts), so what the operator reads there is what owners would get.
+export async function writeDraft(model: DraftModel, r: DraftInput) {
+  const reply = (await model.writeReply(buildReplyPrompt(r))).trim();
+  if (!reply) throw new DraftModelError(null, "empty_response");
+
+  const flags = new Set<Flag>(ruleFlags(r));
+  try {
+    const allowed = new Set<string>(MODEL_FLAGS);
+    for (const f of await model.classifyReview(buildRiskPrompt(r), MODEL_FLAGS))
+      if (allowed.has(f)) flags.add(f as Flag);
+  } catch (e) {
+    if (e instanceof ModelRateLimitError) throw e; // out of quota: draft this review on a later run instead
+    flags.add("risk_check_failed"); // fail safe: the owner reads it with extra care
+  }
+  const { reasons } = postCheck(reply, r.approvedFacts);
+  if (reasons.length) flags.add("post_check_failed");
+  return { reply, flags, reasons };
+}
+
 // rateLimited: the provider's quota ran out (e.g. the free tier's daily cap); providerError: the provider failed in a
 // way that is not about one review (down, timed out, bad key). Either way the run stopped early and the rest wait
 // for the next run. Not counted as failures.
@@ -285,19 +305,7 @@ export async function draftPendingReviews(
 type Pending = DraftInput & { reviewId: string; locationId: string };
 
 async function draftOne(model: DraftModel, r: Pending, now: Date, db: Db) {
-  const reply = (await model.writeReply(buildReplyPrompt(r))).trim();
-  if (!reply) throw new DraftModelError(null, "empty_response");
-
-  const flags = new Set<Flag>(ruleFlags(r));
-  try {
-    const allowed = new Set<string>(MODEL_FLAGS);
-    for (const f of await model.classifyReview(buildRiskPrompt(r), MODEL_FLAGS))
-      if (allowed.has(f)) flags.add(f as Flag);
-  } catch (e) {
-    if (e instanceof ModelRateLimitError) throw e; // out of quota: draft this review on a later run instead
-    flags.add("risk_check_failed"); // fail safe: the owner reads it with extra care
-  }
-  if (!postCheck(reply, r.approvedFacts).ok) flags.add("post_check_failed");
+  const { reply, flags } = await writeDraft(model, r);
   const status = flags.size ? ("held" as const) : ("awaiting_owner" as const);
 
   return db.transaction(async (tx) => {
