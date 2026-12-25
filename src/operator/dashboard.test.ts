@@ -261,7 +261,16 @@ describe("problems", () => {
     const review = await draft(l.locationId, "held");
     const mine = eq(s.replyDrafts.reviewId, review);
     await db.update(s.replyDrafts).set({ draftText: "" }).where(mine);
-    await audit(l.locationId, "review", review, "draft_failed", "reason=refused;model=m", ago(HOUR));
+    await audit(l.locationId, "review", review, "draft_failed", "reason=refused;model=m", ago(10 * DAY)); // older than the 7 days
+    // An earlier draft closed because the owner had replied on Google, before that reply was removed (D-6).
+    await db.insert(s.replyDrafts).values({
+      reviewId: review,
+      locationId: l.locationId,
+      draftText: "",
+      status: "answered_on_google",
+      model: "none",
+      promptVersion: 1,
+    });
     expect(problemsFor(await load(), l.locationId)).toEqual([
       expect.stringMatching(/^Reply drafts that failed \| .*: 1 review \(refused\)/),
     ]);

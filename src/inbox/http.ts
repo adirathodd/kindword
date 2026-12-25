@@ -146,7 +146,7 @@ const LIST_NAMES: Record<InboxTab, string> = {
 
 const NOTICES: Record<string, [string, boolean]> = {
   approved: ["Reply approved. It will be posted to Google.", false],
-  rejected: ["Draft rejected. It will not be posted.", false],
+  rejected: ["Done. No reply will be posted for this review.", false],
   not_allowed: ["That draft was already handled.", true],
   not_found: ["That draft is no longer in your inbox.", true],
   needs_confirmation: ["Tick the box to confirm before approving a flagged reply.", true],

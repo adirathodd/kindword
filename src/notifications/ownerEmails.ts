@@ -250,7 +250,7 @@ export function lowRatingEmail(r: Recipient, ratings: number[], reviewIds: strin
       ? `A new ${ratings[0]}-star review for ${r.businessName} (${r.locationName}) needs a reply.`
       : `${n} new reviews of 2 stars or lower for ${r.businessName} (${r.locationName}) need a reply.`;
   const body =
-    "We are drafting a suggested reply for each one. You will find it in your reply inbox, marked for extra care.";
+    "We are drafting a suggested reply for each one. You will find it in your reply inbox, marked for extra care. If we cannot suggest one, you can write it there.";
   const url = inboxUrl(baseUrl, r.locationId);
   const list = n === 1 ? [] : ratings.map((x) => `- ${x}-star review`);
   const text = [
