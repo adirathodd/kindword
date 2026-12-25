@@ -130,7 +130,7 @@ describe("recording an opt-out by hand (FR-8)", () => {
     for (let i = 0; i < 2; i++) {
       const res = await optOutRoute.POST(post(form, { cookie }));
       expect(res.status).toBe(303);
-      expect(res.headers.get("location")).toBe(`${URL_}?done=1`); // no address in the URL
+      expect(res.headers.get("location")).toBe(`${URL_}?done=1&no-phone`); // no address in the URL
       for (const a of [p.phone, p.email]) {
         const rows = await suppressed(a);
         expect(rows.map((r) => r.locationId).sort()).toEqual([b.locs[0], null].sort());
@@ -202,10 +202,14 @@ describe("recording an opt-out by hand (FR-8)", () => {
     const cookie = await signedIn();
     const p = person();
     const res = await optOutRoute.POST(post({ phone: "", email: p.email, location: "unknown" }, { cookie }));
-    expect(res.headers.get("location")).toBe(`${URL_}?done=2`);
+    expect(res.headers.get("location")).toBe(`${URL_}?done=1&no-email`);
     expect((await suppressed(p.email)).map((r) => r.locationId)).toEqual([null]);
-    expect(await (await optOutRoute.GET(get(cookie, `${URL_}?done=2`))).text()).toContain("No customer on file");
-    expect(await (await optOutRoute.GET(get(cookie, `${URL_}?done=1`))).text()).not.toContain("No customer on file");
+    expect(await (await optOutRoute.GET(get(cookie, `${URL_}?done=1&no-email`))).text()).toContain(
+      "No customer on file has this email.",
+    );
+    expect(await (await optOutRoute.GET(get(cookie, `${URL_}?done=1`))).text()).not.toContain(
+      "No customer on file has this email.",
+    );
   });
 
   it("marks bad fields and keeps what was typed", async () => {
@@ -270,6 +274,31 @@ describe("recording an opt-out by hand (FR-8)", () => {
       .from(s.suppressionList)
       .where(and(eq(s.suppressionList.address, p.phone), isNull(s.suppressionList.locationId)));
     expect(platform.source).toBe("customer_sms");
+  });
+
+  it.each([false, true])("a later STOP text counts as the customer's first (deletion block: %s)", async (block) => {
+    const b = await setup();
+    const p = person();
+    const session = { sessionId: crypto.randomUUID() };
+    if (block)
+      await deleteCustomerOnRequest(
+        session,
+        b.id,
+        { phone: p.phone, receivedOn: "2026-12-01", requestedBy: "customer" },
+        [],
+      );
+    await recordOptOut(session, { phone: p.phone, locationId: b.locs[0] });
+    const stop = () => db.transaction((tx) => optOut(tx, b.locs[0], "sms", p.phone, "customer_sms"));
+    expect(await stop()).toBe(true); // so it is confirmed, and moves the consent record's last text (D-13)
+    const sources = Object.fromEntries((await suppressed(p.phone)).map((r) => [r.locationId ?? "all", r.source]));
+    expect(sources).toEqual({
+      [b.locs[0]]: block ? "customer_sms,deletion_request" : "customer_sms",
+      all: "customer_sms",
+    });
+    expect(await stop()).toBe(false);
+    // And the operator recording it again does not take the STOP over.
+    await recordOptOut(session, { phone: p.phone, locationId: b.locs[0] });
+    expect((await suppressed(p.phone)).some((r) => r.source.startsWith("operator"))).toBe(false);
   });
 
   it("throws database errors without the address in them", async () => {

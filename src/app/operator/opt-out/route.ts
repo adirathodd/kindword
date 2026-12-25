@@ -14,7 +14,7 @@ export async function GET(req: Request) {
     return optOutPage(locations, {
       business: own[0],
       values: { ...optOutValues(), location: own.length === 1 && !done ? own[0].id : "" },
-      done: done === "1" || done === "2" ? { onFile: done === "1" } : null,
+      done: done === "1" ? { phone: q.has("no-phone"), email: q.has("no-email") } : null,
     });
   });
 }
@@ -30,6 +30,7 @@ export async function POST(req: Request) {
     if (!r.ok)
       return again({ status: 409, errors: { location: "That business was deleted. Choose “They didn't say”." } });
     // Redirect after the write, so a reload repeats nothing. The address stays out of the URL.
-    return redirect(`${OPT_OUT_PATH}?done=${r.onFile ? 1 : 2}`);
+    const { phone, email } = r.notOnFile;
+    return redirect(`${OPT_OUT_PATH}?done=1${phone ? "&no-phone" : ""}${email ? "&no-email" : ""}`);
   });
 }

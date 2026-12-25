@@ -4,7 +4,14 @@
 import { backLink, field, formError, input, notice, topLine } from "../ui/components";
 import { escapeHtml as e } from "../ui/escape";
 import { html } from "../ui/page";
-import { UNKNOWN_LOCATION, optOutValues, type OptOutErrors, type OptOutLocation, type OptOutValues } from "./optOut";
+import {
+  UNKNOWN_LOCATION,
+  optOutValues,
+  type NotOnFile,
+  type OptOutErrors,
+  type OptOutLocation,
+  type OptOutValues,
+} from "./optOut";
 
 export const OPT_OUT_PATH = "/operator/opt-out";
 
@@ -14,16 +21,19 @@ export const optOutSection = (businessId: string) =>
     businessId,
   )}">record the opt-out</a>. A STOP text or the unsubscribe link does this by itself.</p>`;
 
-const DONE = "Opt-out recorded. No business can send this customer another review request through Kindword.";
-const NOT_ON_FILE =
-  " No customer on file has these details, so check them against the customer's message. If they were mistyped, record the right ones too.";
+const DONE =
+  "Opt-out recorded. No business can send a review request to the details you entered. If the customer also has another phone number or email, record that too.";
+const notOnFileNote = ({ phone, email }: NotOnFile) =>
+  phone || email
+    ? ` No customer on file has this ${[phone && "phone number", email && "email"].filter(Boolean).join(" or ")}. If it was mistyped, record the right one too.`
+    : "";
 
 export function optOutPage(
   locations: OptOutLocation[],
   o: {
     values?: OptOutValues;
     errors?: OptOutErrors;
-    done?: { onFile: boolean } | null;
+    done?: NotOnFile | null;
     status?: number;
     business?: OptOutLocation;
   } = {},
@@ -40,9 +50,9 @@ export function optOutPage(
   return html(
     o.status ?? (invalid ? 400 : 200),
     "Record an opt-out",
-    `${o.done ? notice(DONE + (o.done.onFile ? "" : NOT_ON_FILE)) : ""}${formError(
+    `${o.done ? notice(DONE + notOnFileNote(o.done)) : ""}${formError(
       invalid ? "Fix the fields marked below." : null,
-    )}<p>For a customer who asks to stop by email, by phone or through the business. It works like a STOP text: every business that uses Kindword stops at once, including requests already scheduled.</p><p>Nothing is sent to the customer, so answer them yourself. It can't be undone here. If they want their details deleted, use the deletion request on the business page as well.</p><form method="post" action="${OPT_OUT_PATH}">${field(
+    )}<p>For a customer who asks to stop by email, by phone or through the business. It works like a STOP text: no business that uses Kindword can contact that phone number or email again, and requests already scheduled don't go out.</p><p>Nothing is sent to the customer, so answer them yourself. It can't be undone here. If they want their details deleted, use the deletion request on the business page as well.</p><form method="post" action="${OPT_OUT_PATH}">${field(
       "oo-phone",
       "Customer's phone number",
       input("phone", "tel", v.phone, ' maxlength="40" autocomplete="off"'),

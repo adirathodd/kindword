@@ -5,16 +5,15 @@
 // Not the same as a deletion request (./customerDeletion.ts): nothing is deleted, and it covers every business.
 // No confirmation is sent: the one confirmation text answers a STOP text (Flow 2 step 4), so the consent evidence's
 // last-text time (D-13) does not move either.
-import { asc, eq, or } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import { businesses, customers, locations } from "../db/schema";
-import { optOut } from "../optout/optout";
+import { OPERATOR_SOURCE, optOut } from "../optout/optout";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
 import type { Fields } from "./businesses";
 import { parseContact, quiet } from "./fields";
 
-export const OPERATOR_SOURCE = "operator";
 export const UNKNOWN_LOCATION = "unknown";
 
 export type OptOutValues = { phone: string; email: string; location: string };
@@ -47,8 +46,9 @@ export const optOutLocations = (db: Db = defaultDb): Promise<OptOutLocation[]> =
     .innerJoin(businesses, eq(businesses.id, locations.businessId))
     .orderBy(asc(businesses.name), asc(locations.name), asc(locations.id));
 
-// onFile: a customer at any business has the phone or email, so a mistyped address can be told apart.
-export type RecordOptOutResult = { ok: true; onFile: boolean } | { ok: false; reason: "no_location" };
+// notOnFile: which of the addresses entered no customer at any business has, so a mistyped one can be told apart.
+export type NotOnFile = { phone: boolean; email: boolean };
+export type RecordOptOutResult = { ok: true; notOnFile: NotOnFile } | { ok: false; reason: "no_location" };
 
 async function record(session: OperatorSession, input: OptOutInput, db: Db): Promise<RecordOptOutResult> {
   const addresses = [
@@ -73,17 +73,14 @@ async function record(session: OperatorSession, input: OptOutInput, db: Db): Pro
     });
     if (!recorded) return { ok: false, reason: "no_location" };
   }
-  const [hit] = await db
-    .select({ id: customers.id })
-    .from(customers)
-    .where(
-      or(
-        input.phone ? eq(customers.normalizedPhone, input.phone) : undefined,
-        input.email ? eq(customers.normalizedEmail, input.email) : undefined,
-      ),
-    )
-    .limit(1);
-  return { ok: true, onFile: !!hit };
+  const { phone, email } = input;
+  return {
+    ok: true,
+    notOnFile: {
+      phone: !!phone && !(await db.$count(customers, eq(customers.normalizedPhone, phone))),
+      email: !!email && !(await db.$count(customers, eq(customers.normalizedEmail, email))),
+    },
+  };
 }
 
 // Idempotent: an address already opted out keeps its row and date, and no second audit row is written.
