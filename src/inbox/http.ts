@@ -15,7 +15,7 @@ import {
 import { escapeHtml as e } from "../ui/escape";
 import { html, messagePage } from "../ui/page";
 import { cookieHeader } from "../web/request";
-import { MAX_REPLY_CHARS, needsCare, type Inbox, type InboxContext, type InboxItem } from "./inbox";
+import { MAX_REPLY_CHARS, needsCare, needsWriting, type Inbox, type InboxContext, type InboxItem } from "./inbox";
 
 export const SESSION_COOKIE = "owner_session";
 
@@ -76,7 +76,7 @@ function row(i: InboxItem, tab: InboxTab, open: boolean) {
     tab === "done"
       ? doneChip(i)
       : (i.problem ? chip("Not posted", "late") : "") +
-        (needsCare(i) ? chip("Needs extra care", "care") : "") +
+        (needsWriting(i) ? chip("Write a reply", "care") : needsCare(i) ? chip("Needs extra care", "care") : "") +
         (i.overdue ? chip("Overdue", "late") : "");
   return `<li><a class="ib-row" href="${href}"${open ? ' aria-current="true"' : ""}><span class="ib-row-top">${stars(i.rating)}<span class="ib-who">${who(i)}</span><span class="ib-date">${date(when)}</span></span><span class="ib-snip">${
     i.reviewText ? e(i.reviewText) : "Rating only, no text"
@@ -100,27 +100,31 @@ const PROBLEMS: Record<NonNullable<InboxItem["problem"]>, string> = {
 };
 
 // One form per draft: the reply is always editable, Approve posts what is in the box (an edit when it changed) and
-// Reject skips the required fields. A held draft needs the confirmation box (FR-16; Flow 3).
+// Reject skips the required fields. A held draft needs the confirmation box (FR-16; Flow 3), except one the owner writes
+// from scratch: there is no suggested text to confirm.
 function openDraft(i: InboxItem, position: string, next: InboxItem | undefined) {
-  const held = needsCare(i);
+  const write = needsWriting(i);
+  const held = needsCare(i) && !write;
   const problem = i.problem ? careNote(`<p>${PROBLEMS[i.problem]}</p>`) : "";
-  const care = held
+  const care = needsCare(i)
     ? careNote(
-        `<p><strong>Needs extra care.</strong> Read the review and the reply before you approve.</p>${
-          i.flags.length ? `<ul>${i.flags.map((f) => `<li>${e(flagLabel(f))}</li>`).join("")}</ul>` : ""
-        }`,
+        `<p>${
+          write
+            ? "<strong>Please write this reply yourself.</strong> We could not suggest one for this review."
+            : "<strong>Needs extra care.</strong> Read the review and the reply before you approve."
+        }</p>${i.flags.length ? `<ul>${i.flags.map((f) => `<li>${e(flagLabel(f))}</li>`).join("")}</ul>` : ""}`,
       )
     : "";
   // The confirmation box sits in the action bar, so on a phone it stays in view with the buttons pinned to the bottom.
-  return `<article class="ib-open" id="d-${i.draftId}">${reviewHead(i, position)}<div class="ib-body">${problem}${care}<form class="ib-form" method="post" action="/inbox/drafts/${i.draftId}"><div><div class="label-row"><label for="t-${i.draftId}">${i.problem ? "Your reply" : "Suggested reply"}</label><span class="hint">You can edit it before approving</span></div><textarea id="t-${i.draftId}" name="text" required maxlength="${MAX_REPLY_CHARS}" rows="4">${e(i.problem ? (i.finalText ?? i.draftText) : i.draftText)}</textarea></div><div class="ib-actions">${
+  return `<article class="ib-open" id="d-${i.draftId}">${reviewHead(i, position)}<div class="ib-body">${problem}${care}<form class="ib-form" method="post" action="/inbox/drafts/${i.draftId}"><div><div class="label-row"><label for="t-${i.draftId}">${i.problem || write ? "Your reply" : "Suggested reply"}</label><span class="hint">${write ? "Write it here, then approve it" : "You can edit it before approving"}</span></div><textarea id="t-${i.draftId}" name="text" required maxlength="${MAX_REPLY_CHARS}" rows="4">${e(i.problem ? (i.finalText ?? i.draftText) : i.draftText)}</textarea></div><div class="ib-actions">${
     held
       ? `<label class="ib-confirm"><input type="checkbox" name="confirm" value="yes" required> I have read this reply and want it posted as written.</label>`
       : ""
   }<button type="submit" class="primary" name="action" value="${held ? "approve_anyway" : "approve"}">${
     held ? "Approve anyway and post to Google" : "Approve and post to Google"
-  }</button><button type="submit" name="action" value="reject" formnovalidate>Reject, never post</button></div></form><p class="hint">Nothing posts until you approve. A rejected reply never posts.${
-    next ? ` Next: ${who(next)}, ${next.rating} ${next.rating === 1 ? "star" : "stars"}.` : ""
-  }</p></div></article>`;
+  }</button><button type="submit" name="action" value="reject" formnovalidate>${write ? "Don't reply" : "Reject, never post"}</button></div></form><p class="hint">Nothing posts until you approve. ${
+    write ? "If you choose not to reply, this review leaves your inbox." : "A rejected reply never posts."
+  }${next ? ` Next: ${who(next)}, ${next.rating} ${next.rating === 1 ? "star" : "stars"}.` : ""}</p></div></article>`;
 }
 
 const doneDraft = (i: InboxItem) =>

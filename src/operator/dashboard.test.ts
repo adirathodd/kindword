@@ -256,6 +256,19 @@ describe("problems", () => {
     ]);
   });
 
+  it("keeps showing a review left to the owner to write until the owner acts on it", async () => {
+    const l = await location();
+    const review = await draft(l.locationId, "held");
+    const mine = eq(s.replyDrafts.reviewId, review);
+    await db.update(s.replyDrafts).set({ draftText: "" }).where(mine);
+    await audit(l.locationId, "review", review, "draft_failed", "reason=refused;model=m", ago(HOUR));
+    expect(problemsFor(await load(), l.locationId)).toEqual([
+      expect.stringMatching(/^Reply drafts that failed \| .*: 1 review \(refused\)/),
+    ]);
+    await db.update(s.replyDrafts).set({ status: "rejected" }).where(mine);
+    expect(problemsFor(await load(), l.locationId)).toEqual([]);
+  });
+
   it("shows approved replies that are not on Google until they are posted or approved again (D-21)", async () => {
     const l = await location();
     const [session] = await db

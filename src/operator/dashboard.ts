@@ -208,11 +208,17 @@ async function loadProblems(db: Db, now: Date): Promise<ProblemSection[]> {
   const polls = (await auditFailures(db, ["review_poll_failed"], "code", since)).filter(
     (r) => r.code !== "token_revoked",
   );
-  // A review whose later try worked (it has a draft) is not a problem any more.
+  // A review whose later try worked (it has a draft) is not a problem any more. One left to the owner to write
+  // (src/reviews/draft.ts, handToOwner) still is, until the owner acts on it.
   const drafted = db
     .select({ x: sql`1` })
     .from(replyDrafts)
-    .where(eq(replyDrafts.reviewId, auditLog.entityId));
+    .where(
+      and(
+        eq(replyDrafts.reviewId, auditLog.entityId),
+        not(and(eq(replyDrafts.status, "held"), eq(replyDrafts.draftText, ""))!),
+      ),
+    );
   const drafts = await auditFailures(db, ["draft_failed"], "reason", since, notExists(drafted));
   // Approved replies still failing, or back with the owner. One that was posted, rejected or approved again is not.
   const unposted = db

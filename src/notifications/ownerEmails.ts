@@ -22,7 +22,7 @@ import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
 import { auditLog, businesses, locations, ownerAccounts, replyDrafts, reviews } from "../db/schema";
 import { sendOncePerPeriod, type EmailMessage, type EmailProvider } from "../email/provider";
 import { escapeHtml as e } from "../ui/escape";
-import { OVERDUE_MS, WAITING_FOR_OWNER } from "../inbox/inbox";
+import { OVERDUE_MS, WAITING_FOR_OWNER, needsWriting } from "../inbox/inbox";
 import { recordOwnerEmailFailure, utcDay } from "./sendFailures";
 
 // Local hour from which a location's digest may go out. The SPEC says one digest a day; the time of day is ours.
@@ -108,7 +108,7 @@ const signInHelpHtml = (baseUrl: string) =>
   `<p>If you are signed out, <a href="${e(`${baseUrl}/account/sign-in`)}">sign in</a> or <a href="${e(`${baseUrl}/account/sign-in/link`)}">get a sign-in link by email</a>.</p>`;
 const approvalNote = "Nothing is posted until you approve it.";
 
-type DigestDraft = { rating: number; status: string; createdAt: Date };
+type DigestDraft = { rating: number; status: string; draftText: string; createdAt: Date };
 
 export function digestEmail(r: Recipient, drafts: DigestDraft[], day: string, baseUrl: string, now: Date) {
   const n = drafts.length;
@@ -121,7 +121,8 @@ export function digestEmail(r: Recipient, drafts: DigestDraft[], day: string, ba
       `${d.rating}-star review`,
       d.status === "failed" ? "approved but not posted to Google, please check it" : waited(d.createdAt, now),
     ];
-    if (d.status === "held") parts.push("needs extra care");
+    if (needsWriting(d)) parts.push("needs you to write the reply");
+    else if (d.status === "held") parts.push("needs extra care");
     if (late) parts.push("overdue");
     return { text: parts.join(", "), stars: stars(d.rating), late };
   });
@@ -201,7 +202,12 @@ export async function sendDailyDigests(
           .limit(1);
         if (already) return false;
         const drafts = await tx
-          .select({ rating: reviews.rating, status: replyDrafts.status, createdAt: replyDrafts.createdAt })
+          .select({
+            rating: reviews.rating,
+            status: replyDrafts.status,
+            draftText: replyDrafts.draftText, // only to tell an empty one; never in the email
+            createdAt: replyDrafts.createdAt,
+          })
           .from(replyDrafts)
           .innerJoin(reviews, and(eq(reviews.id, replyDrafts.reviewId), eq(reviews.locationId, replyDrafts.locationId)))
           .where(
