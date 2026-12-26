@@ -107,7 +107,12 @@ async function findRows(businessId: string, input: DeletionInput, db: Pick<Db, "
   }
 }
 
-async function findMatches(businessId: string, input: DeletionInput, db: Db): Promise<CustomerMatch[]> {
+// Also used for a copy of one customer's data (./customerCopy.ts).
+export async function findMatches(
+  businessId: string,
+  input: DeletionInput,
+  db: Pick<Db, "select" | "$count">,
+): Promise<CustomerMatch[]> {
   if (!UUID_RE.test(businessId)) return [];
   const rows = await findRows(businessId, input, db);
   if (!rows.length) return [];

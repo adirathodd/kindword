@@ -10,6 +10,7 @@ import * as account from "./account/route";
 import * as settings from "./account/settings/route";
 import * as draft from "./inbox/drafts/[id]/route";
 import * as inbox from "./inbox/route";
+import * as customerCopy from "./operator/businesses/[id]/customer-copy/route";
 import * as location from "./operator/businesses/[id]/locations/[locationId]/route";
 import * as locations from "./operator/businesses/[id]/locations/route";
 import * as logins from "./operator/businesses/[id]/logins/route";
@@ -52,6 +53,8 @@ const OPERATOR: [string, string, Handler][] = [
   ["GET", "/operator/businesses/new", newBusiness.GET as Handler],
   ["POST", "/operator/businesses/new", newBusiness.POST as Handler],
   ["GET", "/operator/businesses/[id]", business.GET as Handler],
+  ["GET", "/operator/businesses/[id]/customer-copy", customerCopy.GET as Handler],
+  ["POST", "/operator/businesses/[id]/customer-copy", customerCopy.POST as Handler],
   ["POST", "/operator/businesses/[id]", business.POST as Handler],
   ["POST", "/operator/businesses/[id]/locations", locations.POST as Handler],
   ["POST", "/operator/businesses/[id]/locations/[locationId]", location.POST as Handler],
