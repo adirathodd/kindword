@@ -8,9 +8,12 @@ import { db, type Db } from "../../db/client";
 import * as s from "../../db/schema";
 import { TOTP_PERIOD_S, generateTotpSecret, totpCode } from "../../operator/totp";
 import { deleteWaitlistEntry, findWaitlistEntry, shownEntry } from "../../operator/waitlistDeletion";
+import { waitlistPage } from "../../operator/waitlistPage";
+import { WAITLIST_PAGE_SIZE } from "../../operator/waitlist";
 import { joinWaitlist } from "../../waitlist/waitlist";
 import * as operator from "./route";
 import * as signIn from "./sign-in/route";
+import * as waitlist from "./waitlist/route";
 import * as deletion from "./waitlist-deletion/route";
 
 const BASE = "https://reviews.example.test";
@@ -57,7 +60,7 @@ async function join(email = newEmail(), now = new Date(), business = "Acme Plumb
     maps: "https://maps.app.goo.gl/example",
     kind: "Plumbing",
   };
-  const deps = { email: { send: vi.fn() } as never, operatorEmail: null as never, now };
+  const deps = { email: { send: vi.fn() } as never, baseUrl: BASE, now };
   expect(await joinWaitlist(input, `wd-${RUN}-${++k}`, deps)).toEqual({ ok: true });
   return (await findWaitlistEntry(email.trim().toLowerCase()))!;
 }
@@ -86,6 +89,76 @@ afterEach(() => {
 afterAll(async () => {
   await db.delete(s.waitlistEntries).where(like(s.waitlistEntries.normalizedEmail, `%wd-${RUN}-%`));
   await db.delete(s.operatorSessions);
+});
+
+describe("the waitlist page (D-8)", () => {
+  const FUTURE = Date.UTC(2090, 0, 1, 17); // ahead of any other entry in the database, so the order is known
+  const page = async (cookie: string, query = "") =>
+    (await waitlist.GET(get(cookie, `/operator/waitlist${query}`))).text();
+
+  it("sends a visitor to sign in", async () => {
+    const res = await waitlist.GET(get("", "/operator/waitlist"));
+    expect(res.headers.get("location")).toBe("/operator/sign-in");
+  });
+
+  it("shows each entry, escaped, latest request first, and leads to the deletion check", async () => {
+    const cookie = await signedIn();
+    const first = await join(newEmail(), new Date(FUTURE));
+    const second = await join(newEmail(), new Date(FUTURE + 1000), "Second Plumbing");
+    expect(await (await operator.GET(get(cookie, "/operator"))).text()).toContain('href="/operator/waitlist"');
+
+    const res = await waitlist.GET(get(cookie, "/operator/waitlist"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const text = await res.text();
+    for (const shown of [second.email, "Second Plumbing", "https://maps.app.goo.gl/example", "Jan 1, 2090"])
+      expect(text).toContain(shown);
+    expect(text).toContain("&lt;b&gt;Pat&lt;/b&gt;");
+    expect(text).not.toContain("<b>Pat");
+    expect(text).not.toMatch(/(href|action)="[^"]*@/); // no address in a URL
+    expect(text.indexOf(second.email)).toBeLessThan(text.indexOf(first.email));
+
+    // A repeat request moves the entry up.
+    await join(first.email, new Date(FUTURE + 2000));
+    const again = await page(cookie);
+    expect(again.indexOf(first.email)).toBeLessThan(again.indexOf(second.email));
+
+    // The button's form shows the confirmation and deletes nothing.
+    expect(text).toContain(`name="email" value="${second.normalizedEmail}"`);
+    const confirm = await deletion.POST(post({ step: "find", email: second.normalizedEmail }, { cookie }));
+    expect(confirm.status).toBe(200);
+    expect(await findWaitlistEntry(second.normalizedEmail)).not.toBeNull();
+  });
+
+  it("splits a long list into pages", async () => {
+    const cookie = await signedIn();
+    const rows = Array.from({ length: WAITLIST_PAGE_SIZE + 1 }, (_, i) => {
+      const email = `page${String(i).padStart(3, "0")}.wd-${RUN}-p@example.test`;
+      const at = new Date(FUTURE + 100_000 - i * 1000);
+      const row = { name: "Pat", businessName: "Acme", mapsUrl: "https://g.page/acme", businessKind: "Plumbing" };
+      return { ...row, email, normalizedEmail: email, createdAt: at, updatedAt: at };
+    });
+    await db.insert(s.waitlistEntries).values(rows);
+    const last = rows[WAITLIST_PAGE_SIZE].email;
+    const one = await page(cookie);
+    expect(one).toContain(rows[0].email);
+    expect(one).not.toContain(last);
+    expect(one).toContain('href="/operator/waitlist?page=2"');
+    expect(one).not.toContain("Newer requests");
+    const two = await page(cookie, "?page=2");
+    expect(two).toContain(last);
+    expect(two).toContain('href="/operator/waitlist?page=1"');
+    // Not a page number: the first page. Past the end: the last page.
+    for (const bad of ["0", "-1", "x", "99999999"]) expect(await page(cookie, `?page=${bad}`)).toBe(one);
+    const end = await page(cookie, "?page=999999");
+    expect(end).toContain("Newer requests");
+    expect(end).not.toContain("Older requests");
+  });
+
+  it("says when nobody is on it", async () => {
+    const res = waitlistPage({ entries: [], total: 0, page: 1, pages: 1 });
+    expect(await res.text()).toContain("Nobody is on the waitlist.");
+  });
 });
 
 describe("deleting a waitlist entry on request (D-8)", () => {

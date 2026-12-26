@@ -9,10 +9,6 @@ import { shownEntry, type WaitlistEntry } from "./waitlistDeletion";
 
 export const WAITLIST_DELETION_PATH = "/operator/waitlist-deletion";
 
-// On the list of businesses.
-export const waitlistDeletionSection = () =>
-  `<h2>Waitlist</h2><p>If someone on the waitlist asks for their details to be deleted, <a href="${WAITLIST_DELETION_PATH}">delete their waitlist entry</a>.</p>`;
-
 const page = (status: number, body: string, back: string) =>
   html(status, "Delete a waitlist entry", body, {}, { top: topLine(back, "/operator/sign-out") });
 
@@ -23,7 +19,7 @@ export const findWaitlistEntryPage = (o: { email?: string; error?: string; statu
     `${
       o.done
         ? notice(
-            "Done. The waitlist entry is deleted. Also delete the “Waitlist” emails you got about them (one each time they asked to join), then tell them it is done.",
+            "Done. The waitlist entry is deleted. Also delete any older “Waitlist” emails that name them (newer ones leave names out), then tell them it is done.",
           )
         : ""
     }<p>For someone who asked for their waitlist details to be deleted. You see the entry before anything is deleted.</p><form method="post" action="${WAITLIST_DELETION_PATH}" novalidate><input type="hidden" name="step" value="find">${field(
@@ -44,19 +40,21 @@ export const CONFIRM_ERRORS = {
 const day = (d: Date) =>
   new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "America/New_York" }).format(d);
 
-export function confirmWaitlistDeletionPage(w: WaitlistEntry, error?: keyof typeof CONFIRM_ERRORS) {
+// What the entry holds; also on the waitlist page.
+export function waitlistEntryDetails(w: WaitlistEntry) {
   const row = (label: string, value: string) => `<dt>${label}</dt><dd>${e(value)}</dd>`;
+  return `<dl>${row("Name", w.name)}${row("Business", w.businessName)}${row("Email", w.email)}${row(
+    "What it does",
+    w.businessKind,
+  )}${row("Google Maps link", w.mapsUrl)}${row("Latest request to join", day(w.updatedAt))}</dl>`;
+}
+
+export function confirmWaitlistDeletionPage(w: WaitlistEntry, error?: keyof typeof CONFIRM_ERRORS) {
   const hidden = (name: string, value: string) => `<input type="hidden" name="${name}" value="${e(value)}">`;
   const boxError = error === "needs_confirmation" ? CONFIRM_ERRORS.needs_confirmation : null;
   return page(
     error === "changed" ? 409 : error ? 400 : 200,
-    `${formError(error && CONFIRM_ERRORS[error])}<article><dl>${row("Name", w.name)}${row("Business", w.businessName)}${row(
-      "Email",
-      w.email,
-    )}${row("What it does", w.businessKind)}${row("Google Maps link", w.mapsUrl)}${row(
-      "Latest request to join",
-      day(w.updatedAt),
-    )}</dl></article><p>Only this entry is deleted. An owner account with the same email stays, and they can join the waitlist again.</p><form method="post" action="${WAITLIST_DELETION_PATH}">${hidden(
+    `${formError(error && CONFIRM_ERRORS[error])}<article>${waitlistEntryDetails(w)}</article><p>Only this entry is deleted. An owner account with the same email stays, and they can join the waitlist again.</p><form method="post" action="${WAITLIST_DELETION_PATH}">${hidden(
       "step",
       "delete",
     )}${hidden("email", w.normalizedEmail)}${hidden("shown", shownEntry(w))}<div class="field">${check(

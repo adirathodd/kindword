@@ -1,8 +1,12 @@
 // Landing-page waitlist: name, business, email, Google Maps link and what the business does. Rate-limited per IP;
-// a repeat from the same email updates its row. The operator gets a notice; the values are never logged.
+// a repeat from the same email updates its row. The operator gets a notice without the values, and reads them at
+// WAITLIST_PATH; they are never logged.
 import { db as defaultDb, type Db } from "../db/client";
 import { waitlistEntries } from "../db/schema";
 import { allow, mail, normalizeEmail, type Deps } from "../accounts/accounts";
+
+// The operator's list of entries (src/operator/waitlistPage.ts).
+export const WAITLIST_PATH = "/operator/waitlist";
 
 const EMAIL_RE = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]+$/;
 // email: already normalized (normalizeEmail).
@@ -31,7 +35,7 @@ export type WaitlistResult = { ok: true } | { ok: false; error: string } | { ok:
 export async function joinWaitlist(
   input: WaitlistInput,
   ip: string,
-  deps: Pick<Deps, "email" | "operatorEmail" | "now">,
+  deps: Pick<Deps, "email" | "baseUrl" | "operatorEmail" | "now">,
   db: Db = defaultDb,
 ): Promise<WaitlistResult> {
   const now = deps.now ?? new Date();
@@ -53,12 +57,14 @@ export async function joinWaitlist(
     .insert(waitlistEntries)
     .values({ ...row, normalizedEmail: email, createdAt: now, updatedAt: now })
     .onConflictDoUpdate({ target: waitlistEntries.normalizedEmail, set: { ...row, updatedAt: now } });
+  // No personal details, subject included (owner 2026-12-26, D-8): a copy in a mailbox would outlive the entry.
   if (deps.operatorEmail)
-    await mail(deps, deps.operatorEmail, `Waitlist: ${businessName}`, [
-      `${name} (${row.email}) joined the waitlist.`,
-      `Business: ${businessName}`,
-      `What it does: ${businessKind}`,
-      `Google Maps: ${mapsUrl}`,
-    ]);
+    await mail(
+      deps,
+      deps.operatorEmail,
+      "Waitlist: new request to join",
+      ["Someone asked to join the waitlist. Sign in to the operator area to see their details."],
+      { url: `${deps.baseUrl}${WAITLIST_PATH}`, label: "Open the waitlist" },
+    );
   return { ok: true };
 }
