@@ -268,6 +268,7 @@ describe("draftPendingReviews (FR-12, FR-16)", () => {
       drafted: 1,
       held: 0,
       failed: 0,
+      toOwner: 0,
       rateLimited: false,
       providerError: false,
     });
@@ -310,6 +311,7 @@ describe("draftPendingReviews (FR-12, FR-16)", () => {
       drafted: 1,
       held: 1,
       failed: 0,
+      toOwner: 0,
       rateLimited: false,
       providerError: false,
     });
@@ -361,6 +363,7 @@ describe("draftPendingReviews (FR-12, FR-16)", () => {
       drafted: 0,
       held: 0,
       failed: 0,
+      toOwner: 0,
       rateLimited: false,
       providerError: false,
     });
@@ -407,13 +410,17 @@ describe("draftPendingReviews (FR-12, FR-16)", () => {
       drafted: 0,
       held: 0,
       failed: 1,
+      toOwner: 0,
       rateLimited: false,
       providerError: false,
     });
     const failing = new FakeModel(() => new DraftModelError(null, "max_tokens"));
     expect((await draftPendingReviews(failing, { locationId: loc, now: NOW })).failed).toBe(1);
-    expect((await draftPendingReviews(new FakeModel(() => "  "), { locationId: loc, now: NOW })).failed).toBe(1);
     expect(await draftsOf(id)).toHaveLength(0);
+    expect(await draftPendingReviews(new FakeModel(() => "  "), { locationId: loc, now: NOW })).toMatchObject({
+      failed: 1,
+      toOwner: 1,
+    });
 
     const audit = (await auditOf(loc)).filter((a) => a.action === "draft_failed");
     expect(audit).toHaveLength(MAX_DRAFT_FAILURES);
@@ -429,10 +436,97 @@ describe("draftPendingReviews (FR-12, FR-16)", () => {
       drafted: 0,
       held: 0,
       failed: 0,
+      toOwner: 0,
       rateLimited: false,
       providerError: false,
     });
     expect(model.replies).toHaveLength(0);
+  });
+
+  // SPEC Integrations, AI model: "otherwise the owner writes the reply".
+  describe("when the model keeps failing on a review", () => {
+    const failTimes = (locationId: string, reviewId: string, times: number) =>
+      db.insert(s.auditLog).values(
+        Array.from({ length: times }, () => ({
+          locationId,
+          entity: "review",
+          entityId: reviewId,
+          action: "draft_failed",
+          actor: "system",
+          detail: "reason=refused;model=fake-model;prompt_version=1",
+        })),
+      );
+
+    it("gives it to the owner once, as an empty held draft with the rule flags and an IDs-only audit row", async () => {
+      const loc = await makeLocation();
+      const id = await review(loc, { rating: 1, text: "I will call my lawyer." });
+      await failTimes(loc, id, MAX_DRAFT_FAILURES - 1);
+      const refusing = new FakeModel(() => new ModelRefusalError());
+      expect(await draftPendingReviews(refusing, { locationId: loc, now: NOW })).toMatchObject({
+        failed: 1,
+        toOwner: 1,
+      });
+      const drafts = await draftsOf(id);
+      expect(drafts).toMatchObject([
+        { draftText: "", finalText: null, status: "held", model: "none", createdAt: NOW, approvedAt: null },
+      ]);
+      expect((await reviewRow(id)).flags).toEqual(["legal", "low_rating", "risk_check_failed"]);
+      const rows = (await auditOf(loc)).filter((a) => a.entity === "reply_draft");
+      expect(rows).toMatchObject([
+        { action: "left_to_owner", entityId: drafts[0].id, detail: `review=${id};reason=draft_failed` },
+      ]);
+
+      const next = new FakeModel();
+      expect(await draftPendingReviews(next, { locationId: loc, now: NOW })).toMatchObject({ drafted: 0, toOwner: 0 });
+      expect(next.replies).toHaveLength(0);
+      expect(await draftsOf(id)).toHaveLength(1);
+    });
+
+    it("picks up reviews left behind earlier, also when the provider is down, and only once when runs overlap", async () => {
+      const loc = await makeLocation();
+      const stuck = await review(loc);
+      await failTimes(loc, stuck, MAX_DRAFT_FAILURES);
+      const waiting = await review(loc);
+      const down = () => draftPendingReviews(new FakeModel(() => new DraftModelError(503, "x")), { locationId: loc });
+      const runs = await Promise.all([down(), down()]);
+      expect(runs.map((r) => r.toOwner).sort()).toEqual([0, 1]);
+      expect(runs.every((r) => r.providerError)).toBe(true);
+      expect(await draftsOf(stuck)).toHaveLength(1);
+      expect(await draftsOf(waiting)).toHaveLength(0); // waits for the next run, as before
+    });
+
+    it("leaves out reviews answered on Google, reviews the owner decided on, and paused or offboarded businesses", async () => {
+      const loc = await makeLocation();
+      const answered = await review(loc, { hasReply: true });
+      const rejected = await review(loc);
+      await db.insert(s.replyDrafts).values({
+        reviewId: rejected,
+        locationId: loc,
+        draftText: "",
+        status: "rejected",
+        model: "none",
+        promptVersion: 1,
+      });
+      for (const id of [answered, rejected]) await failTimes(loc, id, MAX_DRAFT_FAILURES);
+      expect((await draftPendingReviews(new FakeModel(), { locationId: loc })).toOwner).toBe(0);
+      for (const status of ["paused", "offboarded"] as const) {
+        const off = await makeLocation({ status });
+        const id = await review(off);
+        await failTimes(off, id, MAX_DRAFT_FAILURES);
+        expect((await draftPendingReviews(new FakeModel(), { locationId: off })).toOwner).toBe(0);
+        expect(await draftsOf(id)).toHaveLength(0);
+      }
+    });
+
+    it("gives it to the owner again when their reply on Google is removed (D-6)", async () => {
+      const loc = await makeLocation();
+      const id = await review(loc);
+      await failTimes(loc, id, MAX_DRAFT_FAILURES);
+      await draftPendingReviews(new FakeModel(), { locationId: loc });
+      await db.update(s.replyDrafts).set({ status: "answered_on_google" }).where(eq(s.replyDrafts.reviewId, id));
+      expect((await draftPendingReviews(new FakeModel(), { locationId: loc })).toOwner).toBe(1);
+      expect((await draftsOf(id)).map((d) => d.status).sort()).toEqual(["answered_on_google", "held"]);
+    });
   });
 
   // FR-12 (draft a reply to each review) and Integrations, AI model ("drafting waits for the next run"): a provider
@@ -455,6 +549,7 @@ describe("draftPendingReviews (FR-12, FR-16)", () => {
         drafted: 0,
         held: 0,
         failed: 0,
+        toOwner: 0,
         rateLimited: false,
         providerError: true,
       });
@@ -476,6 +571,7 @@ describe("draftPendingReviews (FR-12, FR-16)", () => {
       drafted: 1,
       held: 0,
       failed: 0,
+      toOwner: 0,
       rateLimited: true,
       providerError: false,
     });

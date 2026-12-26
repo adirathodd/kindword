@@ -1,10 +1,18 @@
-// The operator dashboard page (SPEC FR-18): problems first, then the scheduled jobs, then each business's queue and
-// send counts. Same page rules as the rest of the operator area (src/operator/http.ts, docs/BRAND.md): no scripts,
-// every value escaped, built from the shared components. Read-only: it has no forms except Sign out.
+// The operator dashboard page (SPEC FR-18): problems first, then the scheduled jobs, then each business's queue,
+// send counts and what the owner did with the reply drafts, then those decisions by prompt version. Same page rules as
+// the rest of the operator area (src/operator/http.ts, docs/BRAND.md): no scripts, every value escaped, built from the shared components. Read-only: it has no forms except Sign out.
 import { backLink, chip, table, topLine } from "../ui/components";
 import { escapeHtml as e } from "../ui/escape";
 import { html } from "../ui/page";
-import { PROBLEM_DAYS, type Dashboard, type DashboardJob, type DashboardLocation, type SendCounts } from "./dashboard";
+import {
+  PROBLEM_DAYS,
+  type Dashboard,
+  type DashboardJob,
+  type DashboardLocation,
+  type DraftDecisions,
+  type PromptDecisions,
+  type SendCounts,
+} from "./dashboard";
 import { statusChip } from "./http";
 
 // The operator's own time (New Jersey), named on the page.
@@ -53,6 +61,29 @@ const COUNTS: [keyof SendCounts, string][] = [
 ];
 const num = (n: number) => `<span class="num">${n}</span>`;
 
+const DECISIONS: [keyof DraftDecisions, string][] = [
+  ["asWritten", "Approved as written"],
+  ["edited", "Edited, then approved"],
+  ["rejected", "Rejected"],
+];
+// Of every draft the owner decided on, how many were approved with no change.
+const SHARE = "Share approved as written";
+const share = (d: DraftDecisions) => {
+  const all = d.asWritten + d.edited + d.rejected;
+  if (!all) return "None decided";
+  const pct = Math.round((100 * d.asWritten) / all);
+  return `<span class="num">${d.asWritten < all ? Math.min(pct, 99) : pct}%</span>`; // 100% only when it is all of them
+};
+
+const promptTable = (prompts: PromptDecisions[]) =>
+  prompts.length
+    ? `<p class="meta">Drafts owners decided on in the last 30 days, all businesses together except offboarded ones. The share counts rejected drafts too.</p>${table(
+        "Decided in the last 30 days, all businesses",
+        ["Prompt version", "Model", SHARE, ...DECISIONS.map(([, label]) => label)],
+        prompts.map((p) => [e(p.promptVersion), e(p.model), share(p), ...DECISIONS.map(([k]) => num(p[k]))]),
+      )}`
+    : '<p class="empty">No reply drafts decided in the last 30 days.</p>';
+
 function locationBlock(l: DashboardLocation) {
   const q = l.queue;
   const row = (label: string, value: string) => `<dt>${label}</dt><dd>${value}</dd>`;
@@ -73,6 +104,13 @@ function locationBlock(l: DashboardLocation) {
     `Sent at ${l.name}`,
     ["", "Last 7 days", "Last 30 days"],
     COUNTS.map(([k, label]) => [e(label), num(l.sent.days7[k]), num(l.sent.days30[k])]),
+  )}<p class="meta">Reply drafts the owner decided on</p>${table(
+    `Reply drafts the owner decided on at ${l.name}`,
+    ["", "Last 7 days", "Last 30 days"],
+    [
+      ...DECISIONS.map(([k, label]) => [e(label), num(l.decisions.days7[k]), num(l.decisions.days30[k])]),
+      [SHARE, share(l.decisions.days7), share(l.decisions.days30)],
+    ],
   )}`;
 }
 
@@ -97,7 +135,7 @@ export function dashboardPage(d: Dashboard) {
   return html(
     200,
     "Dashboard",
-    `<p class="meta">As of ${e(when(d.now))}. Times are Eastern. Problems cover the last ${PROBLEM_DAYS} days and anything still wrong now.</p><h2>Problems</h2>${problems}<h2>Scheduled jobs</h2>${jobsTable(d.jobs)}<h2>Businesses</h2>${businesses}`,
+    `<p class="meta">As of ${e(when(d.now))}. Times are Eastern. Problems cover the last ${PROBLEM_DAYS} days and anything still wrong now.</p><h2>Problems</h2>${problems}<h2>Scheduled jobs</h2>${jobsTable(d.jobs)}<h2>Businesses</h2>${businesses}<h2>Reply drafts by prompt version</h2>${promptTable(d.prompts)}`,
     {},
     { top: topLine(backLink("/operator", "Back to businesses"), "/operator/sign-out") },
   );

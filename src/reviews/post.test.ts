@@ -1,7 +1,7 @@
 // Runs against the Postgres in DATABASE_URL. Fake data only; Google is a fake ReplyPoster.
 import { and, eq, inArray } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { db } from "../db/client";
 import * as s from "../db/schema";
 import {
@@ -697,5 +697,57 @@ describe("reading the review again just before posting (D-21)", () => {
     read.mockRestore();
     await run(poster);
     expect((await draftRow(d.draftId)).status).toBe("posted");
+  });
+});
+
+describe("postApprovedReplies when the database pool times out (D-11)", () => {
+  const timeout = () => new Error("timeout exceeded when trying to connect");
+  const failures = async (id: string) => (await auditOf(id)).filter((a) => a.action === "reply_post_failed");
+
+  it("fails the run at the first draft instead of waiting out the timeout for each one", async () => {
+    const l = await location();
+    const drafts = [await draft(l), await draft(l), await draft(l)];
+    const poster = new FakePoster();
+    const spy = vi.spyOn(db, "transaction").mockRejectedValue(timeout() as never);
+    onTestFinished(() => spy.mockRestore());
+
+    await expect(run(poster)).rejects.toThrow(timeout().message);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(poster.reads).toEqual([]);
+    expect(poster.calls).toEqual([]);
+
+    spy.mockRestore();
+    await run(poster);
+    for (const d of drafts) {
+      expect((await draftRow(d.draftId)).status).toBe("posted");
+      expect(poster.for(d.googleReviewId)).toHaveLength(1);
+    }
+  });
+
+  it("fails the run, posts nothing and counts no failed try when the post attempt cannot be recorded", async () => {
+    const l = await location();
+    const drafts = [await draft(l), await draft(l), await draft(l)];
+    const poster = new FakePoster();
+    // The attempt is the only write made outside the draft's transaction, on a second pool connection.
+    const spy = vi.spyOn(db, "insert").mockImplementation(() => {
+      throw timeout();
+    });
+    onTestFinished(() => spy.mockRestore());
+
+    await expect(run(poster)).rejects.toThrow(timeout().message);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(poster.reads).toHaveLength(1);
+    expect(poster.calls).toEqual([]);
+
+    spy.mockRestore();
+    for (const d of drafts) {
+      expect((await draftRow(d.draftId)).status).toBe("approved");
+      expect(await failures(d.draftId)).toEqual([]); // does not start the 3 days (D-21)
+    }
+    await run(poster);
+    for (const d of drafts) {
+      expect((await draftRow(d.draftId)).status).toBe("posted");
+      expect(poster.for(d.googleReviewId)).toHaveLength(1);
+    }
   });
 });
