@@ -6,6 +6,7 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "../db/client";
 import * as s from "../db/schema";
+import { decide } from "../inbox/inbox";
 import { recordJobGaveUp, recordJobRun } from "../jobs/status";
 import { ALERT_ACTIONS } from "../notifications/operatorAlerts";
 import { loadDashboard } from "./dashboard";
@@ -205,6 +206,123 @@ describe("send counts", () => {
     const { sent: figures } = businessIn(await load(), l.businessId)!.locations[0];
     expect(figures.days7).toEqual({ requests: 2, reminders: 1, texts: 1, emails: 2, clicks: 1, optOuts: 1 });
     expect(figures.days30).toEqual({ requests: 3, reminders: 1, texts: 2, emails: 2, clicks: 2, optOuts: 2 });
+  });
+});
+
+describe("draft decisions", () => {
+  type Decided = { at: Date; action?: string; edited?: "yes" | "no"; model: string; version?: number };
+  async function decided(locationId: string, o: Decided) {
+    const id = randomUUID();
+    const drafted = `review=${randomUUID()};flagged=no;model=${o.model};prompt_version=${o.version ?? 1}`;
+    await audit(locationId, "reply_draft", id, "drafted", drafted, new Date(o.at.getTime() - HOUR));
+    const action = o.action ?? "approved";
+    const detail = action === "approved" ? `edited=${o.edited ?? "no"};minutes=60;flagged=no` : "minutes=60;flagged=no";
+    await audit(locationId, "reply_draft", id, action, detail, o.at);
+    return id;
+  }
+
+  it("counts drafts approved as written, edited and rejected in the last 7 and 30 days, per location", async () => {
+    const [l, other] = [await location(), await location()];
+    const model = `m-${randomUUID()}`;
+    await decided(l.locationId, { at: ago(DAY), model });
+    await decided(l.locationId, { at: ago(2 * DAY), model });
+    await decided(l.locationId, { at: ago(3 * DAY), model, edited: "yes" });
+    await decided(l.locationId, { at: ago(20 * DAY), model, action: "rejected" });
+    await decided(l.locationId, { at: ago(31 * DAY), model });
+    await decided(l.locationId, { at: new Date(NOW.getTime() + HOUR), model });
+    const d = await load();
+    expect(businessIn(d, l.businessId)!.locations[0].decisions).toEqual({
+      days7: { asWritten: 2, edited: 1, rejected: 0 },
+      days30: { asWritten: 2, edited: 1, rejected: 1 },
+    });
+    const none = { asWritten: 0, edited: 0, rejected: 0 };
+    expect(businessIn(d, other.businessId)!.locations[0].decisions).toEqual({ days7: none, days30: none });
+  });
+
+  it("counts a draft once, by the first decision, when it came back after Google refused it (D-21)", async () => {
+    const l = await location();
+    const model = `m-${randomUUID()}`;
+    const again = await decided(l.locationId, { at: ago(3 * DAY), model });
+    await audit(l.locationId, "reply_draft", again, "approved_again", "edited=yes;minutes=90;flagged=no", ago(DAY));
+    // Approved before the 7 days began, rejected within them: not a new decision.
+    const dropped = await decided(l.locationId, { at: ago(9 * DAY), model, edited: "yes" });
+    await audit(l.locationId, "reply_draft", dropped, "rejected", "minutes=900;flagged=no", ago(DAY));
+    expect(businessIn(await load(), l.businessId)!.locations[0].decisions).toEqual({
+      days7: { asWritten: 1, edited: 0, rejected: 0 },
+      days30: { asWritten: 1, edited: 1, rejected: 0 },
+    });
+  });
+
+  it("adds up all businesses by prompt version and model, newest version first, offboarded ones left out", async () => {
+    const [a, b, gone] = [await location(), await location(), await location("offboarded")];
+    const model = `m-${randomUUID()}`;
+    await decided(a.locationId, { at: ago(DAY), model, version: 9 });
+    await decided(b.locationId, { at: ago(10 * DAY), model, version: 9, edited: "yes" });
+    await decided(b.locationId, { at: ago(DAY), model, version: 10 });
+    await decided(gone.locationId, { at: ago(DAY), model, version: 10 });
+    const d = await load();
+    expect(d.prompts.filter((p) => p.model === model)).toEqual([
+      { promptVersion: "10", model, asWritten: 1, edited: 0, rejected: 0 },
+      { promptVersion: "9", model, asWritten: 1, edited: 1, rejected: 0 },
+    ]);
+  });
+
+  it("reads the rows the inbox writes, and keeps the count after the draft is purged", async () => {
+    const l = await location();
+    const [session] = await db
+      .insert(s.ownerSessions)
+      .values({
+        locationId: l.locationId,
+        ownerEmail: "owner@example.test",
+        loginTokenHash: randomUUID(),
+        tokenExpiresAt: new Date(NOW.getTime() + DAY),
+      })
+      .returning();
+    const owner = { sessionId: session.id, locationId: l.locationId };
+    const reviewIds = [];
+    for (const decision of [
+      { action: "approve" },
+      { action: "edit", text: "My own words. Thank you." },
+      { action: "edit", text: "Secret reply text" }, // saved with no change
+      { action: "reject" },
+      { action: "approve_anyway", confirmed: true }, // a flagged draft, sent as written
+    ] as const) {
+      const reviewId = await draft(l.locationId, decision.action === "approve_anyway" ? "held" : "awaiting_owner");
+      reviewIds.push(reviewId);
+      const [row] = await db.select().from(s.replyDrafts).where(eq(s.replyDrafts.reviewId, reviewId));
+      expect(await decide(owner, row.id, decision, { now: NOW })).toMatchObject({ ok: true });
+    }
+    // The audit log is append-only and stamps its own time, so this one reads the dashboard as of now.
+    const loadNow = () => loadDashboard(new Date(Date.now() + HOUR));
+    const expected = { asWritten: 3, edited: 1, rejected: 1 };
+    expect(businessIn(await loadNow(), l.businessId)!.locations[0].decisions.days7).toEqual(expected);
+    await db.delete(s.reviews).where(inArray(s.reviews.id, reviewIds)); // cascades to the drafts
+    expect(businessIn(await loadNow(), l.businessId)!.locations[0].decisions.days7).toEqual(expected);
+  });
+
+  it("shows the share approved as written, or that none was decided", async () => {
+    const [l, none] = [await location(), await location()];
+    const model = `m-${randomUUID()}`;
+    await decided(l.locationId, { at: ago(DAY), model, version: 7 });
+    await decided(l.locationId, { at: ago(DAY), model, version: 7 });
+    await decided(l.locationId, { at: ago(DAY), model, version: 7, action: "rejected" });
+    const d = await load();
+    const only = (id: string) =>
+      dashboardPage({
+        ...d,
+        businesses: d.businesses.filter((b) => b.id === id),
+        prompts: d.prompts.filter((p) => p.model === model),
+      }).text();
+    const body = await only(l.businessId);
+    expect(body).toContain("Reply drafts the owner decided on at Main St");
+    expect(body.match(/67%/g)).toHaveLength(3); // 7 days, 30 days and the prompt version
+    expect(body).toContain(model);
+    expect(await only(none.businessId)).toContain("None decided");
+    const nearly = [{ promptVersion: "7", model, asWritten: 199, edited: 1, rejected: 0 }];
+    const rounded = await dashboardPage({ ...d, businesses: [], prompts: nearly }).text();
+    expect(rounded).toContain(">99%<");
+    expect(rounded).not.toContain(">100%<");
+    expect(await dashboardPage({ ...d, prompts: [] }).text()).toContain("No reply drafts decided in the last 30 days.");
   });
 });
 
