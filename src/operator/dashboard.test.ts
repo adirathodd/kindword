@@ -9,6 +9,7 @@ import * as s from "../db/schema";
 import { decide } from "../inbox/inbox";
 import { recordJobGaveUp, recordJobRun } from "../jobs/status";
 import { ALERT_ACTIONS } from "../notifications/operatorAlerts";
+import { MAX_DRAFT_FAILURES, draftPendingReviews } from "../reviews/draft";
 import { loadDashboard } from "./dashboard";
 import { dashboardPage } from "./dashboardPage";
 
@@ -298,6 +299,58 @@ describe("draft decisions", () => {
     expect(businessIn(await loadNow(), l.businessId)!.locations[0].decisions.days7).toEqual(expected);
     await db.delete(s.reviews).where(inArray(s.reviews.id, reviewIds)); // cascades to the drafts
     expect(businessIn(await loadNow(), l.businessId)!.locations[0].decisions.days7).toEqual(expected);
+  });
+
+  // SPEC Decisions needed, "Owner approval rate without edits" (owner, 2026-12-26). Uses the real drafting job and inbox,
+  // so a change to the audit rows either one writes is noticed here.
+  it("leaves out replies the owner wrote, or chose not to write, because the AI could not draft one", async () => {
+    const l = await location();
+    const [session] = await db
+      .insert(s.ownerSessions)
+      .values({
+        locationId: l.locationId,
+        ownerEmail: "owner@example.test",
+        loginTokenHash: randomUUID(),
+        tokenExpiresAt: new Date(NOW.getTime() + DAY),
+      })
+      .returning();
+    const owner = { sessionId: session.id, locationId: l.locationId };
+    const review = async () => {
+      const [r] = await db
+        .insert(s.reviews)
+        .values({ locationId: l.locationId, googleReviewId: `dash-${randomUUID()}`, rating: 5, fetchedAt: ago(HOUR) })
+        .returning();
+      return r.id;
+    };
+    const stuck = [await review(), await review()];
+    for (const id of stuck)
+      for (let i = 0; i < MAX_DRAFT_FAILURES; i++)
+        await audit(l.locationId, "review", id, "draft_failed", "reason=refused;model=m", ago(HOUR));
+    const drafted = await review();
+    const model = `m-${randomUUID()}`;
+    const ai = {
+      model,
+      writeReply: async () => "Thank you, Sam. We are glad to help.",
+      classifyReview: async () => [],
+    };
+    const result = await draftPendingReviews(ai, { locationId: l.locationId });
+    expect(result).toMatchObject({ drafted: 1, toOwner: 2 });
+
+    const decideOn = async (reviewId: string, decision: Parameters<typeof decide>[2]) => {
+      const [row] = await db.select().from(s.replyDrafts).where(eq(s.replyDrafts.reviewId, reviewId));
+      expect(await decide(owner, row.id, decision)).toMatchObject({ ok: true });
+    };
+    const loadNow = () => loadDashboard(new Date(Date.now() + HOUR)); // the audit log stamps its own time
+    const before = (await loadNow()).prompts.filter((p) => p.model === "unknown");
+    await decideOn(stuck[0], { action: "edit", text: "My own words. Thank you." });
+    await decideOn(stuck[1], { action: "reject" });
+    await decideOn(drafted, { action: "approve" });
+
+    const d = await loadNow();
+    const one = { asWritten: 1, edited: 0, rejected: 0 };
+    expect(businessIn(d, l.businessId)!.locations[0].decisions).toEqual({ days7: one, days30: one });
+    expect(d.prompts.filter((p) => p.model === model)).toEqual([{ promptVersion: "1", model, ...one }]);
+    expect(d.prompts.filter((p) => p.model === "unknown")).toEqual(before); // no row for a prompt that wrote nothing
   });
 
   it("shows the share approved as written, or that none was decided", async () => {
