@@ -5,6 +5,8 @@ import { waitlistEntries } from "../db/schema";
 import { allow, mail, normalizeEmail, type Deps } from "../accounts/accounts";
 
 const EMAIL_RE = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]+$/;
+// email: already normalized (normalizeEmail).
+export const isWaitlistEmail = (email: string) => email.length <= 254 && EMAIL_RE.test(email);
 
 // Google Maps place links: google.<tld>/maps, maps.google.<tld>, and the share short links.
 export function isMapsUrl(raw: string) {
@@ -40,7 +42,7 @@ export async function joinWaitlist(
   const businessKind = input.kind.trim();
   if (!name || name.length > 200) return { ok: false, error: "Write your name." };
   if (!businessName || businessName.length > 200) return { ok: false, error: "Write your business name." };
-  if (email.length > 254 || !EMAIL_RE.test(email)) return { ok: false, error: "Write a valid email address." };
+  if (!isWaitlistEmail(email)) return { ok: false, error: "Write a valid email address." };
   if (mapsUrl.length > 2000 || !isMapsUrl(mapsUrl))
     return { ok: false, error: "Paste the Google Maps link to your business." };
   if (!businessKind || businessKind.length > 500) return { ok: false, error: "Write what your business does." };
