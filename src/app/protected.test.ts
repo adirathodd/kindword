@@ -10,13 +10,13 @@ import * as account from "./account/route";
 import * as settings from "./account/settings/route";
 import * as draft from "./inbox/drafts/[id]/route";
 import * as inbox from "./inbox/route";
+import * as waitlistDeletion from "./operator/waitlist-deletion/route";
 import * as location from "./operator/businesses/[id]/locations/[locationId]/route";
 import * as locations from "./operator/businesses/[id]/locations/route";
 import * as logins from "./operator/businesses/[id]/logins/route";
 import * as business from "./operator/businesses/[id]/route";
 import * as newBusiness from "./operator/businesses/new/route";
 import * as operator from "./operator/route";
-import * as waitlistDeletion from "./operator/waitlist-deletion/route";
 
 const BASE = "https://reviews.example.test";
 const ID = "00000000-0000-4000-8000-000000000001";
@@ -50,6 +50,8 @@ const ACCOUNT: [string, string, Handler][] = [
 ];
 const OPERATOR: [string, string, Handler][] = [
   ["GET", "/operator", operator.GET as Handler],
+  ["GET", "/operator/waitlist-deletion", waitlistDeletion.GET as Handler],
+  ["POST", "/operator/waitlist-deletion", waitlistDeletion.POST as Handler],
   ["GET", "/operator/businesses/new", newBusiness.GET as Handler],
   ["POST", "/operator/businesses/new", newBusiness.POST as Handler],
   ["GET", "/operator/businesses/[id]", business.GET as Handler],
@@ -57,8 +59,6 @@ const OPERATOR: [string, string, Handler][] = [
   ["POST", "/operator/businesses/[id]/locations", locations.POST as Handler],
   ["POST", "/operator/businesses/[id]/locations/[locationId]", location.POST as Handler],
   ["POST", "/operator/businesses/[id]/logins", logins.POST as Handler],
-  ["GET", "/operator/waitlist-deletion", waitlistDeletion.GET as Handler],
-  ["POST", "/operator/waitlist-deletion", waitlistDeletion.POST as Handler],
 ];
 
 beforeAll(() => migrate(db, { migrationsFolder: "./drizzle" }));
