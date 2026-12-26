@@ -28,7 +28,11 @@ export async function POST(req: Request, ctx: Ctx) {
     if (f.get("step") !== "download") return copyPage(b, parsed.value, await found());
     const include = f.all("include");
     if (f.get("confirm") !== "yes") return copyPage(b, parsed.value, await found(), "needs_confirmation", include);
-    const r = await copyCustomerOnRequest(session, b.id, parsed.value, { shown: f.all("shown"), include });
+    const r = await copyCustomerOnRequest(session, b.id, parsed.value, {
+      shown: f.all("shown"),
+      include,
+      none: f.get("none") === "yes",
+    });
     if (r.ok)
       // The byte order mark makes Excel read accented names correctly. No customer or business name in the file name.
       return new Response(`\uFEFF${r.csv}`, {

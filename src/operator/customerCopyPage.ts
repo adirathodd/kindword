@@ -28,7 +28,8 @@ export function findForCopyPage(b: Biz, o: { values?: DeletionValues; errors?: D
 
 export const COPY_ERRORS = {
   needs_confirmation: "Tick the box to confirm.",
-  empty: "Tick at least one record that belongs to this person.",
+  unticked: "Tick the records that belong to this person, or only the last box if none does.",
+  empty: "Nothing was downloaded. Nothing else is kept for the phone number or email they gave.",
   changed: "Nothing was downloaded. The stored records changed since you looked, so check them again.",
 } as const;
 
@@ -53,7 +54,7 @@ export function copyPage(
 
   const hidden = (name: string, value: string) => `<input type="hidden" name="${name}" value="${e(value)}">`;
   const boxError = error === "needs_confirmation" ? COPY_ERRORS.needs_confirmation : null;
-  const listError = error === "empty" ? COPY_ERRORS.empty : null;
+  const listError = error === "unticked" ? COPY_ERRORS.unticked : null;
   const records = v.matches.length
     ? `<fieldset${listError ? ' aria-describedby="cc-include-error"' : ""}><legend>Records that belong to this person</legend>${v.matches
         .map((m) =>
@@ -64,7 +65,9 @@ export function copyPage(
             ),
           ),
         )
-        .join("")}${fieldError("cc-include-error", listError)}</fieldset>`
+        .join(
+          "",
+        )}${check('<input type="checkbox" name="none" value="yes">', "None of these records is theirs")}${fieldError("cc-include-error", listError)}</fieldset>`
     : "";
   const intro = v.matches.length
     ? "<p>These records match, or share a phone number or email with one that does. Two people can share one, so tick only the records of the person who asked.</p>"
@@ -75,7 +78,7 @@ export function copyPage(
   return page(
     status,
     TITLE,
-    `${formError(error === "changed" ? COPY_ERRORS.changed : null)}${intro}${other}<form method="post" action="${e(
+    `${formError(error === "changed" || error === "empty" ? COPY_ERRORS[error] : null)}${intro}${other}<form method="post" action="${e(
       customerCopyPath(b.id),
     )}">${hidden("step", "download")}${hidden("phone", d.phone ?? "")}${hidden("email", d.email ?? "")}${hidden(
       "receivedOn",

@@ -133,6 +133,14 @@ describe("a copy of one customer's data (FR-20)", () => {
         providerMessageId: `SM-${RUN}`,
         clickedAt: new Date("2026-06-03T12:30:00Z"),
       },
+      {
+        ...base,
+        visitId: v1.id,
+        attempt: 2,
+        status: "sent",
+        sentAt: new Date("2026-06-05T17:00:00Z"),
+        providerMessageId: `SM-${RUN}-2`,
+      },
       { ...base, visitId: v2.id, attempt: 1, status: "failed", outcomeUnknown: true },
       { ...base, visitId: v3.id, attempt: 1, status: "scheduled" },
     ]);
@@ -177,6 +185,7 @@ describe("a copy of one customer's data (FR-20)", () => {
     expect(value(rows, rec, "Consent to texts: proof")).toBe("estimate.pdf");
     expect(value(rows, `${rec}, visit 1`, "Visit time")).toBe(`2026-06-02 11:00 ${tz}`);
     expect(value(rows, `${rec}, visit 1`, "Review request sent")).toBe(`2026-06-02 13:00 ${tz}`);
+    expect(value(rows, `${rec}, visit 1`, "Reminder sent")).toBe(`2026-06-05 13:00 ${tz}`);
     expect(value(rows, `${rec}, visit 1`, "Review link opened")).toBe(`2026-06-03 08:30 ${tz}`);
     expect(value(rows, `${rec}, visit 2`, "Review request sent")).toBe("unknown");
     expect(value(rows, `${rec}, visit 3`, "Visit time")).toBe(`2026-12-02 10:00 ${tz}`); // winter time
@@ -212,9 +221,17 @@ describe("a copy of one customer's data (FR-20)", () => {
         lastTextAt: CONSENT_AT,
       })),
     );
-    await db
-      .insert(s.suppressionList)
-      .values({ locationId: b.locs[1], channel: "email", address: samEmail, source: "unsubscribe" });
+    await db.insert(s.suppressionList).values([
+      { locationId: b.locs[1], channel: "email", address: samEmail, source: "unsubscribe" },
+      { locationId: b.locs[1], channel: "sms", address: phone, source: "customer_sms" },
+    ]);
+    await db.insert(s.smsOptIns).values({
+      locationId: b.locs[1],
+      businessId: b.id,
+      normalizedPhone: phone,
+      consentWordingVersion: "v1",
+      consentAt: CONSENT_AT,
+    });
 
     const input = request({ email: patEmail });
     expect((await findForCopy(b.id, input)).matches.map((m) => m.id).sort()).toEqual([pat.id, sam.id].sort());
@@ -222,9 +239,18 @@ describe("a copy of one customer's data (FR-20)", () => {
     expect(csv).toContain("pat.pdf");
     for (const x of ["Sam", samEmail, "sam.pdf"]) expect(csv).not.toContain(x);
     // Both ticked: one person with two records.
+    expect(csv).not.toContain("Loc 1"); // where Sam is a customer, signed up and sent a STOP
+    expect(csv).toContain(`Do not contact,,Yes,${phone}`); // the shared phone is blocked for both
     const both = await copy(b.id, input, [pat.id, sam.id]);
+    expect(value(both.rows, "Opt-in page sign-up 1", "Phone")).toBe(phone);
+    expect(value(both.rows, "Opt-out 1", "Phone or email")).toBeTruthy();
     expect(value(both.rows, "Customer record 2", "Name")).toBe("Sam");
     expect(both.csv).toContain("sam.pdf");
+    // Records gone, proof kept: a reference can name someone, so it is not given.
+    await db.delete(s.customers).where(eq(s.customers.businessId, b.id));
+    const later = await copy(b.id, request({ phone }), []);
+    expect(value(later.rows, "Proof of consent for texts 2", "Proof")).toBe("on file");
+    expect(later.csv).not.toContain(".pdf");
   });
 
   it("never reads another business, and says do not contact without where or when", async () => {
@@ -282,7 +308,16 @@ describe("a copy of one customer's data (FR-20)", () => {
     const input = request({ email });
     const run = (shown: string[], include: string[]) => copyCustomerOnRequest(SESSION, b.id, input, { shown, include });
     expect(await run([], [c.id])).toEqual({ ok: false, reason: "changed" });
-    expect(await run([c.id], [])).toEqual({ ok: false, reason: "empty" });
+    const none = (include: string[]) =>
+      copyCustomerOnRequest(SESSION, b.id, input, { shown: [c.id], include, none: true });
+    expect(await run([c.id], [])).toEqual({ ok: false, reason: "unticked" });
+    expect(await none([c.id])).toEqual({ ok: false, reason: "unticked" });
+    expect(await none([])).toEqual({ ok: false, reason: "empty" });
+    // Still refused when something else is kept, which would otherwise give a file without their record.
+    await db
+      .insert(s.suppressionList)
+      .values({ locationId: b.locs[0], channel: "email", address: email, source: "customer_sms,deletion_request" });
+    expect(await run([c.id], [])).toEqual({ ok: false, reason: "unticked" });
     await db.delete(s.customers).where(eq(s.customers.id, c.id));
     expect(await run([c.id], [c.id])).toEqual({ ok: false, reason: "changed" });
     expect(await copyCustomerOnRequest(SESSION, crypto.randomUUID(), input, { shown: [], include: [] })).toEqual({

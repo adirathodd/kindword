@@ -1,5 +1,5 @@
 // A copy of what one business holds about one customer who asks (SPEC FR-20 "delete or export customer data on request",
-// FR-23; both privacy pages offer it). The operator finds the customer by the phone and/or email they gave, ticks the
+// FR-23; the privacy pages offer it). The operator finds the customer by the phone and/or email they gave, ticks the
 // records that are theirs, and downloads a CSV file to send them. Works for a business of any status, like a deletion
 // request (./customerDeletion.ts).
 //
@@ -81,14 +81,21 @@ async function recordLines(tx: Reader, businessId: string, ids: string[]): Promi
   return lines.filter(([, , , value]) => value);
 }
 
-// What is kept for the addresses themselves, with or without a customer record. notTheirs: matching records left
-// unticked; proof of consent given with one of those is someone else's, even on a shared phone.
+// What is kept for the addresses themselves, with or without a customer record. A location holds one record per phone and
+// per email, so what is kept there for an address on an unticked record (notTheirs) counts as that other person's, and
+// only "do not contact" is told. The proof reference is the business's own text and can name a person, so it is given
+// only when it belongs to a ticked record (mine).
 async function addressLines(
   tx: Reader,
   businessId: string,
   { phones, emails }: Contacts,
+  mine: StoredCustomer[] = [],
   notTheirs: StoredCustomer[] = [],
 ): Promise<Line[]> {
+  const someoneElses = (locationId: string, address: string) =>
+    notTheirs.some(
+      (c) => c.locationId === locationId && (c.normalizedPhone === address || c.normalizedEmail === address),
+    );
   const lines: Line[] = [];
   if (phones.length) {
     const signUps = await tx
@@ -97,7 +104,8 @@ async function addressLines(
       .innerJoin(locations, eq(locations.id, smsOptIns.locationId))
       .where(and(eq(smsOptIns.businessId, businessId), inArray(smsOptIns.normalizedPhone, phones)))
       .orderBy(asc(smsOptIns.consentAt), asc(smsOptIns.id));
-    signUps.forEach(({ row, location, tz }, i) => {
+    const ownSignUps = signUps.filter(({ row }) => !someoneElses(row.locationId, row.normalizedPhone));
+    ownSignUps.forEach(({ row, location, tz }, i) => {
       const name = `Opt-in page sign-up ${i + 1}`;
       lines.push(
         [name, location, "Phone", row.normalizedPhone],
@@ -111,23 +119,21 @@ async function addressLines(
       .innerJoin(locations, eq(locations.id, consentEvidence.locationId))
       .where(and(eq(consentEvidence.businessId, businessId), inArray(consentEvidence.normalizedPhone, phones)))
       .orderBy(asc(consentEvidence.consentAt), asc(consentEvidence.id));
-    const theirs = proofs.filter(
-      ({ row }) =>
-        !notTheirs.some(
-          (c) =>
-            c.locationId === row.locationId &&
-            c.normalizedPhone === row.normalizedPhone &&
-            c.consentAt?.getTime() === row.consentAt.getTime(),
-        ),
-    );
-    theirs.forEach(({ row, location, tz }, i) => {
+    const ownProofs = proofs.filter(({ row }) => !someoneElses(row.locationId, row.normalizedPhone));
+    ownProofs.forEach(({ row, location, tz }, i) => {
       const name = `Proof of consent for texts ${i + 1}`;
+      const onRecord = mine.some(
+        (c) =>
+          c.locationId === row.locationId &&
+          c.normalizedPhone === row.normalizedPhone &&
+          c.consentAt?.getTime() === row.consentAt.getTime(),
+      );
       lines.push(
         [name, location, "Phone", row.normalizedPhone],
         [name, location, "How it was given", CONSENT_METHODS[row.consentMethod]],
         [name, location, "Wording version", row.consentWordingVersion],
         [name, location, "Time", zoned(row.consentAt, tz)],
-        [name, location, "Proof", row.evidenceRef],
+        [name, location, "Proof", onRecord ? row.evidenceRef : "on file"],
         [name, location, "First text", zoned(row.firstTextAt, tz)],
         [name, location, "Last text", zoned(row.lastTextAt, tz)],
       );
@@ -142,6 +148,7 @@ async function addressLines(
   // The left join finds no location for a platform-wide row, or for another business's row, which is dropped.
   const optOuts = await tx
     .select({
+      locationId: suppressionList.locationId,
       address: suppressionList.address,
       at: suppressionList.createdAt,
       source: suppressionList.source,
@@ -154,7 +161,8 @@ async function addressLines(
     .orderBy(asc(locations.name), asc(suppressionList.createdAt), asc(suppressionList.id));
   let n = 0;
   for (const o of optOuts) {
-    if (o.location === null || o.tz === null) continue;
+    if (o.locationId === null || o.location === null || o.tz === null) continue;
+    if (someoneElses(o.locationId, o.address)) continue;
     // Only a deletion request's block: the customer never sent a STOP or unsubscribed there (src/optout/deletionBlock.ts).
     const what = o.source === DELETION_SOURCE ? "Blocked after a deletion request" : "Opted out";
     const name = `Opt-out ${++n}`;
@@ -184,14 +192,18 @@ async function find(businessId: string, input: DeletionInput, db: Db): Promise<C
 
 export type CopyResult =
   | { ok: true; csv: string }
-  // changed: the matching records are not the ones the operator was shown. empty: nothing ticked, and nothing else kept.
-  | { ok: false; reason: "no_business" | "changed" | "empty" };
+  // changed: the matching records are not the ones the operator was shown. empty: nothing kept to put in a file.
+  // unticked: records were shown, and the operator neither ticked one nor said none is theirs (or did both).
+  | { ok: false; reason: "no_business" | "changed" | "unticked" | "empty" };
+
+// shown: every record on the page; include: the ones ticked as this person's; none: "none of these is theirs" is ticked.
+export type Picked = { shown: string[]; include: string[]; none?: boolean };
 
 async function copy(
   session: OperatorSession,
   businessId: string,
   input: DeletionInput,
-  picked: { shown: string[]; include: string[] },
+  picked: Picked,
   db: Db,
 ): Promise<CopyResult> {
   if (!UUID_RE.test(businessId)) return { ok: false, reason: "no_business" };
@@ -206,6 +218,8 @@ async function copy(
     // Only a record found now for these addresses, and shown to the operator, can be in the file.
     if (matches.some((m) => !picked.shown.includes(m.id))) return { ok: false, reason: "changed" };
     if (picked.include.some((id) => !matches.some((m) => m.id === id))) return { ok: false, reason: "changed" };
+    // A forgotten tick must not become a file that leaves the person's record out.
+    if (matches.length && !picked.include.length !== !!picked.none) return { ok: false, reason: "unticked" };
     const stored: StoredCustomer[] = matches.length
       ? await tx
           .select({
@@ -228,7 +242,7 @@ async function copy(
     const ids = mine.map((c) => c.id);
     const lines = [
       ...(await recordLines(tx, businessId, ids)),
-      ...(await addressLines(tx, businessId, contactsOf(input, mine), notTheirs)),
+      ...(await addressLines(tx, businessId, contactsOf(input, mine), mine, notTheirs)),
     ];
     if (!lines.length) return { ok: false, reason: "empty" };
 
@@ -265,11 +279,10 @@ const quiet = (what: string) => (e: unknown) => {
 export const findForCopy = (businessId: string, input: DeletionInput, db: Db = defaultDb) =>
   find(businessId, input, db).catch(quiet("finding a customer to copy"));
 
-// shown: every record on the page; include: the ones ticked as this person's.
 export const copyCustomerOnRequest = (
   session: OperatorSession,
   businessId: string,
   input: DeletionInput,
-  picked: { shown: string[]; include: string[] },
+  picked: Picked,
   db: Db = defaultDb,
 ) => copy(session, businessId, input, picked, db).catch(quiet("copying a customer's data"));
