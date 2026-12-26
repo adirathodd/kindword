@@ -182,7 +182,7 @@ Operator deletes a waitlist entry on request (2026-12-25) changed, in `docs/SPEC
 
 Operator records an opt-out received by email or phone (2026-12-25) changed, in `docs/SPEC.md`: the **Implementation status** row FR-8 (one sentence before "Not yet checked against a live Twilio account"); the **Data model** suppression\_list notes (what source holds); and default (3) of "Customer data deletion on request" under **Decisions needed** (four write actions, not three). Copy all three into the Claude Doc.
 
-Opt-out figures count people, not addresses (2026-12-26) changed, in `docs/SPEC.md`: the **Opt-outs recorded by the operator** item under **Decisions needed** ("not built yet" is replaced by what was built). Copy it into the Claude Doc.
+Opt-out figures count people, not addresses (2026-12-26) (#227) changed, in `docs/SPEC.md`: the **Data model** audit\_log row (what an opted\_out row says); and, under **Decisions needed**, the items **Operator dashboard defaults (D-23)** (what opt-outs count) and **Opt-outs recorded by the operator** ("not built yet" is replaced by what was built). Copy all three into the Claude Doc.
 
 Owner approval rate without edits on the operator dashboard (2026-12-25) (#216) changed, in `docs/SPEC.md`: the **Implementation status** FR-18 row (status cell, the "Counts, shares, times" sentence, and the part from "Owner approval rate without edits" to "Other defaults: D-23"), and a new open item under **Decisions needed**, "Owner approval rate without edits", after "Operator dashboard defaults (D-23)". Copy both into the Claude Doc.
 

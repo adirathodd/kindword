@@ -14,6 +14,7 @@ import {
 } from "../db/schema";
 import { normalizePhone } from "../intake/normalize";
 import { onlyDeletionMark, withDeletionMark } from "./deletionBlock";
+import { quiet } from "../operator/fields";
 import type { SmsProvider } from "../sms/provider";
 import { confirmationText, recordConfirmationText, recordSendError } from "./confirmations";
 
@@ -81,23 +82,17 @@ export const countsAsPersonOptedOut = and(
   sql`coalesce(${auditLog.detail}, '') not like ${`%;${REPEAT}`}`,
 );
 
-type Contact = { phone?: string | null; email?: string | null };
+type Contact = { phone?: string; email?: string };
 
 // Whether any of these addresses is opted out of messages at the location; a deletion block alone is not an opt-out.
-async function anyOptedOut(tx: Tx, locationId: string, contacts: Contact[]) {
-  const phones = contacts.flatMap((c) => c.phone ?? []);
-  const emails = contacts.flatMap((c) => c.email ?? []);
-  if (!phones.length && !emails.length) return false;
+async function anyOptedOut(tx: Tx, locationId: string, addresses: string[]) {
   const [hit] = await tx
     .select({ id: suppressionList.id })
     .from(suppressionList)
     .where(
       and(
         eq(suppressionList.locationId, locationId),
-        or(
-          and(eq(suppressionList.channel, "sms"), inArray(suppressionList.address, phones)),
-          and(eq(suppressionList.channel, "email"), inArray(suppressionList.address, emails)),
-        ),
+        inArray(suppressionList.address, addresses),
         not(onlyDeletionMark),
       ),
     )
@@ -105,12 +100,27 @@ async function anyOptedOut(tx: Tx, locationId: string, contacts: Contact[]) {
   return !!hit;
 }
 
+// The addresses given and those of the location's customers who have any of them, without the one being opted out.
+async function samePersonAddresses(tx: Tx, locationId: string, address: string, contact: Contact) {
+  const given = [address, contact.phone, contact.email].filter((a) => !!a) as string[];
+  const onFile = await tx
+    .select({ phone: customers.normalizedPhone, email: customers.normalizedEmail })
+    .from(customers)
+    .where(
+      and(
+        eq(customers.locationId, locationId),
+        or(inArray(customers.normalizedPhone, given), inArray(customers.normalizedEmail, given)),
+      ),
+    );
+  return [...given, ...onFile.flatMap((c) => [c.phone, c.email])].filter((a): a is string => !!a && a !== address);
+}
+
 // Adds the location row (if known) and the platform-wide row, marks the location's customer opted out, and audits.
 // Returns true only the first time this location (or, with no location, the platform) records the opt-out,
 // so a retried webhook or second STOP changes nothing and triggers no confirmation.
 // source is kept with the opt-out; auditActor is who the audit row names, when that is more than the source.
-// samePerson: the person's other address, when the caller was given both. The location's customer record with this
-// address links the two as well.
+// samePerson: the person's other address, when the caller was given both. The location's customer records link
+// addresses as well.
 export async function optOut(
   tx: Tx,
   locationId: string | null,
@@ -141,9 +151,11 @@ export async function optOut(
         })
         .returning({ id: suppressionList.id })
     ).length > 0;
-  // Read before the row is added or taken over: only an operator's row can be both here already and taken over.
-  const hadOptedOut =
-    !!locationId && (await anyOptedOut(tx, locationId, [ch === "sms" ? { phone: address } : { email: address }]));
+  // An opt-out already here that the row below takes over was the operator's. The lock makes two opt-outs of the same
+  // address at one location take turns, so the later one sees the earlier.
+  if (locationId)
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`optout:${locationId}:${ch}:${address}`}))`);
+  const hadOptedOut = !!locationId && (await anyOptedOut(tx, locationId, [address]));
   const isNew = locationId ? await add(locationId) : false;
   const platformNew = await add(null);
   const first = locationId ? isNew : platformNew;
@@ -155,12 +167,13 @@ export async function optOut(
         .update(customers)
         .set({ optedOutAt: sql`coalesce(${customers.optedOutAt}, now())` })
         .where(and(eq(customers.locationId, locationId), eq(addressCol, address)))
-        .returning({ id: customers.id, phone: customers.normalizedPhone, email: customers.normalizedEmail })
+        .returning({ id: customers.id })
     : [];
-  // Read after the customer rows are locked, so a STOP and an unsubscribe at the same moment count once. The address
-  // itself is left out: its row was just written.
-  const others = [samePerson, ...updated].map((c) => (ch === "sms" ? { email: c.email } : { phone: c.phone }));
-  const repeat = !!locationId && (hadOptedOut || (await anyOptedOut(tx, locationId, others)));
+  // Read after the customer row is locked, so a STOP and an unsubscribe at the same moment count once.
+  const repeat =
+    !!locationId &&
+    (hadOptedOut ||
+      (await anyOptedOut(tx, locationId, await samePersonAddresses(tx, locationId, address, samePerson))));
   await tx.insert(auditLog).values({
     locationId,
     entity: "customer",
@@ -271,10 +284,12 @@ function readToken(token: string): { locationId: string; email: string } | null 
 export async function optOutEmail(token: string, db: Db = defaultDb): Promise<"opted_out" | "invalid"> {
   const t = readToken(token);
   if (!t) return "invalid";
-  return db.transaction(async (tx) => {
-    // A deleted location gets the platform-wide entry only (a location row would violate its FK).
-    const [loc] = await tx.select({ id: locations.id }).from(locations).where(eq(locations.id, t.locationId));
-    await optOut(tx, loc?.id ?? null, "email", t.email, "customer_email");
-    return "opted_out" as const; // idempotent: a second click is still "opted_out"
-  });
+  return db
+    .transaction(async (tx) => {
+      // A deleted location gets the platform-wide entry only (a location row would violate its FK).
+      const [loc] = await tx.select({ id: locations.id }).from(locations).where(eq(locations.id, t.locationId));
+      await optOut(tx, loc?.id ?? null, "email", t.email, "customer_email");
+      return "opted_out" as const; // idempotent: a second click is still "opted_out"
+    })
+    .catch(quiet("unsubscribing")); // the route does not catch, and a database error quotes the addresses
 }

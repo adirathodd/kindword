@@ -369,6 +369,30 @@ describe("recording an opt-out by hand (FR-8)", () => {
       expect(await counted(b)).toBe(2);
     });
 
+    it("counts once when the customer on file has one of the two and already opted out another way", async () => {
+      const b = await setup();
+      const [p, q, extra] = [person(), person(), person()];
+      for (const c of [p, q]) await withPhone(b, c);
+      await byText(b.locs[0], p.phone);
+      await byLink(b.locs[0], q.email);
+      await recordOptOut(session, { phone: extra.phone, email: p.email, locationId: b.locs[0] });
+      await recordOptOut(session, { phone: q.phone, email: extra.email, locationId: b.locs[0] });
+      expect(await counted(b)).toBe(2);
+    });
+
+    it("counts once when a STOP arrives while the operator's entry is being saved", async () => {
+      const b = await setup();
+      const p = person();
+      let stop: Promise<boolean> | undefined;
+      await db.transaction(async (tx) => {
+        await optOut(tx, b.locs[0], "sms", p.phone, "operator");
+        stop = byText(b.locs[0], p.phone);
+        await new Promise((done) => setTimeout(done, 200)); // the STOP is now waiting for this transaction
+      });
+      expect(await stop).toBe(true);
+      expect(await counted(b)).toBe(1);
+    });
+
     it.each([false, true])(
       "counts a later STOP in the month the operator recorded the opt-out, not again (deletion block: %s)",
       async (block) => {
