@@ -1,25 +1,25 @@
 {
-  "sync_id": "sync-2026-12-26-02",
-  "synced_at": "2026-12-26, from about 08:46 UTC (scheduled)",
+  "sync_id": "sync-2026-12-26-06",
+  "synced_at": "2026-12-26, from about 20:46 UTC (scheduled)",
   "repository": "adirathodd/review-automation (GitHub API name: adirathodd/kindword)",
   "target_branch": "main",
-  "audited_sha": "fa1f6a3e95eea0c9c8ac208294e10ec4fc998523",
+  "audited_sha": "f8491e73e22ee7c73130d383d3ab13b6500c5a0f",
   "main_moved_during_run": "no",
   "previous_sync": {
-    "sync_id": "sync-2026-12-26-01",
-    "audited_sha": "13fcc6241cb942fc59d37794ad1c793203a31524",
+    "sync_id": "sync-2026-12-26-02",
+    "audited_sha": "fa1f6a3e95eea0c9c8ac208294e10ec4fc998523",
     "status": "complete_with_documented_discrepancies",
-    "pr": "#213 (merged as e518ec6, record of sync-2026-12-24-07). The reruns at the same SHA (2026-12-24-08 to 2026-12-26-01) are in the Notion log"
+    "pr": "#225 (merged as f8491e7). The reruns at the same SHA (2026-12-26-03 to -05) are in the Notion log"
   },
-  "commits_reviewed": "13fcc62..fa1f6a3, 12 commits: #211, #215, #212, #214, #216, #217, #219, #220, #221, #218, #213, #222",
+  "commits_reviewed": "fa1f6a3..f8491e7, 5 commits: #223, #224, #226, #227, #225",
   "sources_of_truth": {
     "spec": "docs/SPEC.md and the Claude Doc https://claude.ai/artifact/2MP1j84JD2TXC7B8SwriPs, always kept in sync (D-1)",
     "status_and_priorities": "Notion: Kindword (v1.0), https://app.notion.com/p/420000200ba98170a686ee8e3cb40d3d",
     "sync_log": "Notion: SPEC sync log, https://app.notion.com/p/421000200ba9812c94dccabe099500f0",
     "doc_status": "No Claude Docs connector in this session; edits the Doc still needs: docs/sync/proposed-spec-changes.md"
   },
-  "evidence": "Non-test code diff of those PRs read on main fa1f6a3, except the made-up review texts in src/samples/reviews.ts. 1,376 of 1,376 tests on Node 24 and Postgres 16; format and lint pass; build not run locally, CI green on fa1f6a3. Open PRs #223 and #224 not counted as built. No live Google, Twilio, Resend or AI call; production not looked at",
-  "requirements_reviewed": "Whole SPEC read. FR-1, FR-7, FR-8, FR-12, FR-14, FR-15, FR-17, FR-18, FR-19, FR-20, FR-23, Retention and Quality checks checked against the changed code and the owner decisions of 2026-12-26 (#222). No code changed for the other rows, so their status is carried over",
+  "evidence": "Non-test code diff of those PRs read on main f8491e7. 1,395 of 1,395 tests on Node 24 and Postgres 16; format and lint pass; build not run locally, CI green on f8491e7. Open PR #228 not counted as merged. No live Google, Twilio, Resend or AI call; production not looked at",
+  "requirements_reviewed": "FR-8, FR-17, FR-18, FR-19, FR-23, Retention and the Waitlist, dashboard, approval rate and opt-out decision items checked against the changed code. No code changed for the other rows, so their status is carried over from sync-2026-12-26-02, which read the whole SPEC",
   "requirements": {
     "implemented": [
       "FR-1",
@@ -33,44 +33,38 @@
       "FR-12",
       "FR-14",
       "FR-16",
+      "FR-17",
+      "FR-18",
       "FR-19",
       "FR-22",
       "Google least privilege (Provider notes)",
       "Retention (Security)"
     ],
-    "partial": ["FR-2", "FR-2a", "FR-11", "FR-13", "FR-15", "FR-17", "FR-18", "FR-20", "FR-23", "FR-24", "FR-25"],
+    "partial": ["FR-2", "FR-2a", "FR-11", "FR-13", "FR-15", "FR-20", "FR-23", "FR-24", "FR-25"],
     "not_implemented": [],
     "later": ["FR-4", "FR-21"],
     "noncompliant": [],
     "status_changes_since_last_sync": {
-      "FR-17": "Implemented -> Partial: opt-outs are counted by address; the owner decided on 2026-12-26 to count people",
-      "FR-18": "Implemented -> Partial: same opt-out count, and the approval rate still counts replies the owner wrote from scratch (F-217-1)",
-      "Retention (Security)": "Implemented on main since #220 (it was Partial at 13fcc62, see sync-2026-12-25-08)",
-      "FR-12": "stays Implemented; the missing owner-writes fallback is built (#217)"
+      "FR-17": "Partial -> Implemented: opt-outs count people (#227)",
+      "FR-18": "Partial -> Implemented: same count (#227), and owner-written replies are left out of the approval rate (#223)"
     },
     "bugs_on_main": [
-      "F-217-1 (low, src/operator/dashboard.ts draftDecisions): fix open in #223",
       "O-221-1 (low, wording, src/operator/customerCopyPage.ts): the copy page can say an opt-in, proof or opt-out is in the file when it was left out for an unticked record; the file is right"
     ]
   },
   "spec_changes": [
-    "Header and status sentence -> fa1f6a3",
-    "FR-23 requirement: a client with several locations uses its first location's pages in the campaign (decided 2026-12-26, #222)",
-    "Quality checks: sample set only for the pilot's own vertical and languages (decided 2026-12-26, #222)",
-    "FR-7 row: English only for now is a decision, not an open gap",
-    "FR-17 and FR-18 rows: Implemented -> Partial, with what is missing",
-    "Retention row: waitlist notice emails still hold personal details"
+    "Header and status sentence -> f8491e7",
+    "FR-8 row: operator-recorded opt-outs count once per person (#227)",
+    "FR-19 row: person=repeat on opt-out rows (#227)",
+    "FR-23 row: the privacy page's waitlist line leaves out what the business does (O-226-1), under Missing"
   ],
   "doc_edits_pending": "docs/sync/proposed-spec-changes.md",
-  "notion_changes": "See the SPEC sync log entry sync-2026-12-26-02",
-  "open_documentation_prs": ["this PR (sync-2026-12-26-02)", "#224 (audit record audit-2026-12-26-01)"],
+  "notion_changes": "See the SPEC sync log entry sync-2026-12-26-06",
+  "open_documentation_prs": ["this PR (sync-2026-12-26-06)", "#228 (audit record audit-2026-12-26-02)"],
   "decided_not_built": [
     "Google connect by the operator as a manager, two lookups, pasted-review clean-up; waits for the Business Profile API application",
     "Deleting the stored Google token at offboarding (same step)",
-    "Test text to the owner (after Twilio)",
-    "Count people, not addresses, in opt-out figures (monthly report, dashboard)",
-    "Waitlist notice email without personal details",
-    "Leave owner-written replies out of the approval rate (#223, open)"
+    "Test text to the owner (after Twilio)"
   ],
   "open_decisions": [
     "How a live business gets a posting authorization",
@@ -85,17 +79,18 @@
     "Replies the AI cannot draft: defaults (2), (4) and (5)",
     "Copy of one customer's data: defaults other than (2) and (5)",
     "What counts as a heavily edited draft, and how rejected and heavily edited drafts are reviewed",
-    "Lawyer checks: D-13, D-18, D-20, consent points (#155), O-158-3 periods, deletion, export and one customer's copy, copying reviews by hand (#159), whether to record the date of an opt-out request (#219)"
+    "Lawyer checks: D-13, D-18, D-20, consent points (#155), O-158-3 periods, deletion, export and one customer's copy, copying reviews by hand (#159), whether to record the date of an opt-out request (#219)",
+    "Confirm: a customer who texts STOP one month and unsubscribes in a later month counts only in the first (#227, built that way)"
   ],
   "open_observations": [
-    "Full list: still_open_from_earlier_audits in docs/audits/last-audit.json (newer version in #224)",
+    "Full list: still_open_from_earlier_audits in docs/audits/last-audit.json (newer version in #228)",
     "O-191-2 (owner: check production)",
     "O-210-1: the terms and the offboarding page text are app changes, tracked in Notion",
-    "O-219-1: an opt-out recorded by hand and a later STOP in another month count the person in both reports; part of the count-people to-do"
+    "O-226-1: the draft privacy page's waitlist line leaves out what the business does; tracked in Notion"
   ],
   "owner_actions": [
     "Review and merge this PR",
-    "Review #223 and #224",
+    "Review #228",
     "Run the 30-review sample test with an AI key (npm run drafts:sample)",
     "Check production: live businesses with no posting authorization; live businesses with a texting number and no attestation",
     "Copy the pending edits in docs/sync/proposed-spec-changes.md into the Claude Doc",
@@ -106,6 +101,6 @@
     "Lawyer checks listed under open_decisions"
   ],
   "status": "complete_with_documented_discrepancies",
-  "next_sync_starts_after": "fa1f6a3e95eea0c9c8ac208294e10ec4fc998523",
+  "next_sync_starts_after": "f8491e73e22ee7c73130d383d3ab13b6500c5a0f",
   "reruns_at_same_sha": []
 }
