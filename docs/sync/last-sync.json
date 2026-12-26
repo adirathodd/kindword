@@ -1,25 +1,25 @@
 {
-  "sync_id": "sync-2026-12-24-07",
-  "synced_at": "2026-12-24, from about 20:46 UTC (scheduled)",
+  "sync_id": "sync-2026-12-26-02",
+  "synced_at": "2026-12-26, from about 08:46 UTC (scheduled)",
   "repository": "adirathodd/review-automation (GitHub API name: adirathodd/kindword)",
   "target_branch": "main",
-  "audited_sha": "13fcc6241cb942fc59d37794ad1c793203a31524",
+  "audited_sha": "fa1f6a3e95eea0c9c8ac208294e10ec4fc998523",
   "main_moved_during_run": "no",
   "previous_sync": {
-    "sync_id": "sync-2026-12-24-06",
-    "audited_sha": "f64a20f43d757ce31e6fc0bfa54bdd10c12b918c",
+    "sync_id": "sync-2026-12-26-01",
+    "audited_sha": "13fcc6241cb942fc59d37794ad1c793203a31524",
     "status": "complete_with_documented_discrepancies",
-    "pr": "#205 (closed unmerged; #208 made its main corrections). The last record merged here was sync-2026-12-24-02 at 2a4874b (#189); syncs 03 to 06 are in the Notion log"
+    "pr": "#213 (merged as e518ec6, record of sync-2026-12-24-07). The reruns at the same SHA (2026-12-24-08 to 2026-12-26-01) are in the Notion log"
   },
-  "commits_reviewed": "f64a20f..13fcc62, 7 commits: #204, #200, #208, #206, #207, #209, #210. 2a4874b..f64a20f was reviewed by syncs 03 to 06 (Notion log)",
+  "commits_reviewed": "13fcc62..fa1f6a3, 12 commits: #211, #215, #212, #214, #216, #217, #219, #220, #221, #218, #213, #222",
   "sources_of_truth": {
     "spec": "docs/SPEC.md and the Claude Doc https://claude.ai/artifact/2MP1j84JD2TXC7B8SwriPs, always kept in sync (D-1)",
     "status_and_priorities": "Notion: Kindword (v1.0), https://app.notion.com/p/420000200ba98170a686ee8e3cb40d3d",
     "sync_log": "Notion: SPEC sync log, https://app.notion.com/p/421000200ba9812c94dccabe099500f0",
     "doc_status": "No Claude Docs connector in this session; edits the Doc still needs: docs/sync/proposed-spec-changes.md"
   },
-  "evidence": "Code diff of those PRs read on main 13fcc62. 1,274 of 1,274 tests on Node 24 and Postgres 16 (4 shards, one database each); format, lint and build pass; CI green on 13fcc62. Open PRs #211 and #212 not counted as built. No live Google, Twilio or Resend call; production not looked at",
-  "requirements_reviewed": "FR-13, FR-15, FR-17, FR-19, FR-20, FR-23, Retention and Google least privilege against the changed code. No code changed for the other rows since f64a20f, so their status is carried over",
+  "evidence": "Non-test code diff of those PRs read on main fa1f6a3, except the made-up review texts in src/samples/reviews.ts. 1,376 of 1,376 tests on Node 24 and Postgres 16; format and lint pass; build not run locally, CI green on fa1f6a3. Open PRs #223 and #224 not counted as built. No live Google, Twilio, Resend or AI call; production not looked at",
+  "requirements_reviewed": "Whole SPEC read. FR-1, FR-7, FR-8, FR-12, FR-14, FR-15, FR-17, FR-18, FR-19, FR-20, FR-23, Retention and Quality checks checked against the changed code and the owner decisions of 2026-12-26 (#222). No code changed for the other rows, so their status is carried over",
   "requirements": {
     "implemented": [
       "FR-1",
@@ -33,40 +33,44 @@
       "FR-12",
       "FR-14",
       "FR-16",
-      "FR-17",
-      "FR-18",
       "FR-19",
       "FR-22",
       "Google least privilege (Provider notes)",
       "Retention (Security)"
     ],
-    "partial": ["FR-2", "FR-2a", "FR-11", "FR-13", "FR-15", "FR-20", "FR-23", "FR-24", "FR-25"],
+    "partial": ["FR-2", "FR-2a", "FR-11", "FR-13", "FR-15", "FR-17", "FR-18", "FR-20", "FR-23", "FR-24", "FR-25"],
     "not_implemented": [],
     "later": ["FR-4", "FR-21"],
     "noncompliant": [],
     "status_changes_since_last_sync": {
-      "Retention (Security)": "Partial -> Implemented (not live-tested): #203 keeps an offboarded business's opt-outs 5 years and attestations 4 years",
-      "FR-15": "stays Partial. Built since: by-hand authorization check and daily email (#197), hold when Google access is lost (#204). Missing: a live check on a real profile",
-      "FR-20": "stays Partial. Built since: deletion and export records, one-customer deletion (#198, #199, #201, #202, #206), offboarding sign-out (#191). Missing: deleting the stored Google token at offboarding"
+      "FR-17": "Implemented -> Partial: opt-outs are counted by address; the owner decided on 2026-12-26 to count people",
+      "FR-18": "Implemented -> Partial: same opt-out count, and the approval rate still counts replies the owner wrote from scratch (F-217-1)",
+      "Retention (Security)": "Implemented on main since #220 (it was Partial at 13fcc62, see sync-2026-12-25-08)",
+      "FR-12": "stays Implemented; the missing owner-writes fallback is built (#217)"
     },
     "bugs_on_main": [
-      "F-209-1 (low, src/notifications/operatorAlerts.ts sendOperatorAlerts): after an alert email whose answer was lost, every retry is refused and the alert can go out again. Fix open in #211"
+      "F-217-1 (low, src/operator/dashboard.ts draftDecisions): fix open in #223",
+      "O-221-1 (low, wording, src/operator/customerCopyPage.ts): the copy page can say an opt-in, proof or opt-out is in the file when it was left out for an unticked record; the file is right"
     ]
   },
   "spec_changes": [
-    "Header and status sentence -> 13fcc62",
-    "FR-13 row and the item 'Digest retry after a lost send': a 409 after a lost send now counts as sent (#209, O-209-1)",
-    "Retention row: Partial -> Implemented",
-    "FR-23 row: draft terms' Google access wording listed as missing (O-210-1)",
-    "No requirement text changed"
+    "Header and status sentence -> fa1f6a3",
+    "FR-23 requirement: a client with several locations uses its first location's pages in the campaign (decided 2026-12-26, #222)",
+    "Quality checks: sample set only for the pilot's own vertical and languages (decided 2026-12-26, #222)",
+    "FR-7 row: English only for now is a decision, not an open gap",
+    "FR-17 and FR-18 rows: Implemented -> Partial, with what is missing",
+    "Retention row: waitlist notice emails still hold personal details"
   ],
   "doc_edits_pending": "docs/sync/proposed-spec-changes.md",
-  "notion_changes": "See the SPEC sync log entry sync-2026-12-24-07",
-  "open_documentation_prs": ["this PR (sync-2026-12-24-07)"],
+  "notion_changes": "See the SPEC sync log entry sync-2026-12-26-02",
+  "open_documentation_prs": ["this PR (sync-2026-12-26-02)", "#224 (audit record audit-2026-12-26-01)"],
   "decided_not_built": [
     "Google connect by the operator as a manager, two lookups, pasted-review clean-up; waits for the Business Profile API application",
     "Deleting the stored Google token at offboarding (same step)",
-    "Test text to the owner (after Twilio)"
+    "Test text to the owner (after Twilio)",
+    "Count people, not addresses, in opt-out figures (monthly report, dashboard)",
+    "Waitlist notice email without personal details",
+    "Leave owner-written replies out of the approval rate (#223, open)"
   ],
   "open_decisions": [
     "How a live business gets a posting authorization",
@@ -78,17 +82,21 @@
     "NY sales tax",
     "Bounce and complaint handling (Notion)",
     "O-139-1 (low)",
-    "Lawyer checks: D-13, D-18, D-20, consent points (#155), O-158-3 periods, deletion and export, copying reviews by hand (#159)"
+    "Replies the AI cannot draft: defaults (2), (4) and (5)",
+    "Copy of one customer's data: defaults other than (2) and (5)",
+    "What counts as a heavily edited draft, and how rejected and heavily edited drafts are reviewed",
+    "Lawyer checks: D-13, D-18, D-20, consent points (#155), O-158-3 periods, deletion, export and one customer's copy, copying reviews by hand (#159), whether to record the date of an opt-out request (#219)"
   ],
   "open_observations": [
-    "Full list: still_open_from_earlier_audits in docs/audits/last-audit.json",
+    "Full list: still_open_from_earlier_audits in docs/audits/last-audit.json (newer version in #224)",
     "O-191-2 (owner: check production)",
-    "O-209-1: covered by this PR",
-    "O-210-1: SPEC covered by this PR; the terms and the offboarding page text are app changes, tracked in Notion"
+    "O-210-1: the terms and the offboarding page text are app changes, tracked in Notion",
+    "O-219-1: an opt-out recorded by hand and a later STOP in another month count the person in both reports; part of the count-people to-do"
   ],
   "owner_actions": [
     "Review and merge this PR",
-    "Review #211 and #212",
+    "Review #223 and #224",
+    "Run the 30-review sample test with an AI key (npm run drafts:sample)",
     "Check production: live businesses with no posting authorization; live businesses with a texting number and no attestation",
     "Copy the pending edits in docs/sync/proposed-spec-changes.md into the Claude Doc",
     "Share a real test sheet with the service account and press Read the sheet now (Week 1 gate)",
@@ -98,6 +106,6 @@
     "Lawyer checks listed under open_decisions"
   ],
   "status": "complete_with_documented_discrepancies",
-  "next_sync_starts_after": "13fcc6241cb942fc59d37794ad1c793203a31524",
+  "next_sync_starts_after": "fa1f6a3e95eea0c9c8ac208294e10ec4fc998523",
   "reruns_at_same_sha": []
 }
