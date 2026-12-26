@@ -78,7 +78,7 @@ import {
   reviews,
   visits,
 } from "../db/schema";
-import type { EmailMessage, EmailProvider } from "../email/provider";
+import { sendOncePerPeriod, type EmailMessage, type EmailProvider } from "../email/provider";
 import { escapeHtml as e } from "../ui/escape";
 import { OFFBOARDED_RETENTION_DAYS } from "../retention/businesses";
 import { customerRetentionCutoff } from "../retention/customers";
@@ -827,7 +827,8 @@ export async function sendOperatorAlerts(deps: OperatorAlertDeps, db: Db = defau
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('operator-alerts'))`);
     const a = await findAlerts(now, tx); // re-read under the lock: a concurrent run may have sent them
     if (!total(a)) return empty;
-    await deps.email.send(operatorAlertEmail(a, deps.operatorEmail, now)); // throws: nothing recorded, retried
+    // The key names this set of problems, but the text has the time, so a retry after a lost answer is always refused.
+    await sendOncePerPeriod(deps.email, operatorAlertEmail(a, deps.operatorEmail, now)); // throws: nothing recorded, retried
     const row = (
       locationId: string | null,
       entity: string,

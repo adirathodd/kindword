@@ -16,7 +16,7 @@
 // The file holds phone numbers and emails, so it is only ever the response to the operator's own form post: never stored,
 // emailed, cached or logged. The audit row carries counts and the request date only, never the name
 // (FR-19). It and the record of the request commit before the file is returned.
-import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, ne, not, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, ne, not, or, sql, type SQL } from "drizzle-orm";
 import Papa from "papaparse";
 import { db as defaultDb, type Db } from "../db/client";
 import { cleanAuthorizationRef as cleanLine, isMissingTable } from "../accounts/accounts";
@@ -109,7 +109,7 @@ export type ExportCustomerDataResult =
 // "2026-12-15 14:05" on the location's clock: a form our own import reads back (src/intake/normalize.ts).
 // One formatter per zone: making one is slow, and a large file has tens of thousands of times.
 const formatters = new Map<string, Intl.DateTimeFormat>();
-function localTime(d: Date | null, timeZone: string) {
+export function localTime(d: Date | null, timeZone: string) {
   if (!d) return "";
   let f = formatters.get(timeZone);
   if (!f) {
@@ -121,7 +121,7 @@ function localTime(d: Date | null, timeZone: string) {
 
 // A spreadsheet runs a cell that starts like a formula, and names come from outside, so such cells get a leading
 // apostrophe. Phone numbers ("+1…", digits only) are safe and stay as they are.
-const FORMULA = /^(?!\+\d+$)\s*[=+\-@\t\r]/;
+export const FORMULA = /^(?!\+\d+$)\s*[=+\-@\t\r]/;
 
 export async function exportCustomerData(
   session: OperatorSession,
@@ -139,6 +139,75 @@ export async function exportCustomerData(
   }
 }
 
+// One row per visit of the matching customers (one without visits for a customer who has none), with what was sent for
+// it. Also used for one customer's own copy (./customerCopy.ts).
+export function customerRows(tx: Pick<Db, "select">, where: SQL | undefined) {
+  // A row is marked sent before the provider is called. Only the provider's message ID or the "sent" audit row
+  // shows the send was recorded as done; without either its outcome is unknown (as in operatorAlerts.ts).
+  const recorded = or(
+    isNotNull(reviewRequests.providerMessageId),
+    exists(
+      tx
+        .select({ x: sql`1` })
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.entity, "review_request"),
+            eq(auditLog.entityId, reviewRequests.id),
+            eq(auditLog.action, "sent"),
+          ),
+        ),
+    ),
+  )!;
+  const isSent = eq(reviewRequests.status, "sent");
+  const firstSent = (attempt: number) =>
+    sql<Date | null>`min(${reviewRequests.sentAt}) filter (where ${and(
+      isSent,
+      eq(reviewRequests.attempt, attempt),
+      recorded,
+    )})`.mapWith(reviewRequests.sentAt);
+  // May have reached the customer: a timeout or lost connection, or an email that then waited for a retry.
+  const maybeSent = (attempt: number) =>
+    sql<boolean>`coalesce(bool_or(${and(
+      eq(reviewRequests.attempt, attempt),
+      or(
+        eq(reviewRequests.outcomeUnknown, true),
+        and(ne(reviewRequests.status, "sent"), isNotNull(reviewRequests.maybeSentAt)),
+        and(isSent, not(recorded)),
+      ),
+    )}), false)`;
+  const requests = tx
+    .select({
+      visitId: reviewRequests.visitId,
+      requestSent: firstSent(1).as("request_sent"),
+      reminderSent: firstSent(2).as("reminder_sent"),
+      requestUnknown: maybeSent(1).as("request_unknown"),
+      reminderUnknown: maybeSent(2).as("reminder_unknown"),
+      clicked: sql<Date | null>`min(${reviewRequests.clickedAt})`.mapWith(reviewRequests.clickedAt).as("clicked"),
+    })
+    .from(reviewRequests)
+    .groupBy(reviewRequests.visitId)
+    .as("requests");
+  return tx
+    .select({
+      customer: customers,
+      location: locations.name,
+      timeZone: locations.timezone,
+      visitAt: visits.visitAt,
+      requestSent: requests.requestSent,
+      reminderSent: requests.reminderSent,
+      requestUnknown: requests.requestUnknown,
+      reminderUnknown: requests.reminderUnknown,
+      clicked: requests.clicked,
+    })
+    .from(customers)
+    .innerJoin(locations, eq(locations.id, customers.locationId))
+    .leftJoin(visits, eq(visits.customerId, customers.id))
+    .leftJoin(requests, eq(requests.visitId, visits.id))
+    .where(where)
+    .orderBy(asc(locations.name), asc(locations.id), asc(customers.name), asc(customers.id), asc(visits.visitAt));
+}
+
 function exportInTx(session: OperatorSession, businessId: string, request: DataRequest, db: Db, now: Date) {
   return db.transaction(async (tx): Promise<ExportCustomerDataResult> => {
     const [b] = await tx
@@ -149,70 +218,7 @@ function exportInTx(session: OperatorSession, businessId: string, request: DataR
     if (!b) return { ok: false, reason: "no_business" };
     if (b.status !== "offboarded") return { ok: false, reason: "not_offboarded" };
 
-    // A row is marked sent before the provider is called. Only the provider's message ID or the "sent" audit row
-    // shows the send was recorded as done; without either its outcome is unknown (as in operatorAlerts.ts).
-    const recorded = or(
-      isNotNull(reviewRequests.providerMessageId),
-      exists(
-        tx
-          .select({ x: sql`1` })
-          .from(auditLog)
-          .where(
-            and(
-              eq(auditLog.entity, "review_request"),
-              eq(auditLog.entityId, reviewRequests.id),
-              eq(auditLog.action, "sent"),
-            ),
-          ),
-      ),
-    )!;
-    const isSent = eq(reviewRequests.status, "sent");
-    const firstSent = (attempt: number) =>
-      sql<Date | null>`min(${reviewRequests.sentAt}) filter (where ${and(
-        isSent,
-        eq(reviewRequests.attempt, attempt),
-        recorded,
-      )})`.mapWith(reviewRequests.sentAt);
-    // May have reached the customer: a timeout or lost connection, or an email that then waited for a retry.
-    const maybeSent = (attempt: number) =>
-      sql<boolean>`coalesce(bool_or(${and(
-        eq(reviewRequests.attempt, attempt),
-        or(
-          eq(reviewRequests.outcomeUnknown, true),
-          and(ne(reviewRequests.status, "sent"), isNotNull(reviewRequests.maybeSentAt)),
-          and(isSent, not(recorded)),
-        ),
-      )}), false)`;
-    const requests = tx
-      .select({
-        visitId: reviewRequests.visitId,
-        requestSent: firstSent(1).as("request_sent"),
-        reminderSent: firstSent(2).as("reminder_sent"),
-        requestUnknown: maybeSent(1).as("request_unknown"),
-        reminderUnknown: maybeSent(2).as("reminder_unknown"),
-        clicked: sql<Date | null>`min(${reviewRequests.clickedAt})`.mapWith(reviewRequests.clickedAt).as("clicked"),
-      })
-      .from(reviewRequests)
-      .groupBy(reviewRequests.visitId)
-      .as("requests");
-    const rows = await tx
-      .select({
-        customer: customers,
-        location: locations.name,
-        timeZone: locations.timezone,
-        visitAt: visits.visitAt,
-        requestSent: requests.requestSent,
-        reminderSent: requests.reminderSent,
-        requestUnknown: requests.requestUnknown,
-        reminderUnknown: requests.reminderUnknown,
-        clicked: requests.clicked,
-      })
-      .from(customers)
-      .innerJoin(locations, eq(locations.id, customers.locationId))
-      .leftJoin(visits, eq(visits.customerId, customers.id))
-      .leftJoin(requests, eq(requests.visitId, visits.id))
-      .where(eq(customers.businessId, businessId))
-      .orderBy(asc(locations.name), asc(locations.id), asc(customers.name), asc(customers.id), asc(visits.visitAt));
+    const rows = await customerRows(tx, eq(customers.businessId, businessId));
     if (!rows.length) return { ok: false, reason: "no_customers" };
 
     // Read from the suppression list, not customers.opted_out_at, which does not say which channel was opted out.

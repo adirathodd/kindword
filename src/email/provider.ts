@@ -17,9 +17,9 @@ export interface EmailProvider {
   send(message: EmailMessage): Promise<string | void>;
 }
 
-// For an email with one key per day or month whose content can change between tries. If an earlier try was accepted but
-// its answer was lost, Resend refuses the changed retry (409 invalid_idempotent_request). That period's email has gone
-// out, so this returns as sent; a new key would send it twice.
+// For an email with one key per day, month or set of alerts, whose content can change between tries. If an earlier try
+// was accepted but its answer was lost, Resend refuses the changed retry (409 invalid_idempotent_request). That email
+// has gone out, so this returns as sent; a new key would send it twice.
 export async function sendOncePerPeriod(email: EmailProvider, message: EmailMessage): Promise<void> {
   try {
     await email.send(message);

@@ -14,67 +14,76 @@ import {
   type RequestedBy,
 } from "./customerDeletion";
 
+export const customerCopyPath = (businessId: string) => `/operator/businesses/${businessId}/customer-copy`;
 const path = (businessId: string) => `/operator/businesses/${businessId}/customer-deletion`;
 
-// The link on the business page, shown for an offboarded business too.
+// The links on the business page, shown for an offboarded business too.
 export const customerDeletionSection = (businessId: string) =>
-  `<h2>One customer's deletion request</h2><p>If a customer asks for their details to be deleted, <a href="${e(
+  `<h2>One customer's request</h2><p>If a customer asks for a copy of their details, <a href="${e(
+    customerCopyPath(businessId),
+  )}">download a copy for that customer</a>. If they ask for their details to be deleted, <a href="${e(
     path(businessId),
-  )}">delete that customer</a>. They are not added again from a later list.</p>`;
+  )}">delete that customer</a>; they are not added again from a later list. If they ask for both, download the copy first.</p>`;
 
 const REQUESTED_BY_LABELS: Record<RequestedBy, string> = {
   customer: "The customer",
   business: "The business, for the customer",
 };
 
-type Biz = { id: string; name: string };
-const page = (status: number, title: string, body: string, back: string) =>
+export type Biz = { id: string; name: string };
+export const page = (status: number, title: string, body: string, back: string) =>
   html(status, title, body, {}, { top: topLine(back, "/operator/sign-out") });
-const toBusiness = (b: Biz) => backLink(`/operator/businesses/${b.id}`, `Back to ${b.name}`);
+export const toBusiness = (b: Biz) => backLink(`/operator/businesses/${b.id}`, `Back to ${b.name}`);
 
 const KEPT =
   "Kept: a record of the phone number and email so they are not contacted or added again, proof of consent for numbers that were texted, opt-in page sign-ups, and the audit log.";
+
+// The form that finds the customer, shared with the copy request (./customerCopyPage.ts).
+export function findCustomerForm(action: string, v: DeletionValues, errors: DeletionErrors) {
+  const options = (Object.entries(REQUESTED_BY_LABELS) as [RequestedBy, string][])
+    .map(([id, label]) => `<option value="${id}"${id === v.requestedBy ? " selected" : ""}>${e(label)}</option>`)
+    .join("");
+  return `<form method="post" action="${e(action)}"><input type="hidden" name="step" value="find">${field(
+    "cd-phone",
+    "Customer's phone number",
+    input("phone", "tel", v.phone, ' maxlength="40" autocomplete="off"'),
+    { hint: "Enter the phone number, the email, or both.", error: errors.phone },
+  )}${field("cd-email", "Customer's email", input("email", "email", v.email, ' maxlength="254" autocomplete="off"'), {
+    error: errors.email,
+  })}${field(
+    "cd-receivedOn",
+    "Date the request was received",
+    input(
+      "receivedOn",
+      "text",
+      v.receivedOn,
+      ' inputmode="numeric" maxlength="10" placeholder="YYYY-MM-DD" autocomplete="off" required',
+    ),
+    { error: errors.receivedOn },
+  )}${field(
+    "cd-requestedBy",
+    "Who sent the request",
+    (a) => `<select name="requestedBy"${a} required><option value="">Choose…</option>${options}</select>`,
+    { error: errors.requestedBy },
+  )}<button type="submit" class="primary">Find customer</button></form>`;
+}
 
 export function findCustomerPage(
   b: Biz,
   o: { values?: DeletionValues; errors?: DeletionErrors; error?: string; status?: number; done?: boolean } = {},
 ) {
-  const v = o.values ?? deletionValues();
   const errors = o.errors ?? {};
   const invalid = Object.keys(errors).length > 0;
-  const options = (Object.entries(REQUESTED_BY_LABELS) as [RequestedBy, string][])
-    .map(([id, label]) => `<option value="${id}"${id === v.requestedBy ? " selected" : ""}>${e(label)}</option>`)
-    .join("");
   return page(
     o.status ?? (invalid ? 400 : 200),
     "Delete one customer",
     `${o.done ? notice("Done. The customer's details are deleted, and this business can't contact them or add them again. Tell the customer it is done.") : ""}${formError(
       o.error ?? (invalid ? "Fix the fields marked below." : null),
-    )}<p>For a customer who asked for their details to be deleted. Enter what they gave you; you see what is stored before anything is deleted.</p><form method="post" action="${e(
+    )}<p>For a customer who asked for their details to be deleted. Enter what they gave you; you see what is stored before anything is deleted.</p>${findCustomerForm(
       path(b.id),
-    )}"><input type="hidden" name="step" value="find">${field(
-      "cd-phone",
-      "Customer's phone number",
-      input("phone", "tel", v.phone, ' maxlength="40" autocomplete="off"'),
-      { hint: "Enter the phone number, the email, or both.", error: errors.phone },
-    )}${field("cd-email", "Customer's email", input("email", "email", v.email, ' maxlength="254" autocomplete="off"'), {
-      error: errors.email,
-    })}${field(
-      "cd-receivedOn",
-      "Date the request was received",
-      input(
-        "receivedOn",
-        "text",
-        v.receivedOn,
-        ' inputmode="numeric" maxlength="10" placeholder="YYYY-MM-DD" autocomplete="off" required',
-      ),
-      { error: errors.receivedOn },
-    )}${field(
-      "cd-requestedBy",
-      "Who sent the request",
-      (a) => `<select name="requestedBy"${a} required><option value="">Choose…</option>${options}</select>`,
-      { error: errors.requestedBy },
-    )}<button type="submit" class="primary">Find customer</button></form>`,
+      o.values ?? deletionValues(),
+      errors,
+    )}`,
     toBusiness(b),
   );
 }

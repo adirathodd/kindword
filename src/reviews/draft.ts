@@ -5,9 +5,11 @@
 // Fail safe: when the risk check cannot run, the draft is held. The audit log gets IDs and actions only.
 // A draft closed as answered_on_google does not count as live: if the owner's Google reply is later removed, the poll
 // stores has_reply = false again and the review is drafted anew, for the owner's approval as usual (D-6, 2026-11-30).
+// After MAX_DRAFT_FAILURES failures caused by the review itself, the owner writes the reply (SPEC Integrations, AI model
+// fallback): handToOwner puts an empty held draft in the inbox, which only text the owner types can approve.
 // Any other draft (open, approved, rejected, posted) still blocks a new one, so the owner's earlier decision stands
 // and one_posted_reply_per_review is never put at risk.
-import { and, asc, count, eq, ne, notExists, notInArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, ne, notExists, notInArray, sql, type SQL } from "drizzle-orm";
 import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
 import { auditLog, businesses, locations, replyDrafts, reviews } from "../db/schema";
 import {
@@ -20,7 +22,7 @@ import {
 
 export const PROMPT_VERSION = 1;
 const BATCH = 20;
-export const MAX_DRAFT_FAILURES = 3; // after this many failures caused by the review itself, the owner answers it
+export const MAX_DRAFT_FAILURES = 3; // after this many failures caused by the review itself, the owner writes the reply
 
 // A draft that blocks a new one for its review: every status except answered_on_google (see the header).
 const liveDraft = () => ne(replyDrafts.status, "answered_on_google");
@@ -31,7 +33,7 @@ const liveDraft = () => ne(replyDrafts.status, "answered_on_google");
 // the run stops and every review waits for the next run, like a rate limit (SPEC Integrations, AI model: "drafting
 // waits for the next run"), so an outage or a configuration mistake can never abandon reviews for good (FR-12).
 const SYSTEM_STATUSES = new Set([401, 403, 404, 408, 409, 429]);
-function causedByReview(e: unknown) {
+export function causedByReview(e: unknown) {
   if (e instanceof ModelRefusalError) return true;
   if (!(e instanceof DraftModelError)) return false;
   if (e.kind === "max_tokens" || e.kind === "empty_response") return true;
@@ -54,7 +56,7 @@ export const MODEL_FLAGS = [
 ] as const;
 export type Flag = (typeof MODEL_FLAGS)[number] | "low_rating" | "post_check_failed" | "risk_check_failed";
 
-const RULES = [
+export const RULES = [
   "Reply in the language of the review; use English if the language is unclear.",
   "Thank the reviewer and refer only to what the review itself says.",
   "Never add details the review does not state: no address, job details, dates of service, prices or staff names. Thanking the reviewer for choosing the business is fine; confirming specifics of the job is not.",
@@ -192,16 +194,53 @@ export function postCheck(draft: string, approvedFacts: string | null): { ok: bo
   return { ok: reasons.length === 0, reasons };
 }
 
+// One reply and its flags, not stored anywhere: the prompt, the risk check and the post-check. Shared by the drafting job
+// and the sample-set run (src/samples/run.ts), so what the operator reads there is what owners would get.
+export async function writeDraft(model: DraftModel, r: DraftInput) {
+  const reply = (await model.writeReply(buildReplyPrompt(r))).trim();
+  if (!reply) throw new DraftModelError(null, "empty_response");
+
+  const flags = new Set<Flag>(ruleFlags(r));
+  try {
+    const allowed = new Set<string>(MODEL_FLAGS);
+    for (const f of await model.classifyReview(buildRiskPrompt(r), MODEL_FLAGS))
+      if (allowed.has(f)) flags.add(f as Flag);
+  } catch (e) {
+    if (e instanceof ModelRateLimitError) throw e; // out of quota: draft this review on a later run instead
+    flags.add("risk_check_failed"); // fail safe: the owner reads it with extra care
+  }
+  const { reasons } = postCheck(reply, r.approvedFacts);
+  if (reasons.length) flags.add("post_check_failed");
+  return { reply, flags, reasons };
+}
+
 // rateLimited: the provider's quota ran out (e.g. the free tier's daily cap); providerError: the provider failed in a
 // way that is not about one review (down, timed out, bad key). Either way the run stopped early and the rest wait
-// for the next run. Not counted as failures.
+// for the next run. Not counted as failures. toOwner: reviews the model kept failing on, now in the inbox for the owner
+// to write the reply.
 export type DraftResult = {
   drafted: number;
   held: number;
   failed: number;
+  toOwner: number;
   rateLimited: boolean;
   providerError: boolean;
 };
+
+// Reviews with no reply on Google and no live draft, of businesses that are not paused or offboarded (FR-20).
+const needsDraft = (db: Db, locationId?: string) =>
+  and(
+    eq(reviews.hasReply, false),
+    notInArray(businesses.status, ["paused", "offboarded"]),
+    locationId ? eq(reviews.locationId, locationId) : undefined,
+    notExists(
+      db
+        .select({ x: sql`1` })
+        .from(replyDrafts)
+        .where(and(eq(replyDrafts.reviewId, reviews.id), liveDraft())),
+    ),
+  );
+const draftFailures: SQL<number> = sql`(select count(*) from ${auditLog} where ${auditLog.entity} = 'review' and ${auditLog.entityId} = ${reviews.id} and ${auditLog.action} = 'draft_failed')`;
 
 // Drafts replies for reviews that need one. Idempotent: a review gets at most one live draft, even when two runs
 // overlap.
@@ -212,7 +251,7 @@ export async function draftPendingReviews(
   db: Db = defaultDb,
 ): Promise<DraftResult> {
   const now = o.now ?? new Date();
-  const result: DraftResult = { drafted: 0, held: 0, failed: 0, rateLimited: false, providerError: false };
+  const result: DraftResult = { drafted: 0, held: 0, failed: 0, toOwner: 0, rateLimited: false, providerError: false };
   const pending = await db
     .select({
       reviewId: reviews.id,
@@ -230,19 +269,8 @@ export async function draftPendingReviews(
     .innerJoin(locations, eq(locations.id, reviews.locationId))
     .innerJoin(businesses, eq(businesses.id, locations.businessId))
     .where(
-      and(
-        eq(reviews.hasReply, false),
-        notInArray(businesses.status, ["paused", "offboarded"]),
-        o.locationId ? eq(reviews.locationId, o.locationId) : undefined,
-        notExists(
-          db
-            .select({ x: sql`1` })
-            .from(replyDrafts)
-            .where(and(eq(replyDrafts.reviewId, reviews.id), liveDraft())),
-        ),
-        // Stop retrying a review the model keeps failing on (refusals, see causedByReview); the owner can still answer it.
-        sql`(select count(*) from ${auditLog} where ${auditLog.entity} = 'review' and ${auditLog.entityId} = ${reviews.id} and ${auditLog.action} = 'draft_failed') < ${MAX_DRAFT_FAILURES}`,
-      ),
+      // Stop retrying a review the model keeps failing on (refusals, see causedByReview); handToOwner takes it below.
+      and(needsDraft(db, o.locationId), sql`${draftFailures} < ${MAX_DRAFT_FAILURES}`),
     )
     .orderBy(asc(reviews.fetchedAt))
     .limit(o.limit ?? BATCH);
@@ -279,27 +307,64 @@ export async function draftPendingReviews(
       result.held++;
     } else if (outcome === "awaiting_owner") result.drafted++;
   }
+  // Also when the provider stopped the run early: this needs no model.
+  result.toOwner = await handToOwner(now, o.locationId, db);
   return result;
+}
+
+// Gives the owner every review the model failed on MAX_DRAFT_FAILURES times, as a held draft with no text. The query
+// finds them by their failures, not by this run's, so reviews left behind by an earlier run or a crash are included.
+async function handToOwner(now: Date, locationId: string | undefined, db: Db): Promise<number> {
+  const stuck = await db
+    .select({ reviewId: reviews.id, locationId: reviews.locationId, rating: reviews.rating, text: reviews.text })
+    .from(reviews)
+    .innerJoin(locations, eq(locations.id, reviews.locationId))
+    .innerJoin(businesses, eq(businesses.id, locations.businessId))
+    .where(and(needsDraft(db, locationId), sql`${draftFailures} >= ${MAX_DRAFT_FAILURES}`))
+    .orderBy(asc(reviews.fetchedAt));
+  let handed = 0;
+  for (const r of stuck) {
+    // risk_check_failed: no model risk check is stored for this review, so the owner reads it with extra care.
+    const flags = [...ruleFlags(r), "risk_check_failed" as const];
+    const saved = await saveDraft(
+      db,
+      r,
+      { draftText: "", status: "held", model: "none", flags, now },
+      {
+        action: "left_to_owner",
+        detail: `review=${r.reviewId};reason=draft_failed`,
+      },
+    );
+    if (saved) handed++;
+  }
+  return handed;
 }
 
 type Pending = DraftInput & { reviewId: string; locationId: string };
 
 async function draftOne(model: DraftModel, r: Pending, now: Date, db: Db) {
-  const reply = (await model.writeReply(buildReplyPrompt(r))).trim();
-  if (!reply) throw new DraftModelError(null, "empty_response");
-
-  const flags = new Set<Flag>(ruleFlags(r));
-  try {
-    const allowed = new Set<string>(MODEL_FLAGS);
-    for (const f of await model.classifyReview(buildRiskPrompt(r), MODEL_FLAGS))
-      if (allowed.has(f)) flags.add(f as Flag);
-  } catch (e) {
-    if (e instanceof ModelRateLimitError) throw e; // out of quota: draft this review on a later run instead
-    flags.add("risk_check_failed"); // fail safe: the owner reads it with extra care
-  }
-  if (!postCheck(reply, r.approvedFacts).ok) flags.add("post_check_failed");
+  const { reply, flags } = await writeDraft(model, r);
   const status = flags.size ? ("held" as const) : ("awaiting_owner" as const);
 
+  const saved = await saveDraft(
+    db,
+    r,
+    { draftText: reply, status, model: model.model, flags, now },
+    {
+      action: "drafted",
+      detail: `review=${r.reviewId};flagged=${status === "held" ? "yes" : "no"};model=${model.model};prompt_version=${PROMPT_VERSION}`,
+    },
+  );
+  return saved ? status : ("skipped" as const);
+}
+
+// Stores a review's one live draft with its flags and audit row. False when the review no longer needs one.
+async function saveDraft(
+  db: Db,
+  r: { reviewId: string; locationId: string },
+  d: { draftText: string; status: "held" | "awaiting_owner"; model: string; flags: Iterable<Flag>; now: Date },
+  audit: { action: string; detail: string },
+): Promise<boolean> {
   return db.transaction(async (tx) => {
     // Overlapping runs: the second waits here, then sees the first one's draft and writes nothing.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`reply_drafts:${r.reviewId}`}))`);
@@ -307,37 +372,36 @@ async function draftOne(model: DraftModel, r: Pending, now: Date, db: Db) {
       .select({ n: count() })
       .from(replyDrafts)
       .where(and(eq(replyDrafts.reviewId, r.reviewId), liveDraft()));
-    if (n > 0) return "skipped" as const;
+    if (n > 0) return false;
     const [current] = await tx
       .select({ id: reviews.id })
       .from(reviews)
       .where(and(eq(reviews.id, r.reviewId), eq(reviews.hasReply, false)));
-    if (!current) return "skipped" as const; // purged, or answered on Google meanwhile
+    if (!current) return false; // purged, or answered on Google meanwhile
 
-    const [d] = await tx
+    const [row] = await tx
       .insert(replyDrafts)
       .values({
         reviewId: r.reviewId,
         locationId: r.locationId,
-        draftText: reply,
-        status,
-        model: model.model,
+        draftText: d.draftText,
+        status: d.status,
+        model: d.model,
         promptVersion: PROMPT_VERSION,
-        createdAt: now,
+        createdAt: d.now,
       })
       .returning({ id: replyDrafts.id });
     await tx
       .update(reviews)
-      .set({ flags: [...flags].sort() })
+      .set({ flags: [...d.flags].sort() })
       .where(eq(reviews.id, r.reviewId));
     await tx.insert(auditLog).values({
       locationId: r.locationId,
       entity: "reply_draft",
-      entityId: d.id,
-      action: "drafted",
+      entityId: row.id,
       actor: "system",
-      detail: `review=${r.reviewId};flagged=${status === "held" ? "yes" : "no"};model=${model.model};prompt_version=${PROMPT_VERSION}`,
+      ...audit,
     });
-    return status;
+    return true;
   });
 }
