@@ -47,6 +47,7 @@ import { statusSection, type StatusErrors } from "./statusSection";
 import { ownerSignInsSection } from "./ownerSignInsSection";
 import type { OwnerSignIns } from "./ownerSignIns";
 import { customerDeletionSection } from "./customerDeletionPage";
+import { optOutSection } from "./optOutPage";
 import { customerDataSection, type CustomerDataView } from "./customerDataSection";
 
 export const OPERATOR_COOKIE = "operator_session";
@@ -165,7 +166,7 @@ export const businessListPage = (
   page(
     200,
     "Businesses",
-    `<p><a href="/operator/dashboard">Dashboard</a> · <a href="/operator/businesses/new">Add a business</a></p>${
+    `<p><a href="/operator/dashboard">Dashboard</a> · <a href="/operator/businesses/new">Add a business</a> · <a href="/operator/opt-out">Record an opt-out</a></p>${
       rows.length
         ? rows
             .map(
@@ -394,7 +395,7 @@ function readOnlyBusiness(b: BusinessView, biz: BizValues) {
           )}</dl></article>`,
       )
       .join("") || '<p class="empty">No locations.</p>'
-  }<h2>Owner logins</h2>${emails(b.logins, "None.")}${ownerSignInsSection(b.id, b.signIns, true)}${customerDeletionSection(b.id)}${b.customerData ? customerDataSection(b.id, b.customerData) : ""}`;
+  }<h2>Owner logins</h2>${emails(b.logins, "None.")}${ownerSignInsSection(b.id, b.signIns, true)}${optOutSection(b.id)}${customerDeletionSection(b.id)}${b.customerData ? customerDataSection(b.id, b.customerData) : ""}`;
 }
 
 // A form posted to an offboarded business: nothing changes, and the read-only page says why.
@@ -461,7 +462,7 @@ export const businessPage = (
     )}<button type="submit">Add location</button></form>${loginsSection(b, opts.link)}${ownerSignInsSection(b.id, b.signIns)}${attestationsSection(
       b,
       opts.attestation,
-    )}${customerDeletionSection(b.id)}${statusSection(b, opts.statusErrors)}`,
+    )}${optOutSection(b.id)}${customerDeletionSection(b.id)}${statusSection(b, opts.statusErrors)}`,
   );
 };
 
