@@ -49,7 +49,7 @@ import type { OwnerSignIns } from "./ownerSignIns";
 import { customerDeletionSection } from "./customerDeletionPage";
 import { optOutSection } from "./optOutPage";
 import { customerDataSection, type CustomerDataView } from "./customerDataSection";
-import { waitlistDeletionSection } from "./waitlistDeletionPage";
+import { waitlistSection } from "./waitlistPage";
 
 export const OPERATOR_COOKIE = "operator_session";
 export const operatorCookie = (secret: string, expiresAt: Date, baseUrl: string) =>
@@ -178,7 +178,7 @@ export const businessListPage = (
             )
             .join("")
         : '<p class="empty">No businesses yet.</p>'
-    }${waitlistDeletionSection()}`,
+    }${waitlistSection()}`,
     false,
   );
 
