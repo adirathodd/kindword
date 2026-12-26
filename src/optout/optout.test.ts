@@ -581,6 +581,19 @@ describe("optOutEmail", () => {
     expect(rows.map((x) => x.locationId)).toEqual([null]);
   });
 
+  it("throws database errors without the customer's addresses in them", async () => {
+    const broken = {
+      transaction: async () => {
+        throw new Error(`Failed query, params: ${EMAIL},${PHONE}`, {
+          cause: Object.assign(new Error(EMAIL), { code: "57P01" }),
+        });
+      },
+    } as unknown as typeof db;
+    const err = await optOutEmail(unsubscribeToken(A.locationId, EMAIL), broken).catch((e) => e);
+    expect(String(err)).toBe("Error: unsubscribing failed (57P01)");
+    expect(err.cause).toBeUndefined();
+  });
+
   it("rejects a tampered or malformed token and stores nothing", async () => {
     const token = unsubscribeToken(A.locationId, EMAIL);
     const raw = Buffer.from(token, "base64url");

@@ -80,7 +80,24 @@ describe("POST /api/waitlist", () => {
     expect(row).toMatchObject({ businessName: "Example Plumbing", mapsUrl: good.maps, businessKind: good.kind });
     expect(sent).toHaveLength(1);
     expect(sent[0].to).toBe("ops@wait.example.test");
-    expect(sent[0].text).toContain(good.maps);
+    expect(sent[0].text).toContain(`${BASE}/operator/waitlist`);
+  });
+
+  // Owner 2026-12-26 (D-8): the notice, subject included, leaves out everything the person typed.
+  it("keeps personal details out of the notice, for a first and a repeat request", async () => {
+    await post(good);
+    await post({ ...good, name: "Sam Sample", business: "Sample Heating", kind: "Boilers" });
+    expect(sent).toHaveLength(2);
+    const notices = JSON.stringify(sent).toLowerCase();
+    for (const typed of [...Object.values(good), "Sam Sample", "Sample Heating", "Boilers", "pat", "sam"])
+      expect(notices).not.toContain(typed.toLowerCase());
+    expect(sent[1]).toEqual(sent[0]);
+  });
+
+  // Postgres refuses a NUL character, and the driver's error quotes every value.
+  it("keeps the details out of a database error", async () => {
+    await expect(post({ ...good, name: "Pat\0" })).rejects.toThrow(/^saving a waitlist entry failed \(22021\)$/);
+    expect(sent).toHaveLength(0);
   });
 
   it("updates the row when the same email joins again", async () => {

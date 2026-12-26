@@ -20,14 +20,14 @@
 // the month. One report per location per month, idempotent like the other owner emails: a per-location advisory
 // lock, an audit row (month=YYYY-MM, no figures) checked before sending and written in the same transaction, and a
 // stable provider idempotency key. The hourly monthly-report job runs it (src/jobs/jobs.ts, vercel.json).
-import { and, count, countDistinct, eq, exists, gte, isNotNull, isNull, lt, not, sql } from "drizzle-orm";
+import { and, count, countDistinct, eq, exists, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
-import { auditLog, locations, oauthTokens, reviewRequests, suppressionList, visits } from "../db/schema";
+import { auditLog, locations, oauthTokens, reviewRequests, visits } from "../db/schema";
 import { sendOncePerPeriod, type EmailMessage, type EmailProvider } from "../email/provider";
 import { GoogleReviewsError, type GoogleReview, type ReviewSource } from "../google/businessProfile";
 import { decryptRefreshToken } from "../google/tokenCrypto";
 import { escapeHtml as e } from "../ui/escape";
-import { onlyDeletionMark } from "../optout/deletionBlock";
+import { countsAsPersonOptedOut } from "../optout/optout";
 import { DELIVERED_ACTION } from "../requests/delivery";
 import { DIGEST_HOUR, inboxUrl, lockLocation, recipients, type Recipient } from "../notifications/ownerEmails";
 import { recordOwnerEmailFailure, utcMonth } from "../notifications/sendFailures";
@@ -185,13 +185,13 @@ export async function ownFigures(db: Pick<Db, "select">, locationId: string, sta
       ),
     db
       .select({ n: count() })
-      .from(suppressionList)
+      .from(auditLog)
       .where(
         and(
-          eq(suppressionList.locationId, locationId),
-          gte(suppressionList.createdAt, start),
-          lt(suppressionList.createdAt, end),
-          not(onlyDeletionMark), // a deletion request (FR-20) is not an opt-out from messages
+          eq(auditLog.locationId, locationId),
+          countsAsPersonOptedOut, // people, not addresses
+          gte(auditLog.at, start),
+          lt(auditLog.at, end),
         ),
       ),
     // Approvals come from the audit log (append-only; drafts are purged with their review). Its detail carries the

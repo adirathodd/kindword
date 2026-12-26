@@ -7,9 +7,11 @@ import { hashPassword } from "../../accounts/password";
 import { db } from "../../db/client";
 import * as s from "../../db/schema";
 import { deleteCustomerOnRequest } from "../../operator/customerDeletion";
+import { loadDashboard } from "../../operator/dashboard";
 import { recordOptOut } from "../../operator/optOut";
 import { TOTP_PERIOD_S, generateTotpSecret, totpCode } from "../../operator/totp";
 import { optOut } from "../../optout/optout";
+import { ownFigures } from "../../reports/monthly";
 import { runReviewRequestJobs } from "../../requests/requests";
 import * as business from "./businesses/[id]/route";
 import * as optOutRoute from "./opt-out/route";
@@ -141,7 +143,7 @@ describe("recording an opt-out by hand (FR-8)", () => {
     expect(c.optedOutAt).not.toBeNull();
     const rows = await audits(b.locs[0]);
     expect(rows.map((r) => r.detail).sort()).toEqual([
-      "channel=email;scope=location,platform",
+      "channel=email;scope=location,platform;person=repeat", // one person, so counted once
       "channel=sms;scope=location,platform",
     ]);
     expect(rows.every((r) => r.actor.startsWith("operator_session:"))).toBe(true);
@@ -299,6 +301,139 @@ describe("recording an opt-out by hand (FR-8)", () => {
     // And the operator recording it again does not take the STOP over.
     await recordOptOut(session, { phone: p.phone, locationId: b.locs[0] });
     expect((await suppressed(p.phone)).some((r) => r.source.startsWith("operator"))).toBe(false);
+  });
+
+  describe("the figures count people, not addresses (FR-17, FR-18)", () => {
+    const session = { sessionId: crypto.randomUUID() };
+    const byText = (loc: string, phone: string) =>
+      db.transaction((tx) => optOut(tx, loc, "sms", phone, "customer_sms"));
+    const byLink = (loc: string, email: string) =>
+      db.transaction((tx) => optOut(tx, loc, "email", email, "customer_email"));
+    async function counted(b: { id: string; locs: string[] }, loc = b.locs[0]) {
+      const now = new Date(Date.now() + 1000);
+      const report = await ownFigures(db, loc, new Date(now.getTime() - 60 * 60 * 1000), now);
+      const shown = (await loadDashboard(now)).businesses.find((x) => x.id === b.id)!;
+      const figures = shown.locations.find((l) => l.id === loc)!.sent;
+      expect(figures.days7.optOuts).toBe(report.optOuts);
+      expect(figures.days30.optOuts).toBe(report.optOuts);
+      return report.optOuts;
+    }
+    async function withPhone(b: { id: string; locs: string[] }, p: { phone: string; email: string }) {
+      const [a] = await db
+        .insert(s.consentAttestations)
+        .values({ businessId: b.id, signedAt: new Date(), documentRef: "a.pdf", listDescription: "signed estimates" })
+        .returning();
+      await db.insert(s.customers).values({
+        businessId: b.id,
+        locationId: b.locs[0],
+        ...p,
+        normalizedPhone: p.phone,
+        normalizedEmail: p.email,
+        consentMethod: "signed_estimate",
+        consentWordingVersion: "v1",
+        consentAt: new Date(),
+        consentEvidenceRef: "form-1",
+        attestationId: a.id,
+      });
+    }
+
+    it("counts a phone and an email entered together once, whether or not a customer has them", async () => {
+      const b = await setup();
+      const [p, q] = [person(), person()];
+      await recordOptOut(session, { ...p, locationId: b.locs[0] });
+      expect(await counted(b)).toBe(1);
+      await recordOptOut(session, { ...p, locationId: b.locs[0] }); // submitted again
+      expect(await counted(b)).toBe(1);
+      await recordOptOut(session, { email: q.email, locationId: b.locs[0] });
+      expect(await counted(b)).toBe(2); // someone else
+    });
+
+    it("counts once when only one of the two was already opted out", async () => {
+      const b = await setup();
+      const [p, q] = [person(), person()];
+      await byText(b.locs[0], p.phone);
+      await byLink(b.locs[0], q.email);
+      await recordOptOut(session, { ...p, locationId: b.locs[0] });
+      await recordOptOut(session, { ...q, locationId: b.locs[0] });
+      expect(await counted(b)).toBe(2);
+    });
+
+    it("counts a customer who texts STOP and also unsubscribes once, even at the same moment", async () => {
+      const b = await setup();
+      const [p, q] = [person(), person()];
+      for (const c of [p, q]) await withPhone(b, c);
+      await byText(b.locs[0], p.phone);
+      await byLink(b.locs[0], p.email);
+      expect(await counted(b)).toBe(1);
+      await Promise.all([byText(b.locs[0], q.phone), byLink(b.locs[0], q.email)]);
+      expect(await counted(b)).toBe(2);
+    });
+
+    it("counts once when the customer on file has one of the two and already opted out another way", async () => {
+      const b = await setup();
+      const [p, q, extra] = [person(), person(), person()];
+      for (const c of [p, q]) await withPhone(b, c);
+      await byText(b.locs[0], p.phone);
+      await byLink(b.locs[0], q.email);
+      await recordOptOut(session, { phone: extra.phone, email: p.email, locationId: b.locs[0] });
+      await recordOptOut(session, { phone: q.phone, email: extra.email, locationId: b.locs[0] });
+      expect(await counted(b)).toBe(2);
+    });
+
+    it("counts once when a STOP arrives while the operator's entry is being saved", async () => {
+      const b = await setup();
+      const p = person();
+      let stop: Promise<boolean> | undefined;
+      await db.transaction(async (tx) => {
+        await optOut(tx, b.locs[0], "sms", p.phone, "operator");
+        stop = byText(b.locs[0], p.phone);
+        await new Promise((done) => setTimeout(done, 200)); // the STOP is now waiting for this transaction
+      });
+      expect(await stop).toBe(true);
+      expect(await counted(b)).toBe(1);
+    });
+
+    it.each([false, true])(
+      "counts a later STOP in the month the operator recorded the opt-out, not again (deletion block: %s)",
+      async (block) => {
+        const b = await setup();
+        const p = person();
+        await recordOptOut(session, { phone: p.phone, locationId: b.locs[0] });
+        if (block)
+          await deleteCustomerOnRequest(
+            session,
+            b.id,
+            { phone: p.phone, receivedOn: "2026-12-01", requestedBy: "customer" },
+            [],
+          );
+        const [{ at }] = await audits(b.locs[0]);
+        const monthEnd = new Date(at.getTime() + 1); // the first report ends just after the operator's entry
+        await new Promise((done) => setTimeout(done, 5));
+        expect(await byText(b.locs[0], p.phone)).toBe(true); // still new for the confirmation
+        const optOuts = async (from: Date, to: Date) => (await ownFigures(db, b.locs[0], from, to)).optOuts;
+        const HOUR = 60 * 60 * 1000;
+        expect(await optOuts(new Date(at.getTime() - HOUR), monthEnd)).toBe(1);
+        expect(await optOuts(monthEnd, new Date(at.getTime() + HOUR))).toBe(0);
+        expect(await counted(b)).toBe(1);
+      },
+    );
+
+    it("leaves a deletion request out, and counts a STOP after one", async () => {
+      const b = await setup();
+      const p = person();
+      await deleteCustomerOnRequest(session, b.id, { ...p, receivedOn: "2026-12-01", requestedBy: "customer" }, []);
+      expect(await counted(b)).toBe(0);
+      await byText(b.locs[0], p.phone);
+      expect(await counted(b)).toBe(1);
+    });
+
+    it("counts one person at each location they opt out of", async () => {
+      const b = await setup("live", ["Newark", "Union"]);
+      const p = person();
+      for (const loc of b.locs) await byText(loc, p.phone);
+      expect(await counted(b, b.locs[0])).toBe(1);
+      expect(await counted(b, b.locs[1])).toBe(1);
+    });
   });
 
   it("throws database errors without the address in them", async () => {

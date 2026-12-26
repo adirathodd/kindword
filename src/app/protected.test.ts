@@ -11,6 +11,7 @@ import * as settings from "./account/settings/route";
 import * as draft from "./inbox/drafts/[id]/route";
 import * as inbox from "./inbox/route";
 import * as customerCopy from "./operator/businesses/[id]/customer-copy/route";
+import * as waitlist from "./operator/waitlist/route";
 import * as waitlistDeletion from "./operator/waitlist-deletion/route";
 import * as location from "./operator/businesses/[id]/locations/[locationId]/route";
 import * as textingRegistration from "./operator/businesses/[id]/locations/[locationId]/texting-registration/route";
@@ -53,6 +54,7 @@ const ACCOUNT: [string, string, Handler][] = [
 ];
 const OPERATOR: [string, string, Handler][] = [
   ["GET", "/operator", operator.GET as Handler],
+  ["GET", "/operator/waitlist", waitlist.GET as Handler],
   ["GET", "/operator/waitlist-deletion", waitlistDeletion.GET as Handler],
   ["POST", "/operator/waitlist-deletion", waitlistDeletion.POST as Handler],
   ["GET", "/operator/businesses/new", newBusiness.GET as Handler],

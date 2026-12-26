@@ -4,8 +4,8 @@
 // location of the business, so the check before each send (FR-8) already honors it. What the mark adds:
 // - an import refuses a row with a marked phone or email anywhere in the business (src/intake/importCsv.ts), where
 //   for an ordinary opt-out it stores the row and never messages it;
-// - a row that is only a deletion mark is not a customer who opted out of messages, so the monthly report and the
-//   dashboard leave it out.
+// - a row that is only a deletion mark is not a customer who opted out of messages, so the opt-out figures leave it
+//   out (countsAsPersonOptedOut, ./optout.ts).
 //
 // suppression_list has one row per location, channel and address, so an address that also opted out carries both in
 // `source`: "<opt-out source>,deletion_request". Either can come first; neither removes the other.
