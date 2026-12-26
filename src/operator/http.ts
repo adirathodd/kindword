@@ -47,7 +47,9 @@ import { statusSection, type StatusErrors } from "./statusSection";
 import { ownerSignInsSection } from "./ownerSignInsSection";
 import type { OwnerSignIns } from "./ownerSignIns";
 import { customerDeletionSection } from "./customerDeletionPage";
+import { optOutSection } from "./optOutPage";
 import { customerDataSection, type CustomerDataView } from "./customerDataSection";
+import { waitlistDeletionSection } from "./waitlistDeletionPage";
 
 export const OPERATOR_COOKIE = "operator_session";
 export const operatorCookie = (secret: string, expiresAt: Date, baseUrl: string) =>
@@ -165,7 +167,7 @@ export const businessListPage = (
   page(
     200,
     "Businesses",
-    `<p><a href="/operator/dashboard">Dashboard</a> · <a href="/operator/businesses/new">Add a business</a></p>${
+    `<p><a href="/operator/dashboard">Dashboard</a> · <a href="/operator/businesses/new">Add a business</a> · <a href="/operator/opt-out">Record an opt-out</a></p>${
       rows.length
         ? rows
             .map(
@@ -176,7 +178,7 @@ export const businessListPage = (
             )
             .join("")
         : '<p class="empty">No businesses yet.</p>'
-    }`,
+    }${waitlistDeletionSection()}`,
     false,
   );
 
@@ -394,7 +396,7 @@ function readOnlyBusiness(b: BusinessView, biz: BizValues) {
           )}</dl></article>`,
       )
       .join("") || '<p class="empty">No locations.</p>'
-  }<h2>Owner logins</h2>${emails(b.logins, "None.")}${ownerSignInsSection(b.id, b.signIns, true)}${customerDeletionSection(b.id)}${b.customerData ? customerDataSection(b.id, b.customerData) : ""}`;
+  }<h2>Owner logins</h2>${emails(b.logins, "None.")}${ownerSignInsSection(b.id, b.signIns, true)}${optOutSection(b.id)}${customerDeletionSection(b.id)}${b.customerData ? customerDataSection(b.id, b.customerData) : ""}`;
 }
 
 // A form posted to an offboarded business: nothing changes, and the read-only page says why.
@@ -437,7 +439,9 @@ export const businessPage = (
         l.id,
       )}/reviews">Add a review by hand</a> · <a href="/operator/businesses/${e(b.id)}/locations/${e(
         l.id,
-      )}/sms-number">Set the texting number</a></p></article>`;
+      )}/sms-number">Set the texting number</a> · <a href="/operator/businesses/${e(b.id)}/locations/${e(
+        l.id,
+      )}/texting-registration">Texting registration and opt-in page</a></p></article>`;
     })
     .join("");
   return page(
@@ -459,7 +463,7 @@ export const businessPage = (
     )}<button type="submit">Add location</button></form>${loginsSection(b, opts.link)}${ownerSignInsSection(b.id, b.signIns)}${attestationsSection(
       b,
       opts.attestation,
-    )}${customerDeletionSection(b.id)}${statusSection(b, opts.statusErrors)}`,
+    )}${optOutSection(b.id)}${customerDeletionSection(b.id)}${statusSection(b, opts.statusErrors)}`,
   );
 };
 
