@@ -28,18 +28,9 @@ import {
 } from "drizzle-orm";
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db as defaultDb, type Db } from "../db/client";
-import {
-  auditLog,
-  businesses,
-  locations,
-  replyDrafts,
-  reviewRequests,
-  sheetSources,
-  suppressionList,
-  visits,
-} from "../db/schema";
+import { auditLog, businesses, locations, replyDrafts, reviewRequests, sheetSources, visits } from "../db/schema";
 import { OVERDUE_MS, WAITING_FOR_OWNER } from "../inbox/inbox";
-import { onlyDeletionMark } from "../optout/deletionBlock";
+import { countsAsPersonOptedOut } from "../optout/optout";
 import { POST_FAILURE_ACTIONS } from "../reviews/post";
 import { JOB_MAX_AGE_MS, jobsGaveUp, jobsStatus, type JobState } from "../jobs/status";
 import {
@@ -183,10 +174,10 @@ async function sendCounts(db: Db, now: Date, days: number) {
   );
   const optOuts = byLocation(
     await db
-      .select({ locationId: suppressionList.locationId, optOuts: count() })
-      .from(suppressionList)
-      .where(and(gte(suppressionList.createdAt, since), lte(suppressionList.createdAt, now), not(onlyDeletionMark)))
-      .groupBy(suppressionList.locationId),
+      .select({ locationId: auditLog.locationId, optOuts: count() })
+      .from(auditLog)
+      .where(and(countsAsPersonOptedOut, gte(auditLog.at, since), lte(auditLog.at, now)))
+      .groupBy(auditLog.locationId),
   );
   return (locationId: string): SendCounts => ({ ...NO_SENDS, ...sends.get(locationId), ...optOuts.get(locationId) });
 }

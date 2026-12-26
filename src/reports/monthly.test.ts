@@ -58,7 +58,6 @@ const g = (id: string, rating: number, createdAt: Date | null, repliedAt: Date |
 });
 
 const businessIds: string[] = [];
-const platformAddresses: string[] = []; // platform-wide suppression rows have no location to cascade from
 let n = 0;
 async function tenant(
   opts: {
@@ -168,6 +167,16 @@ async function approval(t: T, at: Date, minutes: number) {
 
 // A recorded post: the draft marked posted and one reply_posted audit row. purged: the draft
 // and review are gone (FR-22), so only the audit row is left.
+const optedOut = (locationId: string | null, at: Date, extra?: string) =>
+  db.insert(s.auditLog).values({
+    locationId,
+    entity: "customer",
+    action: "opted_out",
+    actor: "customer_sms",
+    detail: ["channel=sms;scope=location,platform", ...(extra ? [extra] : [])].join(";"),
+    at,
+  });
+
 async function postedDraft(t: T, postedAt: Date, opts: { purged?: boolean } = {}) {
   let draftId: string = randomUUID();
   if (!opts.purged) {
@@ -234,8 +243,6 @@ beforeEach(() => {
 });
 afterAll(async () => {
   if (businessIds.length) await db.delete(s.businesses).where(inArray(s.businesses.id, businessIds));
-  if (platformAddresses.length)
-    await db.delete(s.suppressionList).where(inArray(s.suppressionList.address, platformAddresses));
 });
 
 describe("reportPeriod", () => {
@@ -302,22 +309,20 @@ describe("sendMonthlyReports", () => {
     await request(t, { attempt: 1, sentAt: new Date("2026-10-31T15:00:00Z") }); // October
     await request(t, { attempt: 2, sentAt: NOV("09T15:00:00Z") });
     await request(other, { attempt: 1, sentAt: NOV("05T15:00:00Z"), clickedAt: NOV("05T16:00:00Z") });
-    const optedOut = `x-${t.locationId}@example.test`;
-    platformAddresses.push(optedOut);
     const at = NOV("07T00:00:00Z");
-    await db.insert(s.suppressionList).values([
-      { locationId: t.locationId, channel: "email", address: optedOut, source: "test", createdAt: at },
-      { locationId: null, channel: "email", address: optedOut, source: "test", createdAt: at }, // platform-wide
-      { locationId: other.locationId, channel: "email", address: optedOut, source: "test", createdAt: at },
-      // A deletion request (FR-20) is not an opt-out from messages, so it is not counted.
-      {
-        locationId: t.locationId,
-        channel: "email",
-        address: `deleted-${optedOut}`,
-        source: "deletion_request",
-        createdAt: at,
-      },
-    ]);
+    await optedOut(t.locationId, at);
+    await optedOut(null, at); // platform-wide only
+    await optedOut(other.locationId, at);
+    await optedOut(t.locationId, new Date("2026-10-31T12:00:00Z")); // October
+    await optedOut(t.locationId, at, "person=repeat"); // October's customer again: already counted there
+    // A deletion request (FR-20) is not an opt-out from messages, so it is not counted.
+    await db.insert(s.suppressionList).values({
+      locationId: t.locationId,
+      channel: "email",
+      address: `deleted-${t.locationId}@example.test`,
+      source: "deletion_request",
+      createdAt: at,
+    });
     await approval(t, NOV("04T12:00:00Z"), 30);
     await approval(t, NOV("12T12:00:00Z"), 90);
     await approval(t, NOV("13T12:00:00Z"), 150);

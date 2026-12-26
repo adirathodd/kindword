@@ -543,7 +543,7 @@ Every blocking decision is made. The employer check must be settled before the f
 
 - [x] **Sample set before a pilot (FR-12, Quality checks, #218).** Decided 2026-12-26 (owner): before a pilot goes live, run the 30 sample reviews only for that pilot's own vertical and languages, not all 16 sets.
 
-- [x] **Opt-outs recorded by the operator (FR-8, #219).** Decided 2026-12-26 (owner): the monthly report and operator dashboard should count people who opted out, not addresses, so a phone and an email entered together count as one (not built yet). Record the date the customer asked only if a lawyer says it is needed; until then only the time the operator entered it is kept.
+- [x] **Opt-outs recorded by the operator (FR-8, #219).** Decided 2026-12-26 (owner): the monthly report and operator dashboard should count people who opted out, not addresses, so a phone and an email entered together count as one. Built 2026-12-26: each person counts once per location, in the month (or dashboard window) of their first opt-out there. Addresses belong to one person when the operator entered them together or one customer record at that location holds both, so a STOP and an unsubscribe by the same customer also count once, and so does a STOP after the operator recorded that customer (audit O-219-1). Two addresses that nothing on file links still count as two. The figures are read from the audit log, whose opted\_out row says person=repeat (no address) for someone already counted; opt-outs recorded before this change keep counting by address. Record the date the customer asked only if a lawyer says it is needed; until then only the time the operator entered it is kept.
 
 **Risks**
 

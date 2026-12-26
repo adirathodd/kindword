@@ -187,13 +187,19 @@ describe("send counts", () => {
     await sent(ago(20 * DAY), { channel: "sms", clickedAt: ago(19 * DAY) });
     await sent(ago(31 * DAY));
     await request(l.locationId, { status: "failed" });
-    for (const [i, createdAt] of [ago(DAY), ago(10 * DAY), ago(40 * DAY)].entries())
-      await db.insert(s.suppressionList).values({
+    for (const [at, repeat] of [
+      [ago(DAY), false],
+      [ago(DAY), true], // someone already counted at this location
+      [ago(10 * DAY), false],
+      [ago(40 * DAY), false],
+    ] as const)
+      await db.insert(s.auditLog).values({
         locationId: l.locationId,
-        channel: "email",
-        address: `out${i}-${l.locationId}@example.test`,
-        source: "test",
-        createdAt,
+        entity: "customer",
+        action: "opted_out",
+        actor: "customer_sms",
+        detail: `channel=sms;scope=location,platform${repeat ? ";person=repeat" : ""}`,
+        at,
       });
     // A deletion request (FR-20) is not an opt-out from messages, so it is not counted.
     await db.insert(s.suppressionList).values({

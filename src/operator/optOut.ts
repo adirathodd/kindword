@@ -68,7 +68,15 @@ async function record(session: OperatorSession, input: OptOutInput, db: Db): Pro
           .for("key share");
         if (!loc) return false;
       }
-      await optOut(tx, input.locationId, channel, address, OPERATOR_SOURCE, `operator_session:${session.sessionId}`);
+      await optOut(
+        tx,
+        input.locationId,
+        channel,
+        address,
+        OPERATOR_SOURCE,
+        `operator_session:${session.sessionId}`,
+        input, // a phone and an email entered together are one person (FR-17)
+      );
       return true;
     });
     if (!recorded) return { ok: false, reason: "no_location" };

@@ -1,7 +1,7 @@
 // Opt-out handling (SPEC FR-8, Flow 2 step 4). Results, errors and audit rows carry IDs and codes only,
 // never phone numbers, emails or message text.
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, not, or, sql } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import {
   auditLog,
@@ -70,10 +70,47 @@ export async function isSuppressed(
   return !!row;
 }
 
+// The opt-out figures (FR-17, FR-18) count people, not addresses (owner decision 2026-12-26), each at a location once:
+// in the month or window of their first opt-out there. They read the audit log, because a suppression row's date moves
+// when a STOP takes over an opt-out the operator recorded. An opt-out by someone already counted there carries REPEAT.
+// A deletion request (FR-20) writes no opted_out row, so it is never counted.
+const REPEAT = "person=repeat";
+export const countsAsPersonOptedOut = and(
+  eq(auditLog.entity, "customer"),
+  eq(auditLog.action, "opted_out"),
+  sql`coalesce(${auditLog.detail}, '') not like ${`%;${REPEAT}`}`,
+);
+
+type Contact = { phone?: string | null; email?: string | null };
+
+// Whether any of these addresses is opted out of messages at the location; a deletion block alone is not an opt-out.
+async function anyOptedOut(tx: Tx, locationId: string, contacts: Contact[]) {
+  const phones = contacts.flatMap((c) => c.phone ?? []);
+  const emails = contacts.flatMap((c) => c.email ?? []);
+  if (!phones.length && !emails.length) return false;
+  const [hit] = await tx
+    .select({ id: suppressionList.id })
+    .from(suppressionList)
+    .where(
+      and(
+        eq(suppressionList.locationId, locationId),
+        or(
+          and(eq(suppressionList.channel, "sms"), inArray(suppressionList.address, phones)),
+          and(eq(suppressionList.channel, "email"), inArray(suppressionList.address, emails)),
+        ),
+        not(onlyDeletionMark),
+      ),
+    )
+    .limit(1);
+  return !!hit;
+}
+
 // Adds the location row (if known) and the platform-wide row, marks the location's customer opted out, and audits.
 // Returns true only the first time this location (or, with no location, the platform) records the opt-out,
 // so a retried webhook or second STOP changes nothing and triggers no confirmation.
 // source is kept with the opt-out; auditActor is who the audit row names, when that is more than the source.
+// samePerson: the person's other address, when the caller was given both. The location's customer record with this
+// address links the two as well.
 export async function optOut(
   tx: Tx,
   locationId: string | null,
@@ -81,6 +118,7 @@ export async function optOut(
   address: string,
   source: string,
   auditActor = source,
+  samePerson: Contact = {},
 ) {
   // A row left only by a deletion request (FR-20) is not an earlier opt-out: the first STOP after it takes it over,
   // counts as new and gets its confirmation. The mark stays, so imports still refuse the customer.
@@ -103,6 +141,9 @@ export async function optOut(
         })
         .returning({ id: suppressionList.id })
     ).length > 0;
+  // Read before the row is added or taken over: only an operator's row can be both here already and taken over.
+  const hadOptedOut =
+    !!locationId && (await anyOptedOut(tx, locationId, [ch === "sms" ? { phone: address } : { email: address }]));
   const isNew = locationId ? await add(locationId) : false;
   const platformNew = await add(null);
   const first = locationId ? isNew : platformNew;
@@ -114,15 +155,19 @@ export async function optOut(
         .update(customers)
         .set({ optedOutAt: sql`coalesce(${customers.optedOutAt}, now())` })
         .where(and(eq(customers.locationId, locationId), eq(addressCol, address)))
-        .returning({ id: customers.id })
+        .returning({ id: customers.id, phone: customers.normalizedPhone, email: customers.normalizedEmail })
     : [];
+  // Read after the customer rows are locked, so a STOP and an unsubscribe at the same moment count once. The address
+  // itself is left out: its row was just written.
+  const others = [samePerson, ...updated].map((c) => (ch === "sms" ? { email: c.email } : { phone: c.phone }));
+  const repeat = !!locationId && (hadOptedOut || (await anyOptedOut(tx, locationId, others)));
   await tx.insert(auditLog).values({
     locationId,
     entity: "customer",
     entityId: updated[0]?.id ?? null,
     action: "opted_out",
     actor: auditActor,
-    detail: `channel=${ch};scope=${locationId ? "location,platform" : "platform"}`,
+    detail: `channel=${ch};scope=${locationId ? "location,platform" : "platform"}${repeat ? `;${REPEAT}` : ""}`,
   });
   return true;
 }
