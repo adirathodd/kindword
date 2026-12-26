@@ -23,7 +23,7 @@ export const findWaitlistEntryPage = (o: { email?: string; error?: string; statu
     `${
       o.done
         ? notice(
-            "Done. The waitlist entry is deleted. Also delete the “Waitlist” email you got when they joined, then tell them it is done.",
+            "Done. The waitlist entry is deleted. Also delete the “Waitlist” emails you got about them (one each time they asked to join), then tell them it is done.",
           )
         : ""
     }<p>For someone who asked for their waitlist details to be deleted. You see the entry before anything is deleted.</p><form method="post" action="${WAITLIST_DELETION_PATH}" novalidate><input type="hidden" name="step" value="find">${field(
