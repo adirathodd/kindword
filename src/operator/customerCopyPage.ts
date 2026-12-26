@@ -77,7 +77,7 @@ export function copyPage(
   const other = v.other
     ? `<p>An opt-in page sign-up, proof of consent for texts or an opt-out is also kept for the phone number or email they gave. The file includes it${
         v.matches.length
-          ? ", except at a location where a record you leave unticked has the same phone number or email. What is kept there counts as the other person's, and the file says at most “Do not contact”"
+          ? ", except what a location keeps for a phone number or email that is also on a record there you leave unticked. That counts as the other person's, and the file says at most “Do not contact” for it"
           : ""
       }.</p>`
     : "";

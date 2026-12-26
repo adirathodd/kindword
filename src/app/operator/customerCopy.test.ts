@@ -183,7 +183,8 @@ describe("a copy of one customer's data (FR-20)", () => {
     const asked = { ...form(""), phone };
     const ask = async (fields: Record<string, string | string[]>) =>
       copy.POST(post({ ...asked, ...fields }, { cookie }), c);
-    const exception = "except at a location where a record you leave unticked has the same phone number or email";
+    const exception =
+      "except what a location keeps for a phone number or email that is also on a record there you leave unticked";
     const found = await (await ask({ step: "find" })).text();
     expect(found).toContain("is also kept for the phone number or email they gave");
     expect(found).toContain(exception);
@@ -197,6 +198,24 @@ describe("a copy of one customer's data (FR-20)", () => {
     const text = await none.text();
     expect(text).toContain("If none of these records is theirs, there is nothing to put in the file.");
     expect(text).not.toContain("Nothing else is kept");
+
+    // Phone and email on two people's records at one location: only what is kept for the unticked one's is left out.
+    const email = `custcopy-route-${RUN}-both@example.test`;
+    const [own] = await db
+      .insert(s.customers)
+      .values({ businessId: b.id, locationId: l.id, name: "Sam", email, normalizedEmail: email })
+      .returning();
+    await db.insert(s.suppressionList).values([
+      { locationId: l.id, channel: "email", address: email, source: "unsubscribe" },
+      { locationId: l.id, channel: "sms", address: phone, source: "customer_sms" },
+    ]);
+    const mixed = await ask({ ...submit, email, shown: [b.customerId, own.id], include: own.id });
+    const csv = await mixed.text();
+    expect(csv).toContain(`Opt-out 1,Newark,Phone or email,${email}`);
+    expect(csv).not.toContain("Opt-out 2");
+    expect(csv).not.toContain("Opt-in page sign-up");
+    expect(csv).toContain(`Do not contact,,Yes,${phone}`);
+    await db.delete(s.customers).where(eq(s.customers.id, own.id));
 
     // With no record to leave unticked, everything kept for the phone is in the file, and the page says only that.
     await db.delete(s.customers).where(eq(s.customers.id, b.customerId));
