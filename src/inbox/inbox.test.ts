@@ -52,6 +52,7 @@ async function draft(
     createdAt?: Date;
     rating?: number;
     flags?: string[];
+    draftText?: string;
   } = {},
 ) {
   const [r] = await db
@@ -70,7 +71,7 @@ async function draft(
     .values({
       reviewId: r.id,
       locationId,
-      draftText: "Thanks, Sam! We're glad the repair went well.",
+      draftText: opts.draftText ?? "Thanks, Sam! We're glad the repair went well.",
       status: opts.status ?? "awaiting_owner",
       model: "test-model",
       promptVersion: 1,
@@ -371,6 +372,42 @@ describe("decide", () => {
       ok: true,
       edited: true,
     });
+  });
+
+  it("never approves a reply the owner has to write until they write one (AI could not draft)", async () => {
+    const id = await draft(A, { status: "held", rating: 1, flags: ["low_rating"], draftText: "" });
+    for (const decision of [
+      { action: "approve_anyway", confirmed: true },
+      { action: "edit", text: "", confirmed: true },
+      { action: "edit", text: " \n ", confirmed: true },
+    ] as const)
+      expect(await decide(sess, id, decision)).toEqual({ ok: false, reason: "empty_text" });
+    expect(await decide(sess, id, { action: "approve" })).toEqual({ ok: false, reason: "not_allowed" });
+    expect(await draftRow(id)).toMatchObject({ status: "held", finalText: null, approvedAt: null });
+    expect(await audit(id)).toEqual([]);
+
+    // Typing the reply is the owner's own text, so no "Approve anyway" confirmation is asked.
+    expect(await decide(sess, id, { action: "edit", text: "Please call us." }, { now: NOW })).toEqual({
+      ok: true,
+      status: "approved",
+      edited: true,
+    });
+    expect(await draftRow(id)).toMatchObject({ status: "approved", finalText: "Please call us." });
+
+    const other = await draft(A, { status: "held", draftText: "" });
+    expect(await decide(sess, other, { action: "reject" })).toMatchObject({ ok: true, status: "rejected" });
+  });
+
+  it("shows an empty box to write in, with no confirmation box, for a reply the AI could not draft", async () => {
+    await draft(A, { status: "held", rating: 1, flags: ["low_rating", "risk_check_failed"], draftText: "" });
+    const page = await inboxPage(await listInbox(sess, { now: NOW }), null).text();
+    expect(page).toContain("Please write this reply yourself.");
+    expect(page).toContain("Rating of 2 stars or lower");
+    expect(page).toContain("Write a reply</span>");
+    expect(page).toMatch(/<textarea [^>]*required[^>]*><\/textarea>/);
+    expect(page).toContain('value="approve">Approve and post to Google');
+    expect(page).toContain("Don't reply</button>");
+    expect(page).not.toMatch(/name="confirm"|Suggested reply|Approve anyway/);
   });
 
   it("does not offer Approve anyway for an unflagged draft", async () => {

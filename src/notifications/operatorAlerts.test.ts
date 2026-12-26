@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { db } from "../db/client";
 import * as s from "../db/schema";
 import type { EmailMessage, EmailProvider } from "../email/provider";
+import { ResendSendError } from "../email/resend";
 import { TwilioSendError } from "../sms/twilio";
 import { ALERT_ACTIONS, PURGE_REALERT_MS, REVIEW_CHECK_STALE_MS, sendOperatorAlerts } from "./operatorAlerts";
 import { purgeExpiredReviews } from "../reviews/purge";
@@ -342,6 +343,37 @@ describe("failed sends", () => {
     const again = new FakeEmail();
     // Other test files share the database, so only this failure's absence is checked.
     expect(await run(again, at(0.5))).toMatchObject({ sendFailed: 0 });
+  });
+
+  it("counts the alert as sent when its first try went out but the answer was lost", async () => {
+    const { locationId } = await location();
+    const id = await failedSend(locationId, "sms", "provider_rejected");
+    const alerted = () =>
+      db
+        .select({ id: s.auditLog.id })
+        .from(s.auditLog)
+        .where(and(eq(s.auditLog.action, ALERT_ACTIONS.send_failed), eq(s.auditLog.entityId, id)));
+    // Like Resend: the first try is accepted but times out; the same key with another body (the time has moved) is a 409.
+    const accepted = new Map<string, string>();
+    const resend: EmailProvider = {
+      async send(m) {
+        const first = accepted.get(m.idempotencyKey!);
+        if (first === undefined) {
+          accepted.set(m.idempotencyKey!, m.text);
+          throw new ResendSendError(0, "timeout", true);
+        }
+        if (first !== m.text) throw new ResendSendError(409, "invalid_idempotent_request", true);
+      },
+    };
+    const go = (now: Date) => sendOperatorAlerts({ email: resend, operatorEmail: OPERATOR, now });
+    await expect(go(NOW)).rejects.toThrow("timeout"); // unknown outcome: nothing recorded, tried again
+    expect(await alerted()).toHaveLength(0);
+    await go(at(1));
+    expect(await alerted()).toHaveLength(1);
+    expect(accepted.size).toBe(1);
+
+    const later = new FakeEmail(); // a day on Resend has forgotten the key: a second copy would go out
+    expect(await run(later, at(25))).toMatchObject({ sendFailed: 0 });
   });
 
   it("sends one email when two runs overlap", async () => {

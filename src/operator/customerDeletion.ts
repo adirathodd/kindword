@@ -18,12 +18,11 @@ import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, businesses, customers, locations, suppressionList, visits } from "../db/schema";
-import { normalizePhone } from "../intake/normalize";
 import { DELETION_SOURCE, withDeletionMark } from "../optout/deletionBlock";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
 import type { Fields } from "./businesses";
-import { operatorToday } from "./fields";
+import { operatorToday, parseContact, quiet } from "./fields";
 
 export const REQUESTED_BY = ["customer", "business"] as const;
 export type RequestedBy = (typeof REQUESTED_BY)[number];
@@ -45,12 +44,7 @@ export function parseDeletionInput(
   now = new Date(),
 ): { ok: true; value: DeletionInput } | { ok: false; errors: DeletionErrors } {
   const errors: DeletionErrors = {};
-  const rawPhone = f.get("phone").trim();
-  const phone = rawPhone ? normalizePhone(rawPhone) : null;
-  if (rawPhone && !phone) errors.phone = "Enter a valid US phone number.";
-  const email = f.get("email").trim().toLowerCase();
-  if (email && !z.email().safeParse(email).success) errors.email = "Enter a valid email address.";
-  if (!rawPhone && !email) errors.phone = "Enter the customer's phone number, email or both.";
+  const { phone, email } = parseContact(f, errors);
   const receivedOn = f.get("receivedOn").trim();
   if (!z.iso.date().safeParse(receivedOn).success || receivedOn < "2000")
     errors.receivedOn = "Enter the date the request was received, as YYYY-MM-DD.";
@@ -60,7 +54,7 @@ export function parseDeletionInput(
   if (Object.keys(errors).length) return { ok: false, errors };
   return {
     ok: true,
-    value: { phone: phone ?? undefined, email: email || undefined, receivedOn, requestedBy: requestedBy! },
+    value: { phone, email, receivedOn, requestedBy: requestedBy! },
   };
 }
 
@@ -271,14 +265,6 @@ async function deleteMatches(
     return { ok: true, deleted: deleted.length };
   });
 }
-
-// A database error quotes the query's values; rethrow one that does not, so no phone number or email reaches the
-// runtime log (CLAUDE.md, audit F-159-1).
-const quiet = (what: string) => (e: unknown) => {
-  const err = e as { code?: unknown; cause?: { code?: unknown } } | null; // drizzle wraps the pg error as the cause
-  const code = err?.cause?.code ?? err?.code;
-  throw new Error(`${what} failed (${typeof code === "string" ? code : "unknown"})`);
-};
 
 // What is stored for this person, for the operator to check before deleting. Writes nothing.
 export const findCustomer = (businessId: string, input: DeletionInput, db: Db = defaultDb) =>

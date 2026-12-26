@@ -25,6 +25,8 @@ Simplest fix: replace the Doc's text with `docs/SPEC.md` from main and keep the 
 
 sync-2026-11-26-04 also changed, outside the table: the header line (then 9f7a119); the **Data model** rows for businesses (offboarded\_at) and review\_requests (outcome\_unknown, send\_attempts, maybe\_sent\_at) and a new optout\_confirmations row; under **Decisions needed**, the F-40-1 item is marked resolved by #68, and the D-11 item says F-9-2 is fixed by #72. Doc rev 279 already has #73's FR-13 row, which still lists F-40-1 as missing and the D-2 entry point as "Missing"; this PR's FR-13 row replaces it (F-40-1 fixed by #68), and the F-40-1 item is now ticked.
 
+The PR for replies the AI cannot draft (2026-12-25) changed the **Implementation status** row FR-12 and the **Data model** reply\_drafts notes, and added an open item under **Decisions needed**, "Replies the AI cannot draft (FR-12, FR-14, Integrations)", after the D-21 item. Copy all three from `docs/SPEC.md`.
+
 sync-2026-11-26-05 also moved the header line to 6a3b21d.
 
 sync-2026-11-27-01 (SPEC sync at main 113f99f) moved the header line to 113f99f and the first sentence under **Implementation status** to "Status of each requirement on main at 113f99f (2026-11-27)." No row changed.
@@ -154,6 +156,8 @@ Failed reply posts (2026-12-24, D-21) changed, in `docs/SPEC.md`: the **Implemen
 
 Re-read before each post (2026-12-24, D-21) changed, in `docs/SPEC.md`: the **Implementation status** row FR-15, the Google OAuth provider note under Integrations (the GET of one review is built) and the D-21 item under **Decisions needed** (all built). Copy all three into the Claude Doc.
 
+Texting registration page (2026-12-24, FR-23, Flow 1 step 2) changed, in `docs/SPEC.md`: the **Implementation status** rows FR-1 (a sentence before "The business form also sets the owner's name and email") and FR-7 (every request goes out in English today). Copy both into the Claude Doc.
+
 Status safeguards (2026-12-24) changed, in `docs/SPEC.md`: the **Implementation status** row FR-1 (going live, offboarding), and the **Operator status changes** and **Operator revoke of owner sign-ins** items under **Decisions needed** (all three changes built). Copy all three into the Claude Doc.
 
 Owner decisions of 2026-12-24, in `docs/SPEC.md`: the **Proposed success metrics** table (Overview) row "Time from new review to draft ready" (now under 90 minutes) and the item "Draft-ready target with hourly review checks" (now decided, no longer open); the **Implementation status** row FR-15 and the D-21 item under **Decisions needed** (the 3 days keep running during a pause; the #192 fixes). Copy all four into the Claude Doc.
@@ -169,3 +173,9 @@ Outdated lines corrected (2026-12-24), in `docs/SPEC.md`: **Flow 1** step 5 (sta
 Connecting a Google profile (owner decisions of 2026-12-24), in `docs/SPEC.md`: **Flow 1** step 3; the **Implementation status** rows FR-20 (the "Missing" sentence) and Google least privilege; the Google Business Profile API and Google OAuth notes under **Provider notes** (which profile the application uses; offboarding, and the Reviews API alpha); the Google access line under **Contract terms to put in place before the first customer**; the **Week 0** paragraph; the **Week 4** gate; and under **Decisions needed** a new item, "Connecting a Google profile", after "Finding the Google location ID", plus additions to "Pasted reviews when a location is connected to Google" and "Operator status changes". Copy all eleven into the Claude Doc.
 
 Copy of one customer's data (2026-12-26), in `docs/SPEC.md`: the **Implementation status** rows FR-19 (the new audit rows), FR-20 (a sentence before "The operator offboards a business from its page") and FR-23 (what the privacy pages offer, and the "copy" clause), and a new item under **Decisions needed**, "Copy of one customer's data", after "Customer data export". Copy all four into the Claude Doc.
+
+Operator deletes a waitlist entry on request (2026-12-25) changed, in `docs/SPEC.md`: the **Implementation status** rows FR-19 (the audit row), FR-23 (one clause near the end) and Retention (Security) (one clause after "Waitlist retention start"); the **Data model** waitlist\_entries notes; and the **Waitlist (D-8)** item under **Decisions needed** (three sentences at the end). Copy all five into the Claude Doc.
+
+Operator records an opt-out received by email or phone (2026-12-25) changed, in `docs/SPEC.md`: the **Implementation status** row FR-8 (one sentence before "Not yet checked against a live Twilio account"); the **Data model** suppression\_list notes (what source holds); and default (3) of "Customer data deletion on request" under **Decisions needed** (four write actions, not three). Copy all three into the Claude Doc.
+
+Owner approval rate without edits on the operator dashboard (2026-12-25) (#216) changed, in `docs/SPEC.md`: the **Implementation status** FR-18 row (status cell, the "Counts, shares, times" sentence, and the part from "Owner approval rate without edits" to "Other defaults: D-23"), and a new open item under **Decisions needed**, "Owner approval rate without edits", after "Operator dashboard defaults (D-23)". Copy both into the Claude Doc.

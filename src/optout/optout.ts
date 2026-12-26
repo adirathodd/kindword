@@ -17,6 +17,9 @@ import { onlyDeletionMark, withDeletionMark } from "./deletionBlock";
 import type { SmsProvider } from "../sms/provider";
 import { confirmationText, recordConfirmationText, recordSendError } from "./confirmations";
 
+// The source of an opt-out the operator recorded by hand.
+export const OPERATOR_SOURCE = "operator";
+
 type Channel = (typeof channel.enumValues)[number];
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -70,18 +73,33 @@ export async function isSuppressed(
 // Adds the location row (if known) and the platform-wide row, marks the location's customer opted out, and audits.
 // Returns true only the first time this location (or, with no location, the platform) records the opt-out,
 // so a retried webhook or second STOP changes nothing and triggers no confirmation.
-export async function optOut(tx: Tx, locationId: string | null, ch: Channel, address: string, actor: string) {
+// source is kept with the opt-out; auditActor is who the audit row names, when that is more than the source.
+export async function optOut(
+  tx: Tx,
+  locationId: string | null,
+  ch: Channel,
+  address: string,
+  source: string,
+  auditActor = source,
+) {
   // A row left only by a deletion request (FR-20) is not an earlier opt-out: the first STOP after it takes it over,
   // counts as new and gets its confirmation. The mark stays, so imports still refuse the customer.
+  // Likewise the first STOP text after an opt-out the operator recorded by hand (src/operator/optOut.ts), which sent
+  // nothing: Twilio or we confirm the STOP, so it must count as a text for the consent records (D-13).
+  const plainOperator = eq(suppressionList.source, OPERATOR_SOURCE);
+  const operatorRow = or(plainOperator, eq(suppressionList.source, withDeletionMark(OPERATOR_SOURCE)));
   const add = async (loc: string | null) =>
     (
       await tx
         .insert(suppressionList)
-        .values({ locationId: loc, channel: ch, address, source: actor })
+        .values({ locationId: loc, channel: ch, address, source })
         .onConflictDoUpdate({
           target: [suppressionList.locationId, suppressionList.channel, suppressionList.address],
-          set: { source: withDeletionMark(actor), createdAt: sql`now()` },
-          setWhere: onlyDeletionMark,
+          set: {
+            source: sql`case when ${plainOperator} then ${source}::text else ${withDeletionMark(source)}::text end`,
+            createdAt: sql`now()`,
+          },
+          setWhere: source === "customer_sms" ? or(onlyDeletionMark, operatorRow) : onlyDeletionMark,
         })
         .returning({ id: suppressionList.id })
     ).length > 0;
@@ -103,7 +121,7 @@ export async function optOut(tx: Tx, locationId: string | null, ch: Channel, add
     entity: "customer",
     entityId: updated[0]?.id ?? null,
     action: "opted_out",
-    actor,
+    actor: auditActor,
     detail: `channel=${ch};scope=${locationId ? "location,platform" : "platform"}`,
   });
   return true;
