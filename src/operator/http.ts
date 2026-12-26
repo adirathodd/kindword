@@ -438,7 +438,9 @@ export const businessPage = (
         l.id,
       )}/reviews">Add a review by hand</a> · <a href="/operator/businesses/${e(b.id)}/locations/${e(
         l.id,
-      )}/sms-number">Set the texting number</a></p></article>`;
+      )}/sms-number">Set the texting number</a> · <a href="/operator/businesses/${e(b.id)}/locations/${e(
+        l.id,
+      )}/texting-registration">Texting registration and opt-in page</a></p></article>`;
     })
     .join("");
   return page(

@@ -94,7 +94,12 @@ async function review(locationId: string, opts: { rating?: number; hasReply?: bo
 
 async function draft(
   locationId: string,
-  opts: { status?: (typeof s.draftStatus.enumValues)[number]; createdAt?: Date; rating?: number } = {},
+  opts: {
+    status?: (typeof s.draftStatus.enumValues)[number];
+    createdAt?: Date;
+    rating?: number;
+    draftText?: string;
+  } = {},
 ) {
   const reviewId = await review(locationId, { rating: opts.rating });
   const [d] = await db
@@ -102,7 +107,7 @@ async function draft(
     .values({
       reviewId,
       locationId,
-      draftText: "Secret reply text, thank you Pat.",
+      draftText: opts.draftText ?? "Secret reply text, thank you Pat.",
       status: opts.status ?? "awaiting_owner",
       model: "test",
       promptVersion: 1,
@@ -187,6 +192,15 @@ describe("sendDailyDigests", () => {
     const [m] = to(email, loc);
     expect(m.text).toContain("- 5-star review, approved but not posted to Google, please check it");
     expect(m.subject).not.toContain("overdue");
+  });
+
+  it("says when the owner has to write the reply because the AI could not", async () => {
+    const loc = await tenant();
+    await draft(loc, { status: "held", rating: 1, draftText: "" });
+    await sendDailyDigests({ email, baseUrl: BASE, now: NOW });
+    const [m] = to(email, loc);
+    expect(m.text).toContain("- 1-star review, waiting 2 hours, needs you to write the reply\n");
+    expect(m.text).not.toContain("needs extra care");
   });
 
   it("sends nothing on days without waiting drafts", async () => {
