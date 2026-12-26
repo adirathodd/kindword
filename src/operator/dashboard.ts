@@ -197,10 +197,12 @@ const detailValue = (detail: AnyPgColumn, key: "code" | "reason" | "edited" | "p
 
 // From the audit log, because drafts are purged with their review. src/inbox/inbox.ts writes one "approved" row per
 // draft, on its first approval ("approved_again" after Google refused the reply, D-21). A draft rejected after it was
-// approved already counts as approved, so that rejection is left out.
+// approved already counts as approved, so that rejection is left out. So is a reply the AI could not draft and left to the
+// owner (left_to_owner, src/reviews/draft.ts): there was no draft to approve as written (owner decision 2026-12-26).
 async function draftDecisions(db: Db, now: Date, days: number) {
   const drafted = alias(auditLog, "drafted");
   const earlier = alias(auditLog, "earlier");
+  const leftToOwner = alias(auditLog, "left_to_owner");
   const promptVersion = detailValue(drafted.detail, "prompt_version");
   const model = detailValue(drafted.detail, "model");
   const edited = eq(detailValue(auditLog.detail, "edited"), "yes");
@@ -239,6 +241,18 @@ async function draftDecisions(db: Db, now: Date, days: number) {
                 eq(earlier.entity, "reply_draft"),
                 eq(earlier.entityId, auditLog.entityId),
                 eq(earlier.action, "approved"),
+              ),
+            ),
+        ),
+        notExists(
+          db
+            .select({ x: sql`1` })
+            .from(leftToOwner)
+            .where(
+              and(
+                eq(leftToOwner.entity, "reply_draft"),
+                eq(leftToOwner.entityId, auditLog.entityId),
+                eq(leftToOwner.action, "left_to_owner"),
               ),
             ),
         ),
