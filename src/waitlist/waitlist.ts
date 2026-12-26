@@ -29,6 +29,13 @@ export function isMapsUrl(raw: string) {
   return new RegExp(`^google\\.${tld}$`).test(host) && u.pathname.startsWith("/maps");
 }
 
+// A database error quotes the query's values; rethrow one that does not, so no name or email reaches the runtime log.
+export const quiet = (what: string) => (e: unknown) => {
+  const err = e as { code?: unknown; cause?: { code?: unknown } } | null; // drizzle wraps the pg error as the cause
+  const code = err?.cause?.code ?? err?.code;
+  throw new Error(`${what} failed (${typeof code === "string" ? code : "unknown"})`);
+};
+
 export type WaitlistInput = { name: string; business: string; email: string; maps: string; kind: string };
 export type WaitlistResult = { ok: true } | { ok: false; error: string } | { ok: false; limited: true };
 
@@ -56,7 +63,8 @@ export async function joinWaitlist(
   await db
     .insert(waitlistEntries)
     .values({ ...row, normalizedEmail: email, createdAt: now, updatedAt: now })
-    .onConflictDoUpdate({ target: waitlistEntries.normalizedEmail, set: { ...row, updatedAt: now } });
+    .onConflictDoUpdate({ target: waitlistEntries.normalizedEmail, set: { ...row, updatedAt: now } })
+    .catch(quiet("saving a waitlist entry"));
   // No personal details, subject included (owner 2026-12-26, D-8): a copy in a mailbox would outlive the entry.
   if (deps.operatorEmail)
     await mail(

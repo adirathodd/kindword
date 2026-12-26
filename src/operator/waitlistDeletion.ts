@@ -7,7 +7,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, waitlistEntries } from "../db/schema";
 import { normalizeEmail } from "../accounts/accounts";
-import { isWaitlistEmail } from "../waitlist/waitlist";
+import { isWaitlistEmail, quiet } from "../waitlist/waitlist";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
 
@@ -21,13 +21,6 @@ export function parseWaitlistEmail(raw: string) {
 
 // Names the entry as the operator saw it: its ID and latest request. A repeat request moves the second part.
 export const shownEntry = (e: Pick<WaitlistEntry, "id" | "updatedAt">) => `${e.id}/${e.updatedAt.getTime()}`;
-
-// A database error quotes the query's values; rethrow one that does not, so no email reaches the runtime log.
-const quiet = (what: string) => (e: unknown) => {
-  const err = e as { code?: unknown; cause?: { code?: unknown } } | null; // drizzle wraps the pg error as the cause
-  const code = err?.cause?.code ?? err?.code;
-  throw new Error(`${what} failed (${typeof code === "string" ? code : "unknown"})`);
-};
 
 const findEntry = async (email: string, db: Pick<Db, "select">): Promise<WaitlistEntry | null> =>
   (await db.select().from(waitlistEntries).where(eq(waitlistEntries.normalizedEmail, email)))[0] ?? null;

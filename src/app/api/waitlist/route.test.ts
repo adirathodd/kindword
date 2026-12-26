@@ -94,6 +94,12 @@ describe("POST /api/waitlist", () => {
     expect(sent[1]).toEqual(sent[0]);
   });
 
+  // Postgres refuses a NUL character, and the driver's error quotes every value.
+  it("keeps the details out of a database error", async () => {
+    await expect(post({ ...good, name: "Pat\0" })).rejects.toThrow(/^saving a waitlist entry failed \(22021\)$/);
+    expect(sent).toHaveLength(0);
+  });
+
   it("updates the row when the same email joins again", async () => {
     await post(good);
     await post({ ...good, email: "pat@WAIT.example.test", kind: "Plumbing and heating" });
