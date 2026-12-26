@@ -20,6 +20,9 @@ export const WAITING_FOR_OWNER = ["awaiting_owner", "held", "failed"] as const;
 export const needsCare = (d: { status: string; flags: string[] }) =>
   d.status === "held" || (d.status === "failed" && d.flags.length > 0);
 
+// The model could not draft a reply (src/reviews/draft.ts, handToOwner): the box is empty and the owner writes it.
+export const needsWriting = (d: { status: string; draftText: string }) => d.status === "held" && !d.draftText;
+
 export type InboxItem = {
   draftId: string;
   status: "awaiting_owner" | "held" | "approved" | "posted" | "failed";
@@ -232,6 +235,8 @@ export async function decide(
 
     const approving = decision.action !== "reject";
     const finalText = approving ? (unchanged ? shown : (text ?? shown)) : null;
+    // Approve anyway without text, on a draft the owner has to write: there is nothing to approve.
+    if (approving && !finalText?.trim()) return { ok: false, reason: "empty_text" } as const;
     const edited = approving && finalText !== d.draftText;
     await tx
       .update(replyDrafts)

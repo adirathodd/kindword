@@ -22,6 +22,7 @@ import {
   ne,
   not,
   notExists,
+  or,
   sql,
   type SQL,
 } from "drizzle-orm";
@@ -302,12 +303,23 @@ async function loadProblems(db: Db, now: Date): Promise<ProblemSection[]> {
   const polls = (await auditFailures(db, ["review_poll_failed"], "code", since)).filter(
     (r) => r.code !== "token_revoked",
   );
-  // A review whose later try worked (it has a draft) is not a problem any more.
-  const drafted = db
-    .select({ x: sql`1` })
-    .from(replyDrafts)
-    .where(eq(replyDrafts.reviewId, auditLog.entityId));
-  const drafts = await auditFailures(db, ["draft_failed"], "reason", since, notExists(drafted));
+  // A review whose later try worked (it has a draft) is not a problem any more. One left to the owner to write
+  // (src/reviews/draft.ts, handToOwner) still is until the owner acts on it, however old the failures are.
+  const draftOfReview = (x?: SQL) =>
+    db
+      .select({ x: sql`1` })
+      .from(replyDrafts)
+      .where(and(eq(replyDrafts.reviewId, auditLog.entityId), x));
+  const drafts = await auditFailures(
+    db,
+    ["draft_failed"],
+    "reason",
+    new Date(0),
+    or(
+      and(gte(auditLog.at, since), notExists(draftOfReview())),
+      exists(draftOfReview(and(eq(replyDrafts.status, "held"), eq(replyDrafts.draftText, "")))),
+    ),
+  );
   // Approved replies still failing, or back with the owner. One that was posted, rejected or approved again is not.
   const unposted = db
     .select({ x: sql`1` })
