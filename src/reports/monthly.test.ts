@@ -234,7 +234,7 @@ const to = (email: FakeEmail, locationId: string) => email.sent.filter((m) => m.
 
 let email: FakeEmail;
 let source: FakeSource;
-const run = (now = NOW) => sendMonthlyReports({ email, source, tokenSecret: SECRET, baseUrl: BASE, now });
+const run = (now = NOW) => sendMonthlyReports({ email, google: { source, tokenSecret: SECRET }, baseUrl: BASE, now });
 
 beforeAll(() => migrate(db, { migrationsFolder: "./drizzle" }));
 beforeEach(() => {
@@ -294,6 +294,16 @@ describe("figures", () => {
 });
 
 describe("sendMonthlyReports", () => {
+  it("sends our own figures when Google is not set up at all", async () => {
+    const t = await tenant();
+    await approval(t, NOV("10T15:00:00Z"), 30);
+    await sendMonthlyReports({ email, google: null, baseUrl: BASE, now: NOW });
+    const [m] = to(email, t.locationId);
+    expect(m.text).toContain("Replies you approved: 1");
+    expect(m.text).toContain("need your Google Business Profile connection");
+    expect(await sentAudit(t.locationId)).toHaveLength(1);
+  });
+
   it("sends live Google figures and our own figures once, storing no figures", async () => {
     const t = await tenant({ connected: true });
     const other = await tenant(); // another business: its rows must not be counted
