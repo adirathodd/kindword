@@ -38,8 +38,7 @@ const SENT_ACTION = "monthly_report_sent";
 
 export type MonthlyReportDeps = {
   email: EmailProvider;
-  source: ReviewSource;
-  tokenSecret: string;
+  google: { source: ReviewSource; tokenSecret: string } | null; // null: Google is not set up, own figures only
   baseUrl: string;
   now?: Date;
 };
@@ -373,10 +372,14 @@ export async function sendMonthlyReports(
       let google: GoogleSection = { kind: "not_connected" };
       const conn = await connection(db, r.locationId);
       if (conn) {
-        const refreshToken = decryptRefreshToken(conn.encrypted, r.locationId, deps.tokenSecret);
+        if (!deps.google) throw new Error("google not configured"); // connected since the job started: the next run reads it
+        const refreshToken = decryptRefreshToken(conn.encrypted, r.locationId, deps.google.tokenSecret);
         try {
           if (!refreshToken) throw new GoogleReviewsError(0, "token_unreadable", false);
-          const found = await deps.source.listReviews({ googleLocationId: conn.googleLocationId!, refreshToken });
+          const found = await deps.google.source.listReviews({
+            googleLocationId: conn.googleLocationId!,
+            refreshToken,
+          });
           google = { kind: "figures", figures: googleFigures(found, period.start, period.end) };
         } catch (err) {
           // A passing outage: wait for a later run on the 1st or 2nd so the owner gets the full report; after that,

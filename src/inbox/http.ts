@@ -115,8 +115,9 @@ function openDraft(i: InboxItem, position: string, next: InboxItem | undefined) 
         }</p>${i.flags.length ? `<ul>${i.flags.map((f) => `<li>${e(flagLabel(f))}</li>`).join("")}</ul>` : ""}`,
       )
     : "";
-  // The confirmation box sits in the action bar, so on a phone it stays in view with the buttons pinned to the bottom.
-  return `<article class="ib-open" id="d-${i.draftId}">${reviewHead(i, position)}<div class="ib-body">${problem}${care}<form class="ib-form" method="post" action="/inbox/drafts/${i.draftId}"><div><div class="label-row"><label for="t-${i.draftId}">${i.problem || write ? "Your reply" : "Suggested reply"}</label><span class="hint">${write ? "Write it here, then approve it" : "You can edit it before approving"}</span></div><textarea id="t-${i.draftId}" name="text" required maxlength="${MAX_REPLY_CHARS}" rows="4">${e(i.problem ? (i.finalText ?? i.draftText) : i.draftText)}</textarea></div><div class="ib-actions">${
+  // On a phone the buttons are pinned to the bottom of the screen, except under a note: the note pushes the reply down
+  // and the pinned bar would cover it, so there the owner scrolls past the reply to reach the buttons.
+  return `<article class="ib-open" id="d-${i.draftId}">${reviewHead(i, position)}<div class="ib-body">${problem}${care}<form class="ib-form" method="post" action="/inbox/drafts/${i.draftId}"><div><div class="label-row"><label for="t-${i.draftId}">${i.problem || write ? "Your reply" : "Suggested reply"}</label><span class="hint">${write ? "Write it here, then approve it" : "You can edit it before approving"}</span></div><textarea id="t-${i.draftId}" name="text" required maxlength="${MAX_REPLY_CHARS}" rows="4">${e(i.problem ? (i.finalText ?? i.draftText) : i.draftText)}</textarea></div><div class="ib-actions${problem || care ? " unpinned" : ""}">${
     held
       ? `<label class="ib-confirm"><input type="checkbox" name="confirm" value="yes" required> I have read this reply and want it posted as written.</label>`
       : ""

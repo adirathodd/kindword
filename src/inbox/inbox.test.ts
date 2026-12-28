@@ -410,6 +410,16 @@ describe("decide", () => {
     expect(page).not.toMatch(/name="confirm"|Suggested reply|Approve anyway/);
   });
 
+  it("pins the phone buttons only when no note pushes the reply down behind them", async () => {
+    const id = await draft(A);
+    expect(await inboxPage(await listInbox(sess, { now: NOW }), null).text()).toContain('<div class="ib-actions">');
+    await decide(sess, id, { action: "reject" });
+    await draft(A, { status: "held", rating: 1, flags: ["low_rating"] });
+    expect(await inboxPage(await listInbox(sess, { now: NOW }), null).text()).toContain(
+      '<div class="ib-actions unpinned">',
+    );
+  });
+
   it("does not offer Approve anyway for an unflagged draft", async () => {
     const id = await draft(A);
     expect(await decide(sess, id, { action: "approve_anyway", confirmed: true })).toEqual({

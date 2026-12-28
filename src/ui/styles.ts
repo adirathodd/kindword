@@ -107,7 +107,7 @@ const TABS = `.tabs{display:flex;gap:.25rem;padding:.25rem;background:var(--k-su
 .tabs a:hover{color:var(--k-ink)}.tabs a[aria-current=page]{background:var(--k-card);color:var(--k-ink);box-shadow:0 0 0 1px var(--k-line)}`;
 
 // The reply inbox (src/inbox/http.ts): the review list beside the open draft; on a phone the open draft first, the
-// list under it, and Approve and Reject held at the bottom of the screen.
+// list under it, and Approve and Reject held at the bottom of the screen (not under a note, see openDraft there).
 const INBOX = `.ib-grid{display:grid;grid-template-columns:minmax(18rem,23.75rem) minmax(0,1fr);grid-template-areas:"head open" "rows open";grid-template-rows:auto 1fr;column-gap:1.5rem;align-items:start}
 .ib-head{grid-area:head;background:var(--k-card);border:1px solid var(--k-line);border-bottom:0;border-radius:var(--k-radius-lg) var(--k-radius-lg) 0 0;padding:1rem}
 .ib-head h1{font-size:1.375rem;margin:0 0 .75rem;line-height:1.2}.ib-head p{margin:.625rem 0 0;font-size:.8125rem;color:var(--k-muted)}
@@ -136,7 +136,7 @@ const INBOX = `.ib-grid{display:grid;grid-template-columns:minmax(18rem,23.75rem
 .ib-rows{border-top:1px solid var(--k-line);border-radius:var(--k-radius-lg);margin-bottom:1.5rem}.ib-rows h2{position:static;width:auto;height:auto;clip-path:none;font-size:1rem;padding:.875rem 1rem}
 .ib-review,.ib-body{padding:1.125rem 1rem}
 .ib-actions{position:sticky;bottom:0;margin:0 -1rem -1.125rem;padding:.75rem 1rem 1rem;background:var(--k-card);border-top:1px solid var(--k-line);border-radius:0 0 var(--k-radius-lg) var(--k-radius-lg)}
-.ib-actions button{min-height:3rem}.ib-actions .primary{flex:1 1 auto;margin-right:0}}`;
+.ib-actions.unpinned{position:static}.ib-actions button{min-height:3rem}.ib-actions .primary{flex:1 1 auto;margin-right:0}}`;
 
 export const PAGE_CSS = [
   BRAND_CSS_VARS,

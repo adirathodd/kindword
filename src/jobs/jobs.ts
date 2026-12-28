@@ -18,10 +18,10 @@
 //   before any resend; nothing is sent after 5 minutes (src/optout/confirmations.ts).
 //
 // Results are counts and short codes only: never phone numbers, emails, message text, review text or names.
-import { isNotNull, and } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, ne } from "drizzle-orm";
 import { draftModelFromEnv } from "../ai/config";
 import { db, isPoolUnavailable } from "../db/client";
-import { sheetSources } from "../db/schema";
+import { businesses, locations, oauthTokens, sheetSources } from "../db/schema";
 import { ResendEmail, resendConfigFromEnv } from "../email/resend";
 import { BusinessProfileClient, googleOAuthConfigFromEnv } from "../google/businessProfile";
 import { inboxBaseUrl } from "../inbox/auth";
@@ -86,6 +86,33 @@ const googleTokenSecret = () =>
     if (!s || s.length < 32) throw new Error("GOOGLE_TOKEN_SECRET missing or shorter than 32 chars");
     return s;
   });
+// The Google settings; null while Google is not set up at all: every setting blank and no location connected (reviews
+// are pasted and replies posted by hand, FR-11, FR-15). Partly set or malformed settings, or blank ones while a location
+// is connected, still fail and name the setting, so losing them in production is noticed.
+const GOOGLE_SETTINGS = ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET", "GOOGLE_TOKEN_SECRET"];
+async function googleSetup() {
+  if (!GOOGLE_SETTINGS.some((k) => process.env[k]?.trim())) {
+    const [connected] = await db
+      .select({ id: locations.id })
+      .from(locations)
+      .innerJoin(businesses, eq(businesses.id, locations.businessId))
+      .innerJoin(oauthTokens, eq(oauthTokens.locationId, locations.id))
+      .where(
+        and(
+          isNotNull(locations.googleLocationId),
+          eq(oauthTokens.status, "active"),
+          isNull(oauthTokens.revokedAt),
+          ne(businesses.status, "offboarded"),
+        ),
+      )
+      .limit(1);
+    if (!connected) return null;
+  }
+  return {
+    client: new BusinessProfileClient(configure(() => googleOAuthConfigFromEnv())),
+    tokenSecret: googleTokenSecret(),
+  };
+}
 const count = <T extends string>(xs: T[]) =>
   xs.reduce<Record<string, number>>((m, x) => ((m[x] = (m[x] ?? 0) + 1), m), {});
 
@@ -139,15 +166,21 @@ export const JOBS: Record<string, () => Promise<JobResult>> = {
   reviews: () => {
     // Locations whose poll failed this run; null when the poll step itself failed. Posting needs a fresh has_reply.
     let pollFailed: Set<string> | null = null;
+    let googleOff = false; // no Google settings and nothing connected: there is nothing to read or post
     return steps({
       poll: async () => {
-        const source = new BusinessProfileClient(configure(() => googleOAuthConfigFromEnv()));
-        const r = await pollReviews({ source, tokenSecret: googleTokenSecret() });
+        const google = await googleSetup();
+        if (!google) {
+          googleOff = true;
+          return { google: "off" };
+        }
+        const r = await pollReviews({ source: google.client, tokenSecret: google.tokenSecret });
         pollFailed = new Set(r.failed.map((f) => f.locationId));
         return { locations: r.locations, newReviews: r.newReviews, failed: count(r.failed.map((f) => f.code)) };
       },
       draft: async () => ({ ...(await draftPendingReviews(configure(() => draftModelFromEnv()))) }),
       post: async () => {
+        if (googleOff) return { google: "off" }; // approved replies wait for the operator to post them by hand
         // Nothing is posted, but the run counts toward each reply's 3 days (D-21).
         if (!pollFailed)
           return { skipped: "poll_failed", failed: count((await countUncheckedReplies()).failed.map((f) => f.code)) };
@@ -196,17 +229,12 @@ export const JOBS: Record<string, () => Promise<JobResult>> = {
   "monthly-report": () =>
     steps({
       report: async () => {
-        const source = new BusinessProfileClient(configure(() => googleOAuthConfigFromEnv()));
-        const tokenSecret = configure(() => {
-          const s = process.env.GOOGLE_TOKEN_SECRET;
-          if (!s || s.length < 32) throw new Error("GOOGLE_TOKEN_SECRET missing or shorter than 32 chars");
-          return s;
-        });
+        const google = await googleSetup();
         return {
+          ...(google ? {} : { google: "off" }), // own figures only (FR-17)
           ...(await sendMonthlyReports({
             email: email(),
-            source,
-            tokenSecret,
+            google: google && { source: google.client, tokenSecret: google.tokenSecret },
             baseUrl: configure(() => inboxBaseUrl()),
           })),
         };
