@@ -277,9 +277,13 @@ describe("POST /api/email/events", () => {
     expect(await db.select().from(s.suppressionList).where(eq(s.suppressionList.locationId, t.locationId))).toEqual([]);
   });
 
-  it("acknowledges a complaint about an email that is not a review request", async () => {
-    const res = await emailEvents(event({ ...delivered(`owner-${RUN}`), type: "email.complained" }));
+  it("acknowledges a complaint that matches no recorded review email, and keeps nothing", async () => {
+    const emailId = `owner-${RUN}`; // an owner email, or a review email whose send timed out and has no ID yet
+    const res = await emailEvents(event({ ...delivered(emailId), type: "email.complained" }));
     expect(res.status).toBe(204);
+    expect(await db.select().from(s.pendingReceipts).where(eq(s.pendingReceipts.providerMessageId, emailId))).toEqual(
+      [],
+    );
   });
 
   it("keeps a bounce that arrives before the send has recorded the email's ID, then records it", async () => {

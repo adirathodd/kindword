@@ -26,7 +26,8 @@ export async function POST(req: Request) {
       // These two can arrive before the send has recorded the email's ID, so handleReceipt keeps them until it has.
       if (event.type === "email.delivered") await handleReceipt("email", event.emailId, "delivered", null);
       if (event.type === "email.bounced") await handleReceipt("email", event.emailId, "failed", null);
-      // A person has to receive the email first, so the ID is always recorded by then.
+      // Not kept like those two: pending_receipts has no status for it. So a complaint is not counted when Resend took
+      // the email but our send timed out, and the customer marks it as spam before the retry records its ID.
       if (event.type === "email.complained") await recordEmailComplaint(event.emailId);
     }
     return new Response(null, { status: 204, headers });
