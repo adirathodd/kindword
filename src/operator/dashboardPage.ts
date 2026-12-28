@@ -1,5 +1,6 @@
 // The operator dashboard page (SPEC FR-18): problems first, then the scheduled jobs, then each business's queue,
-// send counts and what the owner did with the reply drafts, then those decisions by prompt version. Same page rules as
+// send counts and what the owner did with the reply drafts, then those decisions by prompt version. Bounces and spam
+// complaints on review emails, all businesses together, come before the businesses. Same page rules as
 // the rest of the operator area (src/operator/http.ts, docs/BRAND.md): no scripts, every value escaped, built from the shared components. Read-only: it has no forms except Sign out.
 import { backLink, chip, table, topLine } from "../ui/components";
 import { escapeHtml as e } from "../ui/escape";
@@ -10,6 +11,7 @@ import {
   type DashboardJob,
   type DashboardLocation,
   type DraftDecisions,
+  type EmailHealth,
   type PromptDecisions,
   type SendCounts,
 } from "./dashboard";
@@ -58,8 +60,30 @@ const COUNTS: [keyof SendCounts, string][] = [
   ["emails", "Sent by email"],
   ["clicks", "Link clicks"],
   ["optOuts", "Opt-outs"],
+  ["bounces", "Emails bounced"],
+  ["complaints", "Marked as spam"],
 ];
 const num = (n: number) => `<span class="num">${n}</span>`;
+
+// The figures behind the chip are exact, so a share just under the limit never reads as 0.10%.
+const complaintShare = (m: EmailHealth) => {
+  if (!m.emails) return "No emails sent";
+  const pct = (100 * m.complaints) / m.emails;
+  return `<span class="num">${(m.complaintsHigh ? pct : Math.min(pct, 0.09)).toFixed(2)}%</span>`;
+};
+const emailTable = (m: EmailHealth) =>
+  `<p class="meta">Review requests and reminders sent by email, all businesses together except offboarded ones. Keep the share marked as spam under 0.10%. Bounces and spam marks come from Resend, so they stay at 0 until its webhook sends them.</p>${table(
+    "Review emails in the last 30 days, all businesses",
+    ["Sent", "Bounced", "Marked as spam", "Share marked as spam"],
+    [
+      [
+        num(m.emails),
+        num(m.bounces),
+        num(m.complaints),
+        `${complaintShare(m)}${m.complaintsHigh ? ` ${chip("Too high", "care")}` : ""}`,
+      ],
+    ],
+  )}`;
 
 const DECISIONS: [keyof DraftDecisions, string][] = [
   ["asWritten", "Approved as written"],
@@ -135,7 +159,7 @@ export function dashboardPage(d: Dashboard) {
   return html(
     200,
     "Dashboard",
-    `<p class="meta">As of ${e(when(d.now))}. Times are Eastern. Problems cover the last ${PROBLEM_DAYS} days and anything still wrong now.</p><h2>Problems</h2>${problems}<h2>Scheduled jobs</h2>${jobsTable(d.jobs)}<h2>Businesses</h2>${businesses}<h2>Reply drafts by prompt version</h2>${promptTable(d.prompts)}`,
+    `<p class="meta">As of ${e(when(d.now))}. Times are Eastern. Problems cover the last ${PROBLEM_DAYS} days and anything still wrong now.</p><h2>Problems</h2>${problems}<h2>Scheduled jobs</h2>${jobsTable(d.jobs)}<h2>Review emails, last 30 days</h2>${emailTable(d.email)}<h2>Businesses</h2>${businesses}<h2>Reply drafts by prompt version</h2>${promptTable(d.prompts)}`,
     {},
     { top: topLine(backLink("/operator", "Back to businesses"), "/operator/sign-out") },
   );

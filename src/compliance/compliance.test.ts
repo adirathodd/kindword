@@ -1,5 +1,7 @@
 // FR-23 pages through the real route handlers, against the Postgres in DATABASE_URL. Fake data only: example
 // businesses and 555-01xx numbers.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { eq, inArray } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
@@ -141,7 +143,7 @@ describe("privacy pages state the SPEC retention periods", () => {
 
   it("both pages carry the new versions", async () => {
     expect(SMS_TERMS_VERSION).toBe("2026-12-24-draft");
-    expect(TERMS_VERSION).toBe("2026-12-24-draft");
+    expect(TERMS_VERSION).toBe("2026-12-26-draft");
     expect(await (await get(privacyGet, live)).text()).toContain(`Version ${SMS_TERMS_VERSION}`);
     expect(await kwPrivacy().text()).toContain(`Version ${TERMS_VERSION}`);
   });
@@ -152,7 +154,24 @@ describe("privacy pages state the SPEC retention periods", () => {
     for (const page of [await body(termsGet), await body(privacyGet)])
       expect(page).toContain("Effective December 24, 2026 (draft)");
     for (const page of [await kwTerms().text(), await kwPrivacy().text()])
-      expect(page).toContain("Effective December 24, 2026 (draft)");
+      expect(page).toContain("Effective December 26, 2026 (draft)");
+  });
+
+  // Audit O-226-1: a field added to the waitlist form must also be named on the privacy page.
+  it("the Kindword privacy policy names everything the waitlist form asks for", async () => {
+    const landing = readFileSync(join(process.cwd(), "public/landing/index.html"), "utf8");
+    const form = landing.match(/<form[^>]*id="waitlist"[\s\S]*?<\/form>/)![0];
+    const fields = [...form.matchAll(/<(?:input|select|textarea)[^>]*\bname="([^"]+)"/g)].map((m) => m[1]);
+    const named: Record<string, string> = {
+      name: "your name",
+      business: "business name",
+      email: "email",
+      kind: "what your business does",
+      maps: "Google Maps link",
+    };
+    expect(fields.sort()).toEqual(Object.keys(named).sort());
+    const line = (await kwPrivacy().text()).match(/<li>(Waitlist requests: your name[^<]*)<\/li>/)![1];
+    for (const words of Object.values(named)) expect(line).toContain(words);
   });
 });
 
@@ -169,6 +188,15 @@ describe("Kindword terms describe onboarding as the SPEC does", () => {
     );
     expect(body).not.toMatch(/nothing is imported/i);
     expect(body).toContain(`Version ${TERMS_VERSION}`);
+  });
+
+  // SPEC "Contract terms": the owner adds our Google account as a manager and can remove it at any time (2026-12-24).
+  it("says the owner gives Google access by adding our account as a manager", async () => {
+    const body = await kwTerms().text();
+    expect(body).toContain(
+      "You give us Google access by adding our Google account as a manager of your profile, and you can remove it at any time; we never ask for your Google password.",
+    );
+    expect(body).not.toContain("your own grant");
   });
 });
 

@@ -1,298 +1,138 @@
 {
-  "audit_id": "audit-2026-12-26-01",
+  "audit_id": "audit-2026-12-26-02",
   "started_at": "2026-12-26",
   "completed_at": "2026-12-26",
   "status": "complete_with_documented_unresolved_issues",
   "target_branch": "main",
   "repository_note": "GitHub reports the repository as adirathodd/kindword; this session's API access works under the old name adirathodd/review-automation.",
   "previous_audit": {
-    "audit_id": "audit-2026-12-24-05",
+    "audit_id": "audit-2026-12-26-01",
     "status": "complete_with_documented_unresolved_issues",
-    "end_sha": "13fcc6241cb942fc59d37794ad1c793203a31524",
-    "fix_prs": [211],
-    "record_note": "Merged as #212 (95b1292). Earlier records are in the git history of this file."
+    "end_sha": "fa1f6a3e95eea0c9c8ac208294e10ec4fc998523",
+    "fix_prs": [223],
+    "record_note": "Merged as #224 (c4f4103). Earlier records are in the git history of this file."
   },
   "baseline": {
-    "sha": "13fcc6241cb942fc59d37794ad1c793203a31524",
+    "sha": "fa1f6a3e95eea0c9c8ac208294e10ec4fc998523",
     "inferred": false,
-    "reasoning": "next_audit_starts_after of audit-2026-12-24-05 (record merged as #212)"
+    "reasoning": "next_audit_starts_after of audit-2026-12-26-01 (record merged as #224)"
   },
-  "end_sha": "fa1f6a3e95eea0c9c8ac208294e10ec4fc998523",
-  "end_sha_note": "12 squash commits, linear. origin/main did not move during the audit.",
+  "end_sha": "f8491e73e22ee7c73130d383d3ab13b6500c5a0f",
+  "end_sha_note": "5 squash commits, linear. main moved from 250cf49 to f8491e7 (#225, docs only) at the start of the run; #225 was added to this audit.",
   "spec": {
     "file": "docs/SPEC.md",
-    "note": "Changed by #213 to #222 (#222: owner decisions 2026-12-26). Claude Doc not read or written. This audit does not edit the SPEC."
+    "note": "Changed by #225, #226 and #227. Claude Doc not read or written. This audit does not edit the SPEC."
   },
-  "not_in_scope": ["#223, opened by this audit: next cycle if merged"],
+  "not_in_scope": [],
   "direct_commits_outside_prs": [],
   "in_scope": [
     {
-      "pr": 211,
-      "title": "Audit fix for #209: an operator alert Resend already sent counts as sent (F-209-1)",
-      "url": "https://github.com/adirathodd/kindword/pull/211",
+      "pr": 223,
+      "title": "Audit fix for #217: approval rate leaves out replies the AI could not draft (F-217-1)",
+      "url": "https://github.com/adirathodd/kindword/pull/223",
       "author": "adirathodd",
-      "merge_commit": "7ef1325",
-      "merged_at": "2026-12-26T07:14:44Z",
-      "changed_files": [
-        "src/email/provider.ts",
-        "src/notifications/operatorAlerts.test.ts",
-        "src/notifications/operatorAlerts.ts"
-      ],
+      "merge_commit": "8caab36",
+      "merged_at": "2026-12-26T19:43:24Z",
+      "changed_files": ["src/operator/dashboard.test.ts", "src/operator/dashboard.ts"],
       "previously_audited": false,
-      "audit_status": "audited; closes F-209-1; its test fails on the old code; no findings",
+      "audit_status": "audited; closes F-217-1; its test fails on the old code; no findings",
       "findings": []
     },
     {
-      "pr": 215,
-      "title": "Stop the reply-posting run when the database has no free connection (FR-15, D-11)",
-      "url": "https://github.com/adirathodd/kindword/pull/215",
+      "pr": 224,
+      "title": "Audit record: audit-2026-12-26-01 (main 13fcc62..fa1f6a3, 1 finding fixed in #223)",
+      "url": "https://github.com/adirathodd/kindword/pull/224",
       "author": "adirathodd",
-      "merge_commit": "1ab4cdb",
-      "merged_at": "2026-12-26T07:14:56Z",
-      "changed_files": ["docs/SPEC.md", "src/reviews/post.test.ts", "src/reviews/post.ts"],
-      "previously_audited": false,
-      "audit_status": "audited; its test fails on the old code; no findings",
-      "findings": []
-    },
-    {
-      "pr": 212,
-      "title": "Audit record: audit-2026-12-24-05 (main 04d401f..13fcc62, 1 finding fixed in #211)",
-      "url": "https://github.com/adirathodd/kindword/pull/212",
-      "author": "adirathodd",
-      "merge_commit": "95b1292",
-      "merged_at": "2026-12-26T07:15:08Z",
+      "merge_commit": "c4f4103",
+      "merged_at": "2026-12-26T19:43:37Z",
       "changed_files": ["docs/audits/last-audit.json"],
       "previously_audited": false,
-      "audit_status": "audited; record only",
+      "audit_status": "record only; used as this audit's baseline; no findings",
       "findings": []
     },
     {
-      "pr": 214,
-      "title": "Texting registration page: opt-in and policy addresses, consent wording and sample texts per location (FR-23)",
-      "url": "https://github.com/adirathodd/kindword/pull/214",
+      "pr": 226,
+      "title": "Waitlist notice email leaves out personal details, and the operator sees who joined (D-8)",
+      "url": "https://github.com/adirathodd/kindword/pull/226",
       "author": "adirathodd",
-      "merge_commit": "bb1f50c",
-      "merged_at": "2026-12-26T07:15:20Z",
+      "merge_commit": "a0862d7",
+      "merged_at": "2026-12-26T19:43:51Z",
       "changed_files": [
         "docs/SPEC.md",
         "docs/sync/proposed-spec-changes.md",
-        "src/app/operator/businesses/[id]/locations/[locationId]/texting-registration/route.ts",
-        "src/app/operator/textingRegistration.test.ts",
-        "src/app/protected.test.ts",
-        "src/operator/http.ts",
-        "src/operator/statusSection.ts",
-        "src/operator/textingRegistrationPage.ts"
-      ],
-      "previously_audited": false,
-      "audit_status": "audited; no findings",
-      "findings": []
-    },
-    {
-      "pr": 216,
-      "title": "Dashboard: how often owners approve reply drafts without editing (FR-18, Quality checks)",
-      "url": "https://github.com/adirathodd/kindword/pull/216",
-      "author": "adirathodd",
-      "merge_commit": "ab2fee0",
-      "merged_at": "2026-12-26T07:15:32Z",
-      "changed_files": [
-        "docs/SPEC.md",
-        "docs/sync/proposed-spec-changes.md",
-        "src/operator/dashboard.test.ts",
-        "src/operator/dashboard.ts",
-        "src/operator/dashboardPage.ts"
-      ],
-      "previously_audited": false,
-      "audit_status": "audited; no findings on its own; F-217-1 arises with #217",
-      "findings": []
-    },
-    {
-      "pr": 217,
-      "title": "Owner writes the reply when the AI can't draft one (FR-12, FR-14)",
-      "url": "https://github.com/adirathodd/kindword/pull/217",
-      "author": "adirathodd",
-      "merge_commit": "e810ad0",
-      "merged_at": "2026-12-26T07:15:44Z",
-      "changed_files": [
-        "docs/SPEC.md",
-        "docs/sync/proposed-spec-changes.md",
-        "src/inbox/http.ts",
-        "src/inbox/inbox.test.ts",
-        "src/inbox/inbox.ts",
-        "src/notifications/ownerEmails.test.ts",
-        "src/notifications/ownerEmails.ts",
-        "src/operator/dashboard.test.ts",
-        "src/operator/dashboard.ts",
-        "src/reviews/draft.test.ts",
-        "src/reviews/draft.ts"
-      ],
-      "previously_audited": false,
-      "audit_status": "audited; 1 finding, fixed in #223",
-      "findings": ["F-217-1"]
-    },
-    {
-      "pr": 219,
-      "title": "Operator records an opt-out received by email or phone (FR-8)",
-      "url": "https://github.com/adirathodd/kindword/pull/219",
-      "author": "adirathodd",
-      "merge_commit": "9345b42",
-      "merged_at": "2026-12-26T07:27:17Z",
-      "changed_files": [
-        "docs/SPEC.md",
-        "docs/sync/proposed-spec-changes.md",
-        "src/app/operator/opt-out/route.ts",
-        "src/app/operator/optOut.test.ts",
-        "src/app/protected.test.ts",
-        "src/operator/customerDeletion.ts",
-        "src/operator/fields.ts",
-        "src/operator/http.ts",
-        "src/operator/optOut.ts",
-        "src/operator/optOutPage.ts",
-        "src/optout/optout.ts"
-      ],
-      "previously_audited": false,
-      "audit_status": "audited; no findings; see O-219-1",
-      "findings": []
-    },
-    {
-      "pr": 220,
-      "title": "Operator deletes a waitlist entry when the person asks (Retention, D-8)",
-      "url": "https://github.com/adirathodd/kindword/pull/220",
-      "author": "adirathodd",
-      "merge_commit": "6f817d9",
-      "merged_at": "2026-12-26T07:31:03Z",
-      "changed_files": [
-        "docs/SPEC.md",
-        "docs/sync/proposed-spec-changes.md",
-        "src/app/operator/waitlist-deletion/route.ts",
+        "src/app/api/waitlist/route.test.ts",
+        "src/app/operator/waitlist/route.ts",
         "src/app/operator/waitlistDeletion.test.ts",
         "src/app/protected.test.ts",
         "src/operator/http.ts",
+        "src/operator/waitlist.ts",
         "src/operator/waitlistDeletion.ts",
         "src/operator/waitlistDeletionPage.ts",
-        "src/retention/waitlist.ts",
+        "src/operator/waitlistPage.ts",
         "src/waitlist/waitlist.ts"
       ],
       "previously_audited": false,
-      "audit_status": "audited; no findings",
+      "audit_status": "audited; 3 of its tests in src/app/api/waitlist/route.test.ts fail on the old code; no findings; see O-226-1 (older than this PR)",
       "findings": []
     },
     {
-      "pr": 221,
-      "title": "Operator gives one customer a copy of their data (FR-20, FR-23)",
-      "url": "https://github.com/adirathodd/kindword/pull/221",
+      "pr": 227,
+      "title": "Opt-out figures count people, not addresses (FR-17, FR-18)",
+      "url": "https://github.com/adirathodd/kindword/pull/227",
       "author": "adirathodd",
-      "merge_commit": "c685b8e",
-      "merged_at": "2026-12-26T07:34:32Z",
+      "merge_commit": "250cf49",
+      "merged_at": "2026-12-26T19:44:04Z",
       "changed_files": [
         "docs/SPEC.md",
         "docs/sync/proposed-spec-changes.md",
-        "src/app/operator/businesses/[id]/customer-copy/route.ts",
-        "src/app/operator/customerCopy.test.ts",
-        "src/app/protected.test.ts",
-        "src/operator/customerCopy.test.ts",
-        "src/operator/customerCopy.ts",
-        "src/operator/customerCopyPage.ts",
-        "src/operator/customerDeletion.ts",
-        "src/operator/customerDeletionPage.ts",
-        "src/operator/customerExport.ts"
+        "src/app/operator/optOut.test.ts",
+        "src/operator/dashboard.test.ts",
+        "src/operator/dashboard.ts",
+        "src/operator/optOut.ts",
+        "src/optout/deletionBlock.ts",
+        "src/optout/optout.test.ts",
+        "src/optout/optout.ts",
+        "src/reports/monthly.test.ts",
+        "src/reports/monthly.ts"
       ],
       "previously_audited": false,
-      "audit_status": "audited; no findings; see O-221-1",
+      "audit_status": "audited; closes O-219-1; 7 of the tests in src/app/operator/optOut.test.ts fail on the old code; no findings",
       "findings": []
     },
     {
-      "pr": 218,
-      "title": "Sample test for AI replies: 30 made-up reviews per vertical and language, and a command to run them (FR-12)",
-      "url": "https://github.com/adirathodd/kindword/pull/218",
+      "pr": 225,
+      "title": "SPEC sync at main fa1f6a3 (sync-2026-12-26-02)",
+      "url": "https://github.com/adirathodd/kindword/pull/225",
       "author": "adirathodd",
-      "merge_commit": "5ecbcef",
-      "merged_at": "2026-12-26T07:37:41Z",
-      "changed_files": [
-        ".gitignore",
-        "docs/SPEC.md",
-        "docs/sync/proposed-spec-changes.md",
-        "package.json",
-        "scripts/draft-samples.mjs",
-        "src/reviews/draft.ts",
-        "src/samples/reviews.ts",
-        "src/samples/run.test.ts",
-        "src/samples/run.ts"
-      ],
-      "previously_audited": false,
-      "audit_status": "audited; no findings; command run without an AI key only",
-      "findings": []
-    },
-    {
-      "pr": 213,
-      "title": "SPEC sync at main 13fcc62 (sync-2026-12-24-07)",
-      "url": "https://github.com/adirathodd/kindword/pull/213",
-      "author": "adirathodd",
-      "merge_commit": "e518ec6",
-      "merged_at": "2026-12-26T07:41:11Z",
+      "merge_commit": "f8491e7",
+      "merged_at": "2026-12-26T19:47:25Z",
       "changed_files": ["docs/SPEC.md", "docs/sync/last-sync.json", "docs/sync/proposed-spec-changes.md"],
       "previously_audited": false,
-      "audit_status": "audited; docs only; no findings",
-      "findings": []
-    },
-    {
-      "pr": 222,
-      "title": "SPEC: record owner decisions of 2026-12-26 (#214, #216 to #221)",
-      "url": "https://github.com/adirathodd/kindword/pull/222",
-      "author": "adirathodd",
-      "merge_commit": "fa1f6a3",
-      "merged_at": "2026-12-26T07:44:58Z",
-      "changed_files": ["docs/SPEC.md", "docs/sync/proposed-spec-changes.md"],
-      "previously_audited": false,
-      "audit_status": "audited; docs only; no findings; see O-222-1",
+      "audit_status": "docs only; its changed SPEC lines match the code at 250cf49; no findings; see O-225-1",
       "findings": []
     }
   ],
-  "completed_stages": [
-    "scope_inventory",
-    "audit",
-    "verification",
-    "remediation",
-    "validation",
-    "fix_pr_opened",
-    "mergeability_check",
-    "report"
-  ],
-  "method": "App code and SPEC changes read with the surrounding code; new tests read for some PRs only. One detached worktree per PR at its merge commit. The full suite was run at fa1f6a3 and on the fix branch, not at each intermediate commit. The new tests of #211 and #215 were run against the app code from before each PR.",
+  "completed_stages": ["scope_inventory", "audit", "verification", "remediation (none needed)", "validation", "report"],
+  "method": "Every app code, test and SPEC change was read with the surrounding code. One detached worktree each for #223, #224, #226 and #227 at its merge commit; #225 read as a diff. The full suite was run at 250cf49 only, not at each intermediate commit. New tests of #223, #226 (route test) and #227 (opt-out test) were run against the code from before each PR.",
   "spec_requirements_reviewed": [
-    "FR-19, Reliability: each problem alerted once (#211)",
-    "FR-15, D-11, D-21: a pool timeout is not a failed post (#215)",
-    "FR-23, FR-7, Provider notes: campaign wording and samples exactly as sent (#214)",
-    "FR-18, Success metrics, Quality checks: approval rate without edits (#216)",
-    "FR-12, FR-14, FR-16, Integrations (AI model): the owner writes the reply when the AI cannot (#217)",
-    "FR-8, Flow 2 step 4, D-13: opt-outs recorded by hand (#219)",
-    "Retention, D-8: waitlist entry deleted on request (#220)",
-    "FR-19, FR-20, FR-23: copy of one customer's data (#221)",
-    "AI reply generation, Quality checks: sample set (#218)",
-    "Decisions needed: owner decisions of 2026-12-26 against the code (#222)"
+    "FR-18, Success metrics, Quality checks: approval rate without edits (#223)",
+    "D-8, Security, Retention: waitlist notice and the operator's list (#226)",
+    "Hard constraint: personal details stay out of logs (#226, #227)",
+    "FR-8, FR-17, FR-18, D-13, D-23: opt-out figures count people; suppression and confirmations unchanged (#227)",
+    "FR-20: deletion requests stay out of the opt-out figures (#227)",
+    "Implementation status rows and decisions against the code (#225)"
   ],
-  "findings": [
-    {
-      "id": "F-217-1",
-      "pr": 217,
-      "classification": "interaction between #216 and #217 (both in scope); predicted in a comment on #216",
-      "severity": "low",
-      "status": "fixed in #223 (open)",
-      "spec": "Decisions needed, 'Owner approval rate without edits' and 'Replies the AI cannot draft' (owner 2026-12-26): replies the AI could not draft are left out of the rate. The SPEC marks this 'not built yet'",
-      "summary": "The dashboard counted a reply the owner wrote as an edited AI draft and 'Don't reply' as a rejected one, and listed them under prompt version and model 'unknown'.",
-      "verification": "New test through the real drafting job, inbox and dashboard: fails on fa1f6a3, passes with the fix",
-      "fix": "draftDecisions skips drafts with a left_to_owner audit row"
-    }
-  ],
+  "findings": [],
   "observations": [
     {
-      "id": "O-222-1",
-      "pr": 222,
-      "summary": "Decided 2026-12-26 and marked 'not built yet' in the SPEC, so not counted as bugs and not built by this audit: the monthly report and dashboard count people who opted out, not addresses (#219); the waitlist notice email leaves out personal details (#220). After #223 is merged, the 'not built yet' notes on the approval rate need removing."
+      "id": "O-226-1",
+      "pr": 226,
+      "summary": "Not from this PR, which flagged it: the draft Kindword privacy page lists what the waitlist collects (name, business, email, Google Maps link) but not what the business does, which the form asks for and the SPEC's Scope lists ('kind of business'). Not changed: the wording is a draft that waits for owner and lawyer approval. Suggested: 'Waitlist requests: name, business, what it does, email and Google Maps link.'"
     },
     {
-      "id": "O-219-1",
-      "pr": 219,
-      "summary": "From reading, not reproduced: a STOP text after an opt-out the operator recorded for the same location renews that row's date (intended, D-13). If the two fall in different months, the same person is counted in both monthly reports. Worth covering when 'count people, not addresses' is built."
+      "id": "O-225-1",
+      "pr": 225,
+      "summary": "docs/sync/last-sync.json still lists FR-17 and FR-18 as partial, F-217-1 as a bug on main, and the work of #223, #226 and #227 as not built. It records the sync at fa1f6a3; docs/SPEC.md was corrected before merging. The next sync replaces it."
     },
     {
       "id": "O-221-1",
@@ -305,7 +145,7 @@
       "summary": "Text that predates the decision that the operator connects as a manager: the draft Kindword terms say 'Google access uses your own grant' (src/compliance/compliance.ts), the offboarding text says 'Kindword does not yet revoke its Google access: remove that from the owner's Business Profile by hand' (src/operator/statusSection.ts), and comments in src/google/endpointGuard.ts and src/retention/businesses.ts still plan a revoke. Not changed: no location can be connected yet, and the terms wait for the lawyer. Suggested terms wording: 'You give us Google access by adding our Google account as a manager of your profile, and you can remove it at any time; we never ask for your password.'"
     }
   ],
-  "closed_in_period": ["F-209-1 (#211)", "O-209-1 (#213)"],
+  "closed_in_period": ["F-217-1 (#223)", "O-222-1 (#223, #225, #226, #227)", "O-219-1 (#227)"],
   "still_open_from_earlier_audits": [
     "O-191-2 (owner: check production)",
     "O-185-1",
@@ -374,49 +214,32 @@
     "O-169-2",
     "O-169-3",
     "O-203-1",
-    "O-210-1 (repeated above; the terms sentence is now listed as missing in the SPEC's FR-23 row)"
+    "O-210-1 (repeated above; the terms sentence is now listed as missing in the SPEC's FR-23 row)",
+    "O-221-1 (repeated above)"
   ],
-  "fix_prs": [
-    {
-      "number": 223,
-      "url": "https://github.com/adirathodd/kindword/pull/223",
-      "branch": "fix/audit-217-owner-written-replies",
-      "base": "main fa1f6a3",
-      "head": "b804665",
-      "remediates": ["#217 (with #216)"],
-      "findings": ["F-217-1"],
-      "mergeable": "yes",
-      "dependencies": "none"
-    }
-  ],
-  "tests_added": [
-    "src/operator/dashboard.test.ts: 'leaves out replies the owner wrote, or chose not to write, because the AI could not draft one' (#223)"
-  ],
+  "fix_prs": [],
+  "tests_added": [],
   "validation": {
     "environment": "local Postgres 16 (CI uses 17); Node 24 via npx; 4 shards, one database each",
-    "main_fa1f6a3": {
+    "main_250cf49": {
       "format_check": "pass",
       "lint": "pass",
-      "vitest": "1376/1376",
-      "next_build": "not run locally; passed in CI"
-    },
-    "fix_223_on_fa1f6a3": {
-      "format_check": "pass",
-      "lint": "pass",
-      "vitest": "1377/1377",
+      "vitest": "1395/1395",
       "next_build": "pass",
-      "drizzle_kit_generate": "no schema changes",
-      "regression_fails_without_fix": "1 test"
+      "drizzle_kit_generate": "no schema changes"
     },
-    "tests_of_211_without_its_fix": "1 fails",
-    "tests_of_215_without_its_fix": "1 fails",
-    "ci_main": "passed for e810ad0 and every later commit; cancelled for the 5 before it (7ef1325 to ab2fee0), which e810ad0 contains",
-    "not_run": "no live Google, Twilio, Resend or AI call; the sample set was not run on a real model; no browser check; Vercel project and production not inspected"
+    "main_f8491e7": "docs only on top of 250cf49; suite not run again locally, CI passed",
+    "tests_of_223_without_its_fix": "1 of 22 fails (src/operator/dashboard.test.ts)",
+    "tests_of_226_without_its_change": "3 of 24 fail (src/app/api/waitlist/route.test.ts)",
+    "tests_of_227_without_its_change": "7 of 21 fail (src/app/operator/optOut.test.ts)",
+    "temporary_probe_227": "Not committed. 25 rounds of three simultaneous STOPs plus the operator's entry, 25 rounds of the same phone at two locations at once, and one mixed sequence: each person counted once per location, no deadlock",
+    "ci_main": "passed for 250cf49 and f8491e7; cancelled by the next merge for 8caab36, c4f4103 and a0862d7, which 250cf49 contains",
+    "not_run": "no live Google, Twilio, Resend or AI call; no browser check; Vercel project and production not inspected"
   },
-  "merge_order": ["#223 and this record are independent; any order"],
+  "merge_order": ["This record only; no fix PRs"],
   "unresolved": [
     "observations above and items in still_open_from_earlier_audits",
-    "Claude Doc edits pending (not accessed)"
+    "Claude Doc edits pending (not accessed); listed in docs/sync/proposed-spec-changes.md"
   ],
-  "next_audit_starts_after": "fa1f6a3e95eea0c9c8ac208294e10ec4fc998523"
+  "next_audit_starts_after": "f8491e73e22ee7c73130d383d3ab13b6500c5a0f"
 }

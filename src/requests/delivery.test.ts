@@ -9,8 +9,8 @@ import { POST as smsStatus } from "../app/api/sms/status/route";
 import { POST as emailEvents } from "../app/api/email/events/route";
 import { resendSignature } from "../email/resendWebhook";
 import { twilioSignature } from "../sms/twilio";
-import { DELIVERED_ACTION, recordDelivery } from "./delivery";
-import { recordSmsFailure, scheduleReminders } from "./requests";
+import { DELIVERED_ACTION, EMAIL_BOUNCED_ACTION, EMAIL_COMPLAINED_ACTION, recordDelivery } from "./delivery";
+import { applyPendingReceipts, recordSmsFailure, scheduleReminders } from "./requests";
 
 const SID = "AC00000000000000000000000000000000";
 const TOKEN = "test-auth-token-0123456789abcdef";
@@ -252,6 +252,48 @@ describe("POST /api/email/events", () => {
     expect((await emailEvents(event(delivered(emailId)))).status).toBe(204); // Resend retry
     expect(await receipts(id)).toHaveLength(1);
     expect((await emailEvents(event(delivered(`owner-digest-${RUN}`)))).status).toBe(204); // not a request
+  });
+
+  it("records a bounce and a spam complaint once each, IDs only, and changes nothing else", async () => {
+    const t = await tenant();
+    const emailId = `bounce-${RUN}`;
+    const id = await request(t, { channel: "email", providerMessageId: emailId, attempt: 2 });
+    const [before] = await db.select().from(s.reviewRequests).where(eq(s.reviewRequests.id, id));
+    for (const type of ["email.bounced", "email.complained"])
+      for (let i = 0; i < 2; i++)
+        // Resend repeats events
+        expect((await emailEvents(event({ ...delivered(emailId), type }))).status).toBe(204);
+    const rows = await db.select().from(s.auditLog).where(eq(s.auditLog.entityId, id));
+    expect(rows.map((r) => r.action).sort()).toEqual([EMAIL_BOUNCED_ACTION, EMAIL_COMPLAINED_ACTION]);
+    for (const r of rows)
+      expect(r).toMatchObject({
+        locationId: t.locationId,
+        entity: "review_request",
+        actor: "provider:resend",
+        detail: "attempt=2;channel=email",
+      });
+    expect(await db.select().from(s.reviewRequests).where(eq(s.reviewRequests.id, id))).toEqual([before]);
+    expect(await receipts(id)).toHaveLength(0); // neither counts as delivered
+    expect(await db.select().from(s.suppressionList).where(eq(s.suppressionList.locationId, t.locationId))).toEqual([]);
+  });
+
+  it("acknowledges a complaint that matches no recorded review email, and keeps nothing", async () => {
+    const emailId = `owner-${RUN}`; // an owner email, or a review email whose send timed out and has no ID yet
+    const res = await emailEvents(event({ ...delivered(emailId), type: "email.complained" }));
+    expect(res.status).toBe(204);
+    expect(await db.select().from(s.pendingReceipts).where(eq(s.pendingReceipts.providerMessageId, emailId))).toEqual(
+      [],
+    );
+  });
+
+  it("keeps a bounce that arrives before the send has recorded the email's ID, then records it", async () => {
+    const t = await tenant();
+    const emailId = `early-bounce-${RUN}`;
+    expect((await emailEvents(event({ ...delivered(emailId), type: "email.bounced" }))).status).toBe(204);
+    const id = await request(t, { channel: "email", providerMessageId: emailId });
+    expect(await applyPendingReceipts("email", emailId)).toBe(1); // what the send does next
+    const rows = await db.select().from(s.auditLog).where(eq(s.auditLog.entityId, id));
+    expect(rows.map((r) => r.action)).toEqual([EMAIL_BOUNCED_ACTION]);
   });
 
   it("accepts any of several signatures (secret rotation)", async () => {

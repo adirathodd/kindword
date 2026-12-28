@@ -194,6 +194,39 @@ describe("failures and retries", () => {
     expect(line).not.toContain(ENV.GOOGLE_OAUTH_CLIENT_SECRET);
   });
 
+  describe("with no Google settings at all", () => {
+    beforeEach(() => {
+      for (const k of ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET", "GOOGLE_TOKEN_SECRET"])
+        vi.stubEnv(k, "");
+    });
+
+    it("still sends the monthly report and drafts pasted reviews, and neither run fails", async () => {
+      await runScheduled(msg("monthly-report"));
+      await runScheduled(msg("reviews"));
+      expect(calls.list).toEqual(["sendMonthlyReports", "draftPendingReviews", "sendLowRatingAlerts"]);
+      expect(console.error).not.toHaveBeenCalled();
+    });
+
+    it("fails and names the setting once a location is connected, so losing the settings is noticed", async () => {
+      const [l] = await db.select().from(s.locations).where(eq(s.locations.businessId, businessIds[0]));
+      await db.update(s.locations).set({ googleLocationId: "accounts/1/locations/1" }).where(eq(s.locations.id, l.id));
+      await db
+        .insert(s.oauthTokens)
+        .values({ locationId: l.id, encryptedRefreshToken: "test", scopes: ["business.manage"] });
+      try {
+        await runScheduled(msg("monthly-report"));
+        await runScheduled(msg("reviews"));
+        expect(calls.list).toEqual(["draftPendingReviews", "countUncheckedReplies", "sendLowRatingAlerts"]);
+        for (const [line] of vi.mocked(console.error).mock.calls)
+          expect(String(line)).toContain("GOOGLE_OAUTH_CLIENT_ID missing");
+        expect(console.error).toHaveBeenCalledTimes(2);
+      } finally {
+        await db.delete(s.oauthTokens).where(eq(s.oauthTokens.locationId, l.id));
+        await db.update(s.locations).set({ googleLocationId: null }).where(eq(s.locations.id, l.id));
+      }
+    });
+  });
+
   it("does not post replies when the review poll failed in the same run (has_reply may be stale)", async () => {
     calls.failPoll = true;
     try {

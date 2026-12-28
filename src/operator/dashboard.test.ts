@@ -10,7 +10,7 @@ import { decide } from "../inbox/inbox";
 import { recordJobGaveUp, recordJobRun } from "../jobs/status";
 import { ALERT_ACTIONS } from "../notifications/operatorAlerts";
 import { MAX_DRAFT_FAILURES, draftPendingReviews } from "../reviews/draft";
-import { loadDashboard } from "./dashboard";
+import { emailHealth, loadDashboard } from "./dashboard";
 import { dashboardPage } from "./dashboardPage";
 
 const HOUR = 60 * 60 * 1000;
@@ -86,6 +86,19 @@ async function draft(locationId: string, status: (typeof s.draftStatus.enumValue
 
 const audit = (locationId: string, entity: string, entityId: string, action: string, detail: string | null, at: Date) =>
   db.insert(s.auditLog).values({ locationId, entity, entityId, action, actor: "test", detail, at });
+
+const NO_EMAIL_EVENTS = { bounces: 0, complaints: 0 };
+const NO_SENT = { requests: 0, reminders: 0, texts: 0, emails: 0, clicks: 0, optOuts: 0, ...NO_EMAIL_EVENTS };
+const NO_LOCATION = {
+  id: "l",
+  name: "L",
+  queue: { scheduled: 0, due: 0, oldestDue: null, draftsWaiting: 0, draftsOverdue: 0, repliesApproved: 0 },
+  decisions: {
+    days7: { asWritten: 0, edited: 0, rejected: 0 },
+    days30: { asWritten: 0, edited: 0, rejected: 0 },
+  },
+  sheet: null,
+};
 
 const load = () => loadDashboard(NOW);
 const businessIn = (d: Awaited<ReturnType<typeof load>>, id: string) => d.businesses.find((b) => b.id === id);
@@ -211,9 +224,89 @@ describe("send counts", () => {
       createdAt: ago(DAY),
     });
     const { sent: figures } = businessIn(await load(), l.businessId)!.locations[0];
-    expect(figures.days7).toEqual({ requests: 2, reminders: 1, texts: 1, emails: 2, clicks: 1, optOuts: 1 });
-    expect(figures.days30).toEqual({ requests: 3, reminders: 1, texts: 2, emails: 2, clicks: 2, optOuts: 2 });
+    expect(figures.days7).toEqual({
+      requests: 2,
+      reminders: 1,
+      texts: 1,
+      emails: 2,
+      clicks: 1,
+      optOuts: 1,
+      ...NO_EMAIL_EVENTS,
+    });
+    expect(figures.days30).toEqual({
+      requests: 3,
+      reminders: 1,
+      texts: 2,
+      emails: 2,
+      clicks: 2,
+      optOuts: 2,
+      ...NO_EMAIL_EVENTS,
+    });
   });
+
+  it("counts bounces and spam complaints by when they were reported, per location", async () => {
+    const l = await location();
+    const other = await location();
+    const id = await request(l.locationId, { status: "sent", sentAt: ago(9 * DAY) });
+    const event = (action: string, at: Date, entity = "review_request") =>
+      audit(l.locationId, entity, id, action, "attempt=1;channel=email", at);
+    await event("email_bounced", ago(DAY));
+    await event("email_bounced", ago(8 * DAY));
+    await event("email_bounced", ago(31 * DAY));
+    await event("email_complained", ago(8 * DAY));
+    await event("email_complained", new Date(NOW.getTime() + HOUR)); // after the page's own time
+    await event("delivered", ago(DAY));
+
+    const d = await load();
+    const { sent } = businessIn(d, l.businessId)!.locations[0];
+    expect(sent.days7).toMatchObject({ emails: 0, bounces: 1, complaints: 0 });
+    expect(sent.days30).toMatchObject({ emails: 1, bounces: 2, complaints: 1 });
+    expect(businessIn(d, other.businessId)!.locations[0].sent.days30).toMatchObject(NO_EMAIL_EVENTS);
+  });
+});
+
+describe("review emails, all businesses", () => {
+  const add = async (l: { locationId: string }, action: string) =>
+    audit(l.locationId, "review_request", randomUUID(), action, null, ago(DAY));
+
+  it("adds up the businesses shown, offboarded ones left out", async () => {
+    const before = (await load()).email;
+    const [a, b, gone] = [await location(), await location("paused"), await location("offboarded")];
+    for (const l of [a, b, gone]) {
+      await request(l.locationId, { status: "sent", sentAt: ago(DAY) });
+      await add(l, "email_bounced");
+      await add(l, "email_complained");
+    }
+    await request(a.locationId, { status: "sent", sentAt: ago(DAY), channel: "sms" });
+    const after = (await load()).email;
+    expect(after).toEqual({
+      emails: before.emails + 2,
+      bounces: before.bounces + 2,
+      complaints: before.complaints + 2,
+      complaintsHigh: true, // 2 complaints on a handful of emails
+    });
+  });
+
+  it.each([
+    [0, 0, false, "No emails sent"],
+    [0, 1, true, "No emails sent"], // the email went out before the 30 days
+    [500, 0, false, "0.00%"],
+    [1001, 1, false, "0.09%"], // just under the limit never reads as 0.10%
+    [1000, 1, true, "0.10%"],
+    [200, 1, true, "0.50%"],
+  ])(
+    "with %i emails and %i complaints, too high is %s and the share reads %s",
+    async (emails, complaints, high, text) => {
+      const d = await load();
+      const l = { ...NO_LOCATION, sent: { days7: NO_SENT, days30: { ...NO_SENT, emails, complaints } } };
+      const email = emailHealth([{ id: "b", name: "B", status: "live", locations: [l] }]);
+      expect(email.complaintsHigh).toBe(high);
+      const body = await dashboardPage({ ...d, businesses: [], email }).text();
+      const section = body.slice(body.indexOf("Review emails, last 30 days"), body.indexOf("<h2>Businesses"));
+      expect(section).toContain(text);
+      expect(section.includes("Too high")).toBe(high);
+    },
+  );
 });
 
 describe("draft decisions", () => {

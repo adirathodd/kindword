@@ -151,4 +151,77 @@ describe("a copy of one customer's data (FR-20)", () => {
     expect(none).toContain("Nothing is stored for x@example.test");
     expect(none).not.toContain("Download the copy");
   });
+
+  // Audit O-221-1: the page is read before any box is ticked, so it must hold whether or not the record is ticked.
+  it("says when what is kept for the phone is in the file, and leaves it out for a record not ticked", async () => {
+    const cookie = await signedIn();
+    const b = await setup();
+    const c = ctx({ id: b.id });
+    const phone = `+1201555${String(1000 + RUN)}`;
+    const consentAt = new Date("2026-06-01T14:00:00Z");
+    const [l] = await db.select().from(s.locations).where(eq(s.locations.businessId, b.id));
+    const [att] = await db
+      .insert(s.consentAttestations)
+      .values({ businessId: b.id, signedAt: consentAt, documentRef: "attest.pdf", listDescription: "estimates" })
+      .returning();
+    await db
+      .update(s.customers)
+      .set({
+        phone,
+        normalizedPhone: phone,
+        consentMethod: "signed_estimate",
+        consentWordingVersion: "v1",
+        consentAt,
+        consentEvidenceRef: "estimate.pdf",
+        attestationId: att.id,
+      })
+      .where(eq(s.customers.id, b.customerId));
+    await db
+      .insert(s.smsOptIns)
+      .values({ businessId: b.id, locationId: l.id, normalizedPhone: phone, consentWordingVersion: "v1", consentAt });
+
+    const asked = { ...form(""), phone };
+    const ask = async (fields: Record<string, string | string[]>) =>
+      copy.POST(post({ ...asked, ...fields }, { cookie }), c);
+    const exception =
+      "except what a location keeps for a phone number or email that is also on a record there you leave unticked";
+    const found = await (await ask({ step: "find" })).text();
+    expect(found).toContain("is also kept for the phone number or email they gave");
+    expect(found).toContain(exception);
+
+    const submit = { step: "download", shown: b.customerId, confirm: "yes" };
+    const ticked = await ask({ ...submit, include: b.customerId });
+    expect(await ticked.text()).toContain("Opt-in page sign-up 1");
+    // Not theirs, and nothing else to give: the sign-up is kept, so the page must not say nothing is.
+    const none = await ask({ ...submit, none: "yes" });
+    expect(none.status).toBe(400);
+    const text = await none.text();
+    expect(text).toContain("If none of these records is theirs, there is nothing to put in the file.");
+    expect(text).not.toContain("Nothing else is kept");
+
+    // Phone and email on two people's records at one location: only what is kept for the unticked one's is left out.
+    const email = `custcopy-route-${RUN}-both@example.test`;
+    const [own] = await db
+      .insert(s.customers)
+      .values({ businessId: b.id, locationId: l.id, name: "Sam", email, normalizedEmail: email })
+      .returning();
+    await db.insert(s.suppressionList).values([
+      { locationId: l.id, channel: "email", address: email, source: "unsubscribe" },
+      { locationId: l.id, channel: "sms", address: phone, source: "customer_sms" },
+    ]);
+    const mixed = await ask({ ...submit, email, shown: [b.customerId, own.id], include: own.id });
+    const csv = await mixed.text();
+    expect(csv).toContain(`Opt-out 1,Newark,Phone or email,${email}`);
+    expect(csv).not.toContain("Opt-out 2");
+    expect(csv).not.toContain("Opt-in page sign-up");
+    expect(csv).toContain(`Do not contact,,Yes,${phone}`);
+    await db.delete(s.customers).where(eq(s.customers.id, own.id));
+
+    // With no record to leave unticked, everything kept for the phone is in the file, and the page says only that.
+    await db.delete(s.customers).where(eq(s.customers.id, b.customerId));
+    const alone = await (await ask({ step: "find" })).text();
+    expect(alone).toContain("The file includes it.");
+    expect(alone).not.toContain(exception);
+    expect(await (await ask({ step: "download", confirm: "yes" })).text()).toContain("Opt-in page sign-up 1");
+  });
 });
