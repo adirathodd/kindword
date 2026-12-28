@@ -23,7 +23,7 @@ import {
 import type { EmailProvider } from "../email/provider";
 import { optOut, unsubscribeToken } from "../optout/optout";
 import type { SmsProvider } from "../sms/provider";
-import { DELIVERED_ACTION, recordDelivery, type DeliveryChannel } from "./delivery";
+import { DELIVERED_ACTION, recordDelivery, recordEmailBounce, type DeliveryChannel } from "./delivery";
 import { pickLanguage, reviewEmail, smsBody, type Attempt } from "./messages";
 import { inSendWindow, nextSendTime } from "./window";
 
@@ -767,7 +767,8 @@ export async function recordSmsFailure(
 // deliver() once it records the ID. Each side writes first and reads second, so whichever runs last sees the other;
 // applying a receipt twice changes nothing (recordDelivery and recordSmsFailure are idempotent). Receipts for
 // messages that are not review requests (owner emails, opt-out confirmations) stay pending until the purge job
-// deletes them after PENDING_RECEIPT_MAX_AGE_MS.
+// deletes them after PENDING_RECEIPT_MAX_AGE_MS. For an email, "failed" is a bounce, which is only counted: the
+// request stays sent.
 export type ReceiptStatus = "delivered" | (typeof CARRIER_FAILURE_STATUSES)[number];
 export const PENDING_RECEIPT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
@@ -780,7 +781,7 @@ function applyReceipt(
   db: Db,
 ) {
   if (status === "delivered") return recordDelivery(channel, id, db);
-  return channel === "sms" ? recordSmsFailure(id, errorCode, now, db) : Promise.resolve("unknown" as const);
+  return channel === "sms" ? recordSmsFailure(id, errorCode, now, db) : recordEmailBounce(id, db);
 }
 
 export async function handleReceipt(
