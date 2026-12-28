@@ -9,6 +9,9 @@
 //
 // Draft decisions are the SPEC's "owner approval rate without edits" (Success metrics; AI reply generation, Quality
 // checks: "track how often owners approve without editing"), per location and per prompt version.
+//
+// Bounces and spam complaints on review emails are the SPEC's complaint-rate monitoring (Compliance, CAN-SPAM). The
+// share is over all businesses together, because they all send from the same domain.
 import {
   and,
   asc,
@@ -31,6 +34,7 @@ import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, businesses, locations, replyDrafts, reviewRequests, sheetSources, visits } from "../db/schema";
 import { OVERDUE_MS, WAITING_FOR_OWNER } from "../inbox/inbox";
 import { countsAsPersonOptedOut } from "../optout/optout";
+import { EMAIL_BOUNCED_ACTION, EMAIL_COMPLAINED_ACTION } from "../requests/delivery";
 import { POST_FAILURE_ACTIONS } from "../reviews/post";
 import { JOB_MAX_AGE_MS, jobsGaveUp, jobsStatus, type JobState } from "../jobs/status";
 import {
@@ -62,6 +66,8 @@ export type SendCounts = {
   emails: number;
   clicks: number;
   optOuts: number;
+  bounces: number; // review emails the recipient's mail server refused
+  complaints: number; // review emails the recipient marked as spam
 };
 // What owners did with the reply drafts they decided on. Each draft counts once, by the owner's first decision.
 export type DraftDecisions = {
@@ -79,6 +85,8 @@ export type DashboardLocation = {
   sheet: { lastReadAt: Date | null; late: boolean } | null; // lastReadAt null: not read yet; null: no sheet, or not fully set up
 };
 export type DashboardBusiness = { id: string; name: string; status: string; locations: DashboardLocation[] };
+// Review emails of every business listed, in the last 30 days.
+export type EmailHealth = Pick<SendCounts, "emails" | "bounces" | "complaints"> & { complaintsHigh: boolean };
 export type DashboardJob = {
   name: string;
   state: JobState;
@@ -91,6 +99,7 @@ export type Dashboard = {
   jobs: DashboardJob[];
   problems: ProblemSection[];
   businesses: DashboardBusiness[];
+  email: EmailHealth;
   prompts: PromptDecisions[]; // decisions in the last 30 days, all businesses together
 };
 
@@ -102,7 +111,16 @@ const NO_QUEUE: Queue = {
   draftsOverdue: 0,
   repliesApproved: 0,
 };
-const NO_SENDS: SendCounts = { requests: 0, reminders: 0, texts: 0, emails: 0, clicks: 0, optOuts: 0 };
+const NO_SENDS: SendCounts = {
+  requests: 0,
+  reminders: 0,
+  texts: 0,
+  emails: 0,
+  clicks: 0,
+  optOuts: 0,
+  bounces: 0,
+  complaints: 0,
+};
 
 const NO_DECISIONS: DraftDecisions = { asWritten: 0, edited: 0, rejected: 0 };
 
@@ -179,7 +197,39 @@ async function sendCounts(db: Db, now: Date, days: number) {
       .where(and(countsAsPersonOptedOut, gte(auditLog.at, since), lte(auditLog.at, now)))
       .groupBy(auditLog.locationId),
   );
-  return (locationId: string): SendCounts => ({ ...NO_SENDS, ...sends.get(locationId), ...optOuts.get(locationId) });
+  const actionCount = (action: string) => sql`count(*) filter (where ${eq(auditLog.action, action)})`.mapWith(Number);
+  const emailEvents = byLocation(
+    await db
+      .select({
+        locationId: auditLog.locationId,
+        bounces: actionCount(EMAIL_BOUNCED_ACTION),
+        complaints: actionCount(EMAIL_COMPLAINED_ACTION),
+      })
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.entity, "review_request"),
+          inArray(auditLog.action, [EMAIL_BOUNCED_ACTION, EMAIL_COMPLAINED_ACTION]),
+          gte(auditLog.at, since),
+          lte(auditLog.at, now),
+        ),
+      )
+      .groupBy(auditLog.locationId),
+  );
+  return (locationId: string): SendCounts => ({
+    ...NO_SENDS,
+    ...sends.get(locationId),
+    ...optOuts.get(locationId),
+    ...emailEvents.get(locationId),
+  });
+}
+
+export function emailHealth(list: DashboardBusiness[]): EmailHealth {
+  const sent = list.flatMap((b) => b.locations.map((l) => l.sent.days30));
+  const sum = (k: "emails" | "bounces" | "complaints") => sent.reduce((a, c) => a + c[k], 0);
+  const [emails, bounces, complaints] = [sum("emails"), sum("bounces"), sum("complaints")];
+  // SPEC Integrations, Resend: "keep spam complaints under 0.10%", so 1 in 1,000 is already too many.
+  return { emails, bounces, complaints, complaintsHigh: complaints > 0 && complaints * 1000 >= emails };
 }
 
 // One value of an audit row's "key=value;key=value" detail.
@@ -415,11 +465,13 @@ async function loadBusinesses(db: Db, now: Date, decisions30: DecisionRow[]): Pr
 
 export async function loadDashboard(now: Date = new Date(), db: Db = defaultDb): Promise<Dashboard> {
   const decisions30 = await draftDecisions(db, now, 30);
+  const list = await loadBusinesses(db, now, decisions30);
   return {
     now,
     jobs: await loadJobs(db, now),
     problems: await loadProblems(db, now),
-    businesses: await loadBusinesses(db, now, decisions30),
+    businesses: list,
+    email: emailHealth(list),
     prompts: byPrompt(decisions30),
   };
 }
