@@ -29,7 +29,7 @@ export function findForCopyPage(b: Biz, o: { values?: DeletionValues; errors?: D
 export const COPY_ERRORS = {
   needs_confirmation: "Tick the box to confirm.",
   unticked: "Tick the records that belong to this person, or only the last box if none does.",
-  empty: "Nothing was downloaded. Nothing else is kept for the phone number or email they gave.",
+  empty: "Nothing was downloaded. If none of these records is theirs, there is nothing to put in the file.",
   changed: "Nothing was downloaded. The stored records changed since you looked, so check them again.",
 } as const;
 
@@ -72,8 +72,14 @@ export function copyPage(
   const intro = v.matches.length
     ? "<p>These records match, or share a phone number or email with one that does. Two people can share one, so tick only the records of the person who asked.</p>"
     : `<p>There is no customer record for ${e(asked)} at this business.</p>`;
+  // Said before any box is ticked, so it holds either way: what is kept at an unticked record's location for its phone
+  // or email is left out as that person's (addressLines in ./customerCopy.ts, audit O-221-1).
   const other = v.other
-    ? "<p>An opt-in page sign-up, proof of consent for texts or an opt-out is also kept for the phone number or email they gave. The file includes it.</p>"
+    ? `<p>An opt-in page sign-up, proof of consent for texts or an opt-out is also kept for the phone number or email they gave. The file includes it${
+        v.matches.length
+          ? ", except what a location keeps for a phone number or email that is also on a record there you leave unticked. That counts as the other person's, and the file says at most “Do not contact” for it"
+          : ""
+      }.</p>`
     : "";
   return page(
     status,
