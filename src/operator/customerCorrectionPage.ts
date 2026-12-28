@@ -35,7 +35,7 @@ export function findForCorrectionPage(
     `${
       o.done
         ? notice(
-            "Done. The record is corrected. Ask the business to correct its own list or Sheet too, or a later list can bring the old details back.",
+            "Done. The record is corrected, and this location no longer messages the details you replaced. Ask the business to correct its own list or Sheet too, or this customer's next visits can be refused or skipped.",
           )
         : ""
     }${formError(

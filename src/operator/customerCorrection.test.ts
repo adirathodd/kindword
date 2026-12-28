@@ -5,8 +5,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "../db/client";
 import * as s from "../db/schema";
 import { COLUMNS, importCsv } from "../intake/importCsv";
-import { isSuppressed, optOut } from "../optout/optout";
-import { sendDueRequests } from "../requests/requests";
+import { countsAsPersonOptedOut, isSuppressed, optOut, optOutEmail, unsubscribeToken } from "../optout/optout";
+import { lockLocation, scheduleReviewRequests, sendDueRequests } from "../requests/requests";
 import {
   correctCustomerOnRequest,
   findForCorrection,
@@ -266,6 +266,95 @@ describe("correctCustomerOnRequest (FR-20, FR-23)", () => {
     await correct(b, p, c, { email: to });
     expect((await reread(c.id)).optedOutAt).toBeNull();
     expect(await isSuppressed(b.locs[0], "email", to)).toBe(false);
+  });
+
+  it("a later list with the old details is not messaged, and is no opt-out unless they opted out", async () => {
+    for (const out of [false, true]) {
+      const b = await business();
+      const p = person();
+      const c = await customer(b, p);
+      if (out) await db.transaction((tx) => optOut(tx, b.locs[0], "sms", p.phone, "customer_sms"));
+      await correct(b, p, c, { email: address(), removePhone: true });
+      for (const old of [{ email: p.email }, { phone: p.phone }]) {
+        const again = await customer(b, old);
+        expect(again.id).not.toBe(c.id);
+        await scheduleReviewRequests({ now: new Date(`${day(1)}T17:00:00Z`) });
+        const [visit] = await db.select().from(s.visits).where(eq(s.visits.customerId, again.id));
+        const rows = await db.select().from(s.reviewRequests).where(eq(s.reviewRequests.visitId, visit.id));
+        expect(rows).toMatchObject([{ status: "skipped", skipReason: "opted_out" }]);
+      }
+      const sources = await db
+        .select({ source: s.suppressionList.source })
+        .from(s.suppressionList)
+        .where(and(eq(s.suppressionList.locationId, b.locs[0]), eq(s.suppressionList.address, p.email)));
+      expect(sources).toEqual([{ source: out ? "correction" : "address_replaced" }]);
+    }
+  });
+
+  it("an email corrected by mistake can be put back and is messaged again", async () => {
+    const b = await business();
+    const p = person();
+    const c = await customer(b, p);
+    const wrong = address();
+    await correct(b, p, c, { email: wrong });
+    expect(await isSuppressed(b.locs[0], "email", p.email)).toBe(true);
+    expect(await correct(b, { email: wrong }, c, { email: p.email })).toEqual({ ok: true, changed: true });
+    expect(await isSuppressed(b.locs[0], "email", p.email)).toBe(false);
+    expect((await reread(c.id)).optedOutAt).toBeNull();
+  });
+
+  it("an unsubscribe link in an email sent before the correction opts out the new email too, counted once", async () => {
+    const b = await business();
+    const p = { email: address() };
+    const c = await customer(b, p);
+    const rr = await request(c.id, { channel: "email", status: "sent", sentAt: new Date() });
+    const token = unsubscribeToken(b.locs[0], p.email, rr.id);
+    const to = address();
+    await correct(b, p, c, { email: to });
+    for (let i = 0; i < 2; i++) expect(await optOutEmail(token)).toBe("opted_out");
+    expect((await reread(c.id)).optedOutAt).not.toBeNull();
+    expect(await isSuppressed(b.locs[0], "email", to)).toBe(true);
+    expect(await isSuppressed((await business()).locs[0], "email", p.email)).toBe(true); // platform-wide, as before
+    expect(await db.$count(s.auditLog, and(eq(s.auditLog.locationId, b.locs[0]), countsAsPersonOptedOut))).toBe(1);
+    // A link from before request IDs were in it still works for its own address.
+    const old = address();
+    expect(await optOutEmail(unsubscribeToken(b.locs[0], old))).toBe("opted_out");
+    expect(await isSuppressed(b.locs[0], "email", old)).toBe(true);
+  });
+
+  it("a text being scheduled at that moment is moved to email too", async () => {
+    const b = await business();
+    const p = person();
+    const c = await customer(b, p);
+    let run: ReturnType<typeof correct> | undefined;
+    const rr = await db.transaction(async (tx) => {
+      await lockLocation(tx, b.locs[0]);
+      const [visit] = await tx.select().from(s.visits).where(eq(s.visits.customerId, c.id));
+      run = correct(b, p, c, { removePhone: true });
+      await new Promise((r) => setTimeout(r, 200));
+      const [row] = await tx
+        .insert(s.reviewRequests)
+        .values({ visitId: visit.id, scheduledFor: new Date(), channel: "sms", attempt: 1 })
+        .returning();
+      return row;
+    });
+    expect(await run).toEqual({ ok: true, changed: true });
+    expect((await requestRow(rr.id)).channel).toBe("email");
+  });
+
+  it("a STOP or a deletion request takes over the block on a replaced number", async () => {
+    const b = await business();
+    const p = person();
+    const c = await customer(b, p);
+    await correct(b, p, c, { email: address(), removePhone: true });
+    expect(await db.transaction((tx) => optOut(tx, b.locs[0], "sms", p.phone, "customer_sms"))).toBe(true);
+    await deleteCustomerOnRequest(SESSION, b.id, input({ email: p.email }), []);
+    const rows = await db
+      .select({ address: s.suppressionList.address, source: s.suppressionList.source })
+      .from(s.suppressionList)
+      .where(and(eq(s.suppressionList.locationId, b.locs[0]), inArray(s.suppressionList.address, [p.phone, p.email])));
+    expect(rows.find((r) => r.address === p.phone)?.source).toBe("customer_sms");
+    expect(rows.find((r) => r.address === p.email)?.source).toBe("deletion_request");
   });
 
   it("waits for a STOP being recorded at that moment, so it is not lost", async () => {

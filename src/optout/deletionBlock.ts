@@ -20,6 +20,12 @@ export const withDeletionMark = (source: string) => source + SUFFIX;
 // The row is there because of a deletion request alone: no STOP, unsubscribe or provider opt-out.
 export const onlyDeletionMark = eq(suppressionList.source, DELETION_SOURCE);
 
+// The mark a correction (src/operator/customerCorrection.ts) leaves at the location on the address it replaced, so a
+// later list with the old details neither messages it nor asks the person twice (FR-9). Not an opt-out either.
+export const REPLACED_SOURCE = "address_replaced";
+// The row blocks messages, but nobody opted out: no STOP, unsubscribe, provider or operator opt-out.
+export const notAnOptOut = or(onlyDeletionMark, eq(suppressionList.source, REPLACED_SOURCE))!;
+
 const marked = or(onlyDeletionMark, sql`right(${suppressionList.source}, ${SUFFIX.length}) = ${SUFFIX}`);
 
 // The addresses are already normalized (E.164, lower-case email).

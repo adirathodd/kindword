@@ -18,7 +18,7 @@ import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, businesses, customers, locations, suppressionList, visits } from "../db/schema";
-import { DELETION_SOURCE, withDeletionMark } from "../optout/deletionBlock";
+import { DELETION_SOURCE, REPLACED_SOURCE, withDeletionMark } from "../optout/deletionBlock";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
 import type { Fields } from "./businesses";
@@ -207,7 +207,10 @@ async function deleteMatches(
     // An address that had already opted out keeps its row, its date and its source, and gets the mark added.
     const added = await tx
       .update(suppressionList)
-      .set({ source: sql`${suppressionList.source} || ${withDeletionMark("")}` })
+      .set({
+        // A block left by a correction is not an opt-out, so it becomes a plain deletion block.
+        source: sql`case when ${suppressionList.source} = ${REPLACED_SOURCE} then ${DELETION_SOURCE}::text else ${suppressionList.source} || ${withDeletionMark("")}::text end`,
+      })
       .where(
         and(
           optOutsOf({ phones, emails }),

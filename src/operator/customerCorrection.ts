@@ -8,16 +8,18 @@
 //
 // - Two records are never merged: an email another record at the location has is refused.
 // - Someone who opted out stays opted out (FR-8). An opt-out is kept per address, so it is carried to the record and to
-//   the new email.
+//   the new email. An unsubscribe link in an email already sent still reaches them (optOutEmail, src/optout/optout.ts).
+// - The replaced email or number is blocked at that location, so a later list with the old details is not messaged.
 // - A request not sent yet, due as a text to a removed number, goes by email instead (FR-6, FR-10). One already sent is
 //   left alone, and its reminder is skipped: a reminder uses the request's channel (FR-5).
 // - audit_log: IDs, field names, the date received and who sent the request, never a name or an address (FR-19).
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, not, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, businesses, customers, reviewRequests, suppressionList, visits } from "../db/schema";
-import { deletionRequested } from "../optout/deletionBlock";
-import { isSuppressed, lockOptOut } from "../optout/optout";
+import { deletionRequested, notAnOptOut, REPLACED_SOURCE } from "../optout/deletionBlock";
+import { CARRIED_SOURCE, lockOptOut } from "../optout/optout";
+import { lockLocation } from "../requests/requests";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
 import type { Fields } from "./businesses";
@@ -27,8 +29,6 @@ import { quiet } from "./fields";
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 const MAX_NAME = 200;
-// The source of an opt-out carried to a corrected email.
-export const CORRECTION_SOURCE = "correction";
 
 export type CorrectionValues = { name: string; email: string; removePhone: boolean };
 export type CorrectionErrors = { name?: string; email?: string };
@@ -69,8 +69,20 @@ async function hasOptedOut(tx: Tx, c: typeof customers.$inferSelect) {
     ] as const
   ).flatMap(([channel, address]) => (address ? [{ channel, address }] : []));
   for (const a of addresses) await lockOptOut(tx, c.locationId, a.channel, a.address);
-  for (const a of addresses) if (await isSuppressed(c.locationId, a.channel, a.address, tx)) return true;
-  return c.optedOutAt !== null;
+  const [hit] = await tx
+    .select({ id: suppressionList.id })
+    .from(suppressionList)
+    .where(
+      and(
+        or(isNull(suppressionList.locationId), eq(suppressionList.locationId, c.locationId)),
+        or(
+          ...addresses.map((a) => and(eq(suppressionList.channel, a.channel), eq(suppressionList.address, a.address))),
+        ),
+        not(notAnOptOut),
+      ),
+    )
+    .limit(1);
+  return !!hit || c.optedOutAt !== null;
 }
 
 async function correct(
@@ -123,6 +135,8 @@ async function correct(
 
     // The requests and opt-outs before the customer row, the order a send and a STOP take them in, so none deadlock.
     if (removePhone) {
+      // Waits for a request being scheduled now as a text to this number, so it is moved too.
+      await lockLocation(tx, c.locationId);
       const moved = await tx
         .update(reviewRequests)
         .set({ channel: "email" })
@@ -151,10 +165,30 @@ async function correct(
         );
     }
     const optedOut = (newEmail || removePhone) && (await hasOptedOut(tx, c));
-    if (optedOut && normalizedEmail)
+    // The addresses this location must not message from now on: the replaced ones, so a later list with the old details
+    // can't, and for someone who opted out the email the record keeps as well.
+    const replaced = optedOut ? CARRIED_SOURCE : REPLACED_SOURCE;
+    const blocks = [
+      newEmail && c.normalizedEmail && { channel: "email" as const, address: c.normalizedEmail, source: replaced },
+      removePhone && c.normalizedPhone && { channel: "sms" as const, address: c.normalizedPhone, source: replaced },
+      optedOut && normalizedEmail && { channel: "email" as const, address: normalizedEmail, source: CARRIED_SOURCE },
+    ].filter((x) => !!x);
+    // An email replaced by mistake and now put back is the person's again.
+    if (newEmail && normalizedEmail)
+      await tx
+        .delete(suppressionList)
+        .where(
+          and(
+            eq(suppressionList.locationId, c.locationId),
+            eq(suppressionList.channel, "email"),
+            eq(suppressionList.address, normalizedEmail),
+            eq(suppressionList.source, REPLACED_SOURCE),
+          ),
+        );
+    if (blocks.length)
       await tx
         .insert(suppressionList)
-        .values({ locationId: c.locationId, channel: "email", address: normalizedEmail, source: CORRECTION_SOURCE })
+        .values(blocks.map((x) => ({ ...x, locationId: c.locationId })))
         .onConflictDoNothing();
     await tx
       .update(customers)

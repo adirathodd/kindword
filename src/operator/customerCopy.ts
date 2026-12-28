@@ -19,7 +19,7 @@ import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import Papa from "papaparse";
 import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, businesses, consentEvidence, customers, locations, smsOptIns, suppressionList } from "../db/schema";
-import { DELETION_SOURCE } from "../optout/deletionBlock";
+import { DELETION_SOURCE, REPLACED_SOURCE } from "../optout/deletionBlock";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
 import { findMatches, type CustomerMatch, type DeletionInput } from "./customerDeletion";
@@ -164,7 +164,12 @@ async function addressLines(
     if (o.locationId === null || o.location === null || o.tz === null) continue;
     if (someoneElses(o.locationId, o.address)) continue;
     // Only a deletion request's block: the customer never sent a STOP or unsubscribed there (src/optout/deletionBlock.ts).
-    const what = o.source === DELETION_SOURCE ? "Blocked after a deletion request" : "Opted out";
+    const what =
+      o.source === DELETION_SOURCE
+        ? "Blocked after a deletion request"
+        : o.source === REPLACED_SOURCE
+          ? "Blocked after a correction"
+          : "Opted out";
     const name = `Opt-out ${++n}`;
     lines.push([name, o.location, "Phone or email", o.address], [name, o.location, what, zoned(o.at, o.tz)]);
   }
