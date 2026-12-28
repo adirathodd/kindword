@@ -199,3 +199,7 @@ sync-2026-12-26-06 (SPEC sync at main f8491e7) changed, in `docs/SPEC.md`: the h
 Monthly report without Google settings, and the phone approval buttons (2026-12-27) changed, in `docs/SPEC.md`: the **Implementation status** rows FR-11 (one sentence on the Google settings), FR-14 (one sentence on the pinned buttons) and FR-17 (when own figures only are sent). Copy all three into the Claude Doc.
 
 After #230 to #233 merged (2026-12-28), this sync was corrected before merging, in `docs/SPEC.md`: the status sentence (notes #231 to #233) and the **FR-23** row (Kindword pages now at 2026-12-26-draft, the Google access and waitlist sentences fixed by #231, and those two Missing notes removed). The FR-17, FR-18 and FR-19 rows do not yet mention #232 and #233; the next sync should add them. Copy these edits into the Claude Doc too.
+
+What an email bounce or spam complaint does (2026-12-28) (#233) changed, in `docs/SPEC.md`: the **Data model** pending\_receipts row (for an email, failed is a bounce), and a new open item under **Decisions needed**, "What an email bounce or spam complaint does". Copy both into the Claude Doc.
+
+sync-2026-12-28-01 (SPEC sync at main be0889e) changed, in `docs/SPEC.md`: the header line and the status sentence (now be0889e); and the **Implementation status** rows FR-17 (#232 in the status cell), FR-18 (bounce and spam counts, #233) and FR-19 (the email\_bounced and email\_complained rows). These are the rows the note above left for the next sync. Copy all five into the Claude Doc.
