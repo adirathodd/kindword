@@ -22,6 +22,8 @@ import { confirmationText, recordConfirmationText, recordSendError } from "./con
 
 // The source of an opt-out the operator recorded by hand.
 export const OPERATOR_SOURCE = "operator";
+// The source of an opt-out a correction carried over (src/operator/customerCorrection.ts).
+export const CARRIED_SOURCE = "correction";
 
 type Channel = (typeof channel.enumValues)[number];
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -138,8 +140,10 @@ export async function optOut(
   // row left by a correction, without a mark to keep.
   // Likewise the first STOP text after an opt-out the operator recorded by hand (src/operator/optOut.ts), which sent
   // nothing: Twilio or we confirm the STOP, so it must count as a text for the consent records (D-13).
-  const plainOperator = eq(suppressionList.source, OPERATOR_SOURCE);
-  const operatorRow = or(plainOperator, eq(suppressionList.source, withDeletionMark(OPERATOR_SOURCE)));
+  // And after one a correction carried over from the person's other address, which sent nothing to this one.
+  const silent = [OPERATOR_SOURCE, CARRIED_SOURCE];
+  const plainSilent = inArray(suppressionList.source, silent);
+  const silentRow = or(plainSilent, inArray(suppressionList.source, silent.map(withDeletionMark)));
   const add = async (loc: string | null) =>
     (
       await tx
@@ -148,10 +152,10 @@ export async function optOut(
         .onConflictDoUpdate({
           target: [suppressionList.locationId, suppressionList.channel, suppressionList.address],
           set: {
-            source: sql`case when ${or(plainOperator, eq(suppressionList.source, REPLACED_SOURCE))} then ${source}::text else ${withDeletionMark(source)}::text end`,
+            source: sql`case when ${or(plainSilent, eq(suppressionList.source, REPLACED_SOURCE))} then ${source}::text else ${withDeletionMark(source)}::text end`,
             createdAt: sql`now()`,
           },
-          setWhere: source === "customer_sms" ? or(notAnOptOut, operatorRow) : notAnOptOut,
+          setWhere: source === "customer_sms" ? or(notAnOptOut, silentRow) : notAnOptOut,
         })
         .returning({ id: suppressionList.id })
     ).length > 0;
@@ -290,19 +294,22 @@ function readToken(token: string): { locationId: string; email: string; requestI
   }
 }
 
-// The source of an opt-out carried to the person's other address by a correction.
-export const CARRIED_SOURCE = "correction";
+// The customer a review request is about, as their details are now.
+async function requestCustomer(tx: Tx, locationId: string, requestId: string) {
+  const [c] = await tx
+    .select({ id: customers.id, phone: customers.normalizedPhone, email: customers.normalizedEmail })
+    .from(reviewRequests)
+    .innerJoin(visits, eq(visits.id, reviewRequests.visitId))
+    .innerJoin(customers, eq(customers.id, visits.customerId))
+    .where(and(eq(reviewRequests.id, requestId), eq(customers.locationId, locationId)));
+  return c;
+}
 
 // The customer this email was about has another address since (src/operator/customerCorrection.ts): opted out at this
 // location too, or their reminder would still go to the new one. Not platform-wide, as the old address may have been
 // someone else's, and not audited again: optOut has counted this person.
 async function optOutCorrected(tx: Tx, locationId: string, requestId: string, oldEmail: string) {
-  const [c] = await tx
-    .select({ id: customers.id, email: customers.normalizedEmail })
-    .from(reviewRequests)
-    .innerJoin(visits, eq(visits.id, reviewRequests.visitId))
-    .innerJoin(customers, eq(customers.id, visits.customerId))
-    .where(and(eq(reviewRequests.id, requestId), eq(customers.locationId, locationId)));
+  const c = await requestCustomer(tx, locationId, requestId);
   if (!c?.email || c.email === oldEmail) return;
   await tx
     .insert(suppressionList)
@@ -321,7 +328,10 @@ export async function optOutEmail(token: string, db: Db = defaultDb): Promise<"o
     .transaction(async (tx) => {
       // A deleted location gets the platform-wide entry only (a location row would violate its FK).
       const [loc] = await tx.select({ id: locations.id }).from(locations).where(eq(locations.id, t.locationId));
-      await optOut(tx, loc?.id ?? null, "email", t.email, "customer_email");
+      // Their other address, and a corrected one, so someone who opted out by it already is not counted twice.
+      const c = loc && t.requestId ? await requestCustomer(tx, loc.id, t.requestId) : undefined;
+      const samePerson = { phone: c?.phone ?? undefined, email: c?.email ?? undefined };
+      await optOut(tx, loc?.id ?? null, "email", t.email, "customer_email", undefined, samePerson);
       if (loc && t.requestId) await optOutCorrected(tx, loc.id, t.requestId, t.email);
       return "opted_out" as const; // idempotent: a second click is still "opted_out"
     })

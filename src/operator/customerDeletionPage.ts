@@ -83,7 +83,7 @@ export function findCustomerPage(
     "Delete one customer",
     `${o.done ? notice("Done. The customer's details are deleted, and this business can't contact them or add them again. Tell the customer it is done.") : ""}${formError(
       o.error ?? (invalid ? "Fix the fields marked below." : null),
-    )}<p>For a customer who asked for their details to be deleted. Enter what they gave you; you see what is stored before anything is deleted.</p>${findCustomerForm(
+    )}<p>For a customer who asked for their details to be deleted. Enter what they gave you; you see what is stored before anything is deleted. If their email or phone number was corrected here before, submit the old one too, or a later list can add it again.</p>${findCustomerForm(
       path(b.id),
       o.values ?? deletionValues(),
       errors,

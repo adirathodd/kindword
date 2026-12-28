@@ -322,6 +322,28 @@ describe("correctCustomerOnRequest (FR-20, FR-23)", () => {
     expect(await isSuppressed(b.locs[0], "email", old)).toBe(true);
   });
 
+  it("a STOP, then an unsubscribe from the old address, counts one person", async () => {
+    const b = await business();
+    const p = person();
+    const c = await customer(b, p);
+    const rr = await request(c.id, { channel: "email", status: "sent", sentAt: new Date() });
+    await correct(b, p, c, { email: address() });
+    await db.transaction((tx) => optOut(tx, b.locs[0], "sms", p.phone, "customer_sms"));
+    await optOutEmail(unsubscribeToken(b.locs[0], p.email, rr.id));
+    expect(await db.$count(s.auditLog, and(eq(s.auditLog.locationId, b.locs[0]), countsAsPersonOptedOut))).toBe(1);
+  });
+
+  it("a STOP from a number removed after an unsubscribe is new, so it is confirmed, and counts no second person", async () => {
+    const b = await business();
+    const p = person();
+    const c = await customer(b, p);
+    await db.transaction((tx) => optOut(tx, b.locs[0], "email", p.email, "customer_email"));
+    await correct(b, p, c, { removePhone: true });
+    expect(await db.transaction((tx) => optOut(tx, b.locs[0], "sms", p.phone, "customer_sms"))).toBe(true);
+    expect(await db.transaction((tx) => optOut(tx, b.locs[0], "sms", p.phone, "customer_sms"))).toBe(false);
+    expect(await db.$count(s.auditLog, and(eq(s.auditLog.locationId, b.locs[0]), countsAsPersonOptedOut))).toBe(1);
+  });
+
   it("a text being scheduled at that moment is moved to email too", async () => {
     const b = await business();
     const p = person();
