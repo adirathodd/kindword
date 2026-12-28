@@ -40,6 +40,7 @@ Checked in a local practice run on 2026-12-25 with made-up data. Email, texting 
 - **Customer texts STOP or unsubscribes:** nothing to do. They are blocked at once, including on later lists.
 - **Customer opts out by email or phone:** use "Record an opt-out" on the businesses page.
 - **Customer asks for deletion:** use "delete that customer" under "One customer's request" on the business page. Later lists can't add them back.
+- **Customer says their details are wrong:** use "correct that customer's details" in the same place. Ask the client to fix their own list or Sheet too, or a later list can bring the old details back. A new phone number can't be entered: it needs its own written consent.
 - **Client wants a break:** press "Pause business". Nothing goes to customers until you resume.
 
 ## When a client leaves

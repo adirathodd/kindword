@@ -115,6 +115,10 @@ async function samePersonAddresses(tx: Tx, locationId: string, address: string, 
   return [...given, ...onFile.flatMap((c) => [c.phone, c.email])].filter((a): a is string => !!a && a !== address);
 }
 
+// Held to the end of the transaction. Also taken by a correction of the address (src/operator/customerCorrection.ts).
+export const lockOptOut = (tx: Tx, locationId: string, ch: Channel, address: string) =>
+  tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`optout:${locationId}:${ch}:${address}`}))`);
+
 // Adds the location row (if known) and the platform-wide row, marks the location's customer opted out, and audits.
 // Returns true only the first time this location (or, with no location, the platform) records the opt-out,
 // so a retried webhook or second STOP changes nothing and triggers no confirmation.
@@ -153,8 +157,7 @@ export async function optOut(
     ).length > 0;
   // An opt-out already here that the row below takes over was the operator's. The lock makes two opt-outs of the same
   // address at one location take turns, so the later one sees the earlier.
-  if (locationId)
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`optout:${locationId}:${ch}:${address}`}))`);
+  if (locationId) await lockOptOut(tx, locationId, ch, address);
   const hadOptedOut = !!locationId && (await anyOptedOut(tx, locationId, [address]));
   const isNew = locationId ? await add(locationId) : false;
   const platformNew = await add(null);
