@@ -180,10 +180,12 @@ export const JOBS: Record<string, () => Promise<JobResult>> = {
       },
       draft: async () => ({ ...(await draftPendingReviews(configure(() => draftModelFromEnv()))) }),
       post: async () => {
-        if (googleOff) return { google: "off" }; // approved replies wait for the operator to post them by hand
-        // Nothing is posted, but the run counts toward each reply's 3 days (D-21).
-        if (!pollFailed)
-          return { skipped: "poll_failed", failed: count((await countUncheckedReplies()).failed.map((f) => f.code)) };
+        // Nothing is posted, but the run counts toward each reply's 3 days (D-21). Also with Google off: a reply at a
+        // location whose access was lost cannot be posted by hand either (D-20), so it must still go back to the owner.
+        if (!pollFailed) {
+          const failed = count((await countUncheckedReplies()).failed.map((f) => f.code));
+          return googleOff ? { google: "off", failed } : { skipped: "poll_failed", failed };
+        }
         const poster = new BusinessProfileClient(configure(() => googleOAuthConfigFromEnv()));
         const r = await postApprovedReplies({ poster, tokenSecret: googleTokenSecret(), skipLocationIds: pollFailed });
         return {

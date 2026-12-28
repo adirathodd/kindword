@@ -203,7 +203,13 @@ describe("failures and retries", () => {
     it("still sends the monthly report and drafts pasted reviews, and neither run fails", async () => {
       await runScheduled(msg("monthly-report"));
       await runScheduled(msg("reviews"));
-      expect(calls.list).toEqual(["sendMonthlyReports", "draftPendingReviews", "sendLowRatingAlerts"]);
+      // Replies still count toward their 3 days (D-21, audit F-232-1), see run.test.ts.
+      expect(calls.list).toEqual([
+        "sendMonthlyReports",
+        "draftPendingReviews",
+        "countUncheckedReplies",
+        "sendLowRatingAlerts",
+      ]);
       expect(console.error).not.toHaveBeenCalled();
     });
 
