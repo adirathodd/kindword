@@ -204,4 +204,4 @@ What an email bounce or spam complaint does (2026-12-28) (#233) changed, in `doc
 
 sync-2026-12-28-01 (SPEC sync at main be0889e) changed, in `docs/SPEC.md`: the header line and the status sentence (now be0889e); and the **Implementation status** rows FR-17 (#232 in the status cell), FR-18 (bounce and spam counts, #233) and FR-19 (the email\_bounced and email\_complained rows). These are the rows the note above left for the next sync. Copy all five into the Claude Doc.
 
-sync-2026-12-30-01 (SPEC sync at main 81980f0) changed, in `docs/SPEC.md`: the header line and the status sentence (now 81980f0, replacing be0889e above); and the **Implementation status** row FR-23 (the draft banner is gone since #238; the wording is still not approved). Copy all three into the Claude Doc.
+sync-2026-12-30-01 (SPEC sync at main 81980f0) changed, in `docs/SPEC.md`: the header line and the status sentence (now 81980f0, replacing be0889e above). Copy both into the Claude Doc.

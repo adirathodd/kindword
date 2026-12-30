@@ -56,7 +56,7 @@
     "FR-17 row: #232 in the status cell",
     "FR-18 row: bounce and spam counts, the 0.10% flag, counted only (#233)",
     "FR-19 row: email_bounced and email_complained audit rows (#233)",
-    "FR-23 row: the draft banner is gone (#238), the wording still needs approval"
+    "FR-23 row: no edit needed for #238. It never mentioned the banner, and the wording still needs approval"
   ],
   "doc_edits_pending": "docs/sync/proposed-spec-changes.md",
   "notion_changes": "See the SPEC sync log entry sync-2026-12-30-01",
