@@ -207,3 +207,5 @@ What an email bounce or spam complaint does (2026-12-28) (#233) changed, in `doc
 sync-2026-12-28-01 (SPEC sync at main be0889e) changed, in `docs/SPEC.md`: the header line and the status sentence (now be0889e); and the **Implementation status** rows FR-17 (#232 in the status cell), FR-18 (bounce and spam counts, #233) and FR-19 (the email\_bounced and email\_complained rows). These are the rows the note above left for the next sync. Copy all five into the Claude Doc.
 
 sync-2026-12-30-01 (SPEC sync at main 81980f0) changed, in `docs/SPEC.md`: the header line and the status sentence (now 81980f0, replacing be0889e above). Copy both into the Claude Doc.
+
+sync-2027-01-02-05 (SPEC sync at main 1e8bfa5) changed, in `docs/SPEC.md`: the header line and the status sentence (now 1e8bfa5, replacing 81980f0 above); and the **Implementation status** rows FR-15 (one clause in the 3-day rule, #235), FR-19 (the corrected, customer\_correction\_request and channel\_changed rows, #237) and FR-20 (correcting one customer, #237; two sentences before "The operator offboards a business from its page"). Copy all five into the Claude Doc.
