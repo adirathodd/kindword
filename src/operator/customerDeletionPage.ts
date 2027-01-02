@@ -15,13 +15,16 @@ import {
 } from "./customerDeletion";
 
 export const customerCopyPath = (businessId: string) => `/operator/businesses/${businessId}/customer-copy`;
+export const customerCorrectionPath = (businessId: string) => `/operator/businesses/${businessId}/customer-correction`;
 const path = (businessId: string) => `/operator/businesses/${businessId}/customer-deletion`;
 
 // The links on the business page, shown for an offboarded business too.
 export const customerDeletionSection = (businessId: string) =>
   `<h2>One customer's request</h2><p>If a customer asks for a copy of their details, <a href="${e(
     customerCopyPath(businessId),
-  )}">download a copy for that customer</a>. If they ask for their details to be deleted, <a href="${e(
+  )}">download a copy for that customer</a>. If something is wrong, <a href="${e(
+    customerCorrectionPath(businessId),
+  )}">correct that customer's details</a>. If they ask for their details to be deleted, <a href="${e(
     path(businessId),
   )}">delete that customer</a>; they are not added again from a later list. If they ask for both, download the copy first.</p>`;
 
@@ -38,7 +41,8 @@ export const toBusiness = (b: Biz) => backLink(`/operator/businesses/${b.id}`, `
 const KEPT =
   "Kept: a record of the phone number and email so they are not contacted or added again, proof of consent for numbers that were texted, opt-in page sign-ups, and the audit log.";
 
-// The form that finds the customer, shared with the copy request (./customerCopyPage.ts).
+// The form that finds the customer, shared with the copy and correction requests (./customerCopyPage.ts,
+// ./customerCorrectionPage.ts).
 export function findCustomerForm(action: string, v: DeletionValues, errors: DeletionErrors) {
   const options = (Object.entries(REQUESTED_BY_LABELS) as [RequestedBy, string][])
     .map(([id, label]) => `<option value="${id}"${id === v.requestedBy ? " selected" : ""}>${e(label)}</option>`)
@@ -79,7 +83,7 @@ export function findCustomerPage(
     "Delete one customer",
     `${o.done ? notice("Done. The customer's details are deleted, and this business can't contact them or add them again. Tell the customer it is done.") : ""}${formError(
       o.error ?? (invalid ? "Fix the fields marked below." : null),
-    )}<p>For a customer who asked for their details to be deleted. Enter what they gave you; you see what is stored before anything is deleted.</p>${findCustomerForm(
+    )}<p>For a customer who asked for their details to be deleted. Enter what they gave you; you see what is stored before anything is deleted. If their email or phone number was corrected here before, submit the old one too, or a later list can add it again.</p>${findCustomerForm(
       path(b.id),
       o.values ?? deletionValues(),
       errors,

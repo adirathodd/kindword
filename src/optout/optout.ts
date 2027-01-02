@@ -10,16 +10,20 @@ import {
   customers,
   locations,
   optOutConfirmations,
+  reviewRequests,
   suppressionList,
+  visits,
 } from "../db/schema";
 import { normalizePhone } from "../intake/normalize";
-import { onlyDeletionMark, withDeletionMark } from "./deletionBlock";
+import { notAnOptOut, REPLACED_SOURCE, withDeletionMark } from "./deletionBlock";
 import { quiet } from "../operator/fields";
 import type { SmsProvider } from "../sms/provider";
 import { confirmationText, recordConfirmationText, recordSendError } from "./confirmations";
 
 // The source of an opt-out the operator recorded by hand.
 export const OPERATOR_SOURCE = "operator";
+// The source of an opt-out a correction carried over (src/operator/customerCorrection.ts).
+export const CARRIED_SOURCE = "correction";
 
 type Channel = (typeof channel.enumValues)[number];
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -84,17 +88,14 @@ export const countsAsPersonOptedOut = and(
 
 type Contact = { phone?: string; email?: string };
 
-// Whether any of these addresses is opted out of messages at the location; a deletion block alone is not an opt-out.
+// Whether any of these addresses is opted out of messages at the location; a block left by a deletion or a
+// correction is not an opt-out.
 async function anyOptedOut(tx: Tx, locationId: string, addresses: string[]) {
   const [hit] = await tx
     .select({ id: suppressionList.id })
     .from(suppressionList)
     .where(
-      and(
-        eq(suppressionList.locationId, locationId),
-        inArray(suppressionList.address, addresses),
-        not(onlyDeletionMark),
-      ),
+      and(eq(suppressionList.locationId, locationId), inArray(suppressionList.address, addresses), not(notAnOptOut)),
     )
     .limit(1);
   return !!hit;
@@ -115,6 +116,10 @@ async function samePersonAddresses(tx: Tx, locationId: string, address: string, 
   return [...given, ...onFile.flatMap((c) => [c.phone, c.email])].filter((a): a is string => !!a && a !== address);
 }
 
+// Held to the end of the transaction. Also taken by a correction of the address (src/operator/customerCorrection.ts).
+export const lockOptOut = (tx: Tx, locationId: string, ch: Channel, address: string) =>
+  tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`optout:${locationId}:${ch}:${address}`}))`);
+
 // Adds the location row (if known) and the platform-wide row, marks the location's customer opted out, and audits.
 // Returns true only the first time this location (or, with no location, the platform) records the opt-out,
 // so a retried webhook or second STOP changes nothing and triggers no confirmation.
@@ -131,11 +136,14 @@ export async function optOut(
   samePerson: Contact = {},
 ) {
   // A row left only by a deletion request (FR-20) is not an earlier opt-out: the first STOP after it takes it over,
-  // counts as new and gets its confirmation. The mark stays, so imports still refuse the customer.
+  // counts as new and gets its confirmation. The mark stays, so imports still refuse the customer. The same goes for a
+  // row left by a correction, without a mark to keep.
   // Likewise the first STOP text after an opt-out the operator recorded by hand (src/operator/optOut.ts), which sent
   // nothing: Twilio or we confirm the STOP, so it must count as a text for the consent records (D-13).
-  const plainOperator = eq(suppressionList.source, OPERATOR_SOURCE);
-  const operatorRow = or(plainOperator, eq(suppressionList.source, withDeletionMark(OPERATOR_SOURCE)));
+  // And after one a correction carried over from the person's other address, which sent nothing to this one.
+  const silent = [OPERATOR_SOURCE, CARRIED_SOURCE];
+  const plainSilent = inArray(suppressionList.source, silent);
+  const silentRow = or(plainSilent, inArray(suppressionList.source, silent.map(withDeletionMark)));
   const add = async (loc: string | null) =>
     (
       await tx
@@ -144,17 +152,16 @@ export async function optOut(
         .onConflictDoUpdate({
           target: [suppressionList.locationId, suppressionList.channel, suppressionList.address],
           set: {
-            source: sql`case when ${plainOperator} then ${source}::text else ${withDeletionMark(source)}::text end`,
+            source: sql`case when ${or(plainSilent, eq(suppressionList.source, REPLACED_SOURCE))} then ${source}::text else ${withDeletionMark(source)}::text end`,
             createdAt: sql`now()`,
           },
-          setWhere: source === "customer_sms" ? or(onlyDeletionMark, operatorRow) : onlyDeletionMark,
+          setWhere: source === "customer_sms" ? or(notAnOptOut, silentRow) : notAnOptOut,
         })
         .returning({ id: suppressionList.id })
     ).length > 0;
   // An opt-out already here that the row below takes over was the operator's. The lock makes two opt-outs of the same
   // address at one location take turns, so the later one sees the earlier.
-  if (locationId)
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`optout:${locationId}:${ch}:${address}`}))`);
+  if (locationId) await lockOptOut(tx, locationId, ch, address);
   const hadOptedOut = !!locationId && (await anyOptedOut(tx, locationId, [address]));
   const isNew = locationId ? await add(locationId) : false;
   const platformNew = await add(null);
@@ -260,14 +267,17 @@ function key() {
   return createHash("sha256").update(`unsubscribe:v1:${secret}`).digest();
 }
 
-export function unsubscribeToken(locationId: string, email: string) {
+// requestId: the review request the email is for, so an unsubscribe still reaches the customer after their email was
+// corrected (optOutEmail). Kept before the email: an email's local part can hold a "|" but never a bare ":".
+export function unsubscribeToken(locationId: string, email: string, requestId?: string) {
   const iv = randomBytes(12);
   const c = createCipheriv("aes-256-gcm", key(), iv);
-  const body = Buffer.concat([c.update(`${locationId}|${normalize("email", email)}`, "utf8"), c.final()]);
+  const text = `${locationId}|${requestId ? `r:${requestId}|` : ""}${normalize("email", email)}`;
+  const body = Buffer.concat([c.update(text, "utf8"), c.final()]);
   return Buffer.concat([iv, c.getAuthTag(), body]).toString("base64url");
 }
 
-function readToken(token: string): { locationId: string; email: string } | null {
+function readToken(token: string): { locationId: string; email: string; requestId?: string } | null {
   const raw = Buffer.from(token, "base64url");
   if (raw.length < 29) return null;
   try {
@@ -275,10 +285,40 @@ function readToken(token: string): { locationId: string; email: string } | null 
     d.setAuthTag(raw.subarray(12, 28));
     const text = Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString("utf8");
     const i = text.indexOf("|"); // first "|" only: an email's local part may contain one
-    return i > 0 ? { locationId: text.slice(0, i), email: text.slice(i + 1) } : null;
+    if (i <= 0) return null;
+    const rest = text.slice(i + 1);
+    const m = /^r:([0-9a-f-]{36})\|/.exec(rest); // absent in links sent before 2026-12-28
+    return { locationId: text.slice(0, i), email: rest.slice(m?.[0].length ?? 0), requestId: m?.[1] };
   } catch {
     return null; // tampered, truncated or signed with another key; never echo the token
   }
+}
+
+// The customer a review request is about, as their details are now.
+async function requestCustomer(tx: Tx, locationId: string, requestId: string) {
+  const [c] = await tx
+    .select({ id: customers.id, phone: customers.normalizedPhone, email: customers.normalizedEmail })
+    .from(reviewRequests)
+    .innerJoin(visits, eq(visits.id, reviewRequests.visitId))
+    .innerJoin(customers, eq(customers.id, visits.customerId))
+    .where(and(eq(reviewRequests.id, requestId), eq(customers.locationId, locationId)));
+  return c;
+}
+
+// The customer this email was about has another address since (src/operator/customerCorrection.ts): opted out at this
+// location too, or their reminder would still go to the new one. Not platform-wide, as the old address may have been
+// someone else's, and not audited again: optOut has counted this person.
+async function optOutCorrected(tx: Tx, locationId: string, requestId: string, oldEmail: string) {
+  const c = await requestCustomer(tx, locationId, requestId);
+  if (!c?.email || c.email === oldEmail) return;
+  await tx
+    .insert(suppressionList)
+    .values({ locationId, channel: "email", address: c.email, source: CARRIED_SOURCE })
+    .onConflictDoNothing();
+  await tx
+    .update(customers)
+    .set({ optedOutAt: sql`coalesce(${customers.optedOutAt}, now())` })
+    .where(eq(customers.id, c.id));
 }
 
 export async function optOutEmail(token: string, db: Db = defaultDb): Promise<"opted_out" | "invalid"> {
@@ -288,7 +328,11 @@ export async function optOutEmail(token: string, db: Db = defaultDb): Promise<"o
     .transaction(async (tx) => {
       // A deleted location gets the platform-wide entry only (a location row would violate its FK).
       const [loc] = await tx.select({ id: locations.id }).from(locations).where(eq(locations.id, t.locationId));
-      await optOut(tx, loc?.id ?? null, "email", t.email, "customer_email");
+      // Their other address, and a corrected one, so someone who opted out by it already is not counted twice.
+      const c = loc && t.requestId ? await requestCustomer(tx, loc.id, t.requestId) : undefined;
+      const samePerson = { phone: c?.phone ?? undefined, email: c?.email ?? undefined };
+      await optOut(tx, loc?.id ?? null, "email", t.email, "customer_email", undefined, samePerson);
+      if (loc && t.requestId) await optOutCorrected(tx, loc.id, t.requestId, t.email);
       return "opted_out" as const; // idempotent: a second click is still "opted_out"
     })
     .catch(quiet("unsubscribing")); // the route does not catch, and a database error quotes the addresses

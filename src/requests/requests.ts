@@ -91,7 +91,8 @@ const rowError = (job: string, id: string) => (e: unknown) => {
 // Rows whose location time zone Postgres does not know go last, so they can never fill a batch and starve others.
 const badZoneLast = sql`case when ${locations.timezone} in (select name from pg_timezone_names) then 0 else 1 end`;
 
-const lockLocation = (tx: Tx, locationId: string) =>
+// Also taken by a correction that removes a phone (src/operator/customerCorrection.ts).
+export const lockLocation = (tx: Tx, locationId: string) =>
   tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`review_requests:${locationId}`}))`);
 
 const audit = (q: Tx | Db, locationId: string, requestId: string, action: string, detail: string) =>
@@ -554,7 +555,7 @@ async function deliver(
               business: s.businessName,
               to: s.address,
               link,
-              unsubscribeUrl: `${cfg.baseUrl}/u/${unsubscribeToken(l.id, s.address)}`,
+              unsubscribeUrl: `${cfg.baseUrl}/u/${unsubscribeToken(l.id, s.address, rr.id)}`,
               postalAddress: cfg.postalAddress,
             }),
             // A row is one message (request or reminder), so a retried job never sends it twice.
