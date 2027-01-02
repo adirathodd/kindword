@@ -1,12 +1,14 @@
 // Runs against the Postgres in DATABASE_URL. Fake data only: example.test emails, 555-01xx numbers.
 import { and, eq, inArray } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
+import Papa from "papaparse";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "../db/client";
 import * as s from "../db/schema";
 import { COLUMNS, importCsv } from "../intake/importCsv";
 import { countsAsPersonOptedOut, isSuppressed, optOut, optOutEmail, unsubscribeToken } from "../optout/optout";
 import { lockLocation, scheduleReviewRequests, sendDueRequests } from "../requests/requests";
+import { purgeOffboardedBusinesses } from "../retention/businesses";
 import {
   correctCustomerOnRequest,
   findForCorrection,
@@ -14,6 +16,7 @@ import {
   type CorrectionValues,
 } from "./customerCorrection";
 import { deleteCustomerOnRequest, type DeletionInput } from "./customerDeletion";
+import { exportCustomerData } from "./customerExport";
 
 const RUN = crypto.randomUUID().slice(0, 8);
 const SESSION = { sessionId: crypto.randomUUID() };
@@ -114,6 +117,8 @@ beforeAll(() => migrate(db, { migrationsFolder: "./drizzle" }));
 afterAll(async () => {
   await db.delete(s.suppressionList).where(inArray(s.suppressionList.address, [...phones, ...emails]));
   await db.delete(s.consentEvidence).where(inArray(s.consentEvidence.normalizedPhone, phones));
+  await db.delete(s.offboardedOptOuts).where(inArray(s.offboardedOptOuts.businessId, businessIds));
+  await db.delete(s.offboardedAttestations).where(inArray(s.offboardedAttestations.businessId, businessIds));
   await db.delete(s.businesses).where(inArray(s.businesses.id, businessIds));
 });
 
@@ -289,6 +294,95 @@ describe("correctCustomerOnRequest (FR-20, FR-23)", () => {
         .where(and(eq(s.suppressionList.locationId, b.locs[0]), eq(s.suppressionList.address, p.email)));
       expect(sources).toEqual([{ source: out ? "correction" : "address_replaced" }]);
     }
+  });
+
+  // Audit F-237-1 (Retention): only opt-outs and deletion blocks outlive an offboarded business.
+  it("a replaced address nobody opted out is deleted with the offboarded business; opt-outs and deletion blocks are kept", async () => {
+    const b = await business("offboarded");
+    const [p, out, gone] = [person(), person(), person()];
+    const c = await customer(b, p);
+    const o = await customer(b, out);
+    const g = await customer(b, gone);
+    await correct(b, p, c, { email: address(), removePhone: true });
+    await db.transaction((tx) => optOut(tx, b.locs[0], "email", out.email, "customer_email"));
+    const carried = address();
+    await correct(b, out, o, { email: carried });
+    // Asked for deletion after a correction: the old address is entered too, and its block becomes a deletion block.
+    const corrected = address();
+    await correct(b, gone, g, { email: corrected });
+    await deleteCustomerOnRequest(SESSION, b.id, input({ email: gone.email }), []);
+    await b.offboard();
+    await db
+      .update(s.businesses)
+      .set({ offboardedAt: new Date(Date.now() - 29 * DAY) })
+      .where(eq(s.businesses.id, b.id));
+    await purgeOffboardedBusinesses();
+    expect(await db.$count(s.businesses, eq(s.businesses.id, b.id))).toBe(0);
+    const kept = await db
+      .select({ address: s.offboardedOptOuts.address, source: s.offboardedOptOuts.source })
+      .from(s.offboardedOptOuts)
+      .where(eq(s.offboardedOptOuts.businessId, b.id));
+    expect(new Map(kept.map((k) => [k.address, k.source]))).toEqual(
+      new Map([
+        [out.email, "customer_email"],
+        [carried, "correction"],
+        [gone.email, "deletion_request"],
+      ]),
+    );
+  });
+
+  // Audit F-237-2 (FR-20 export): the block left by a correction is not an opt-out.
+  it("the business's export shows no opt-out time for a replaced address nobody opted out", async () => {
+    const b = await business("offboarded");
+    const [p, out] = [person(), person()];
+    const c = await customer(b, p);
+    await customer(b, out);
+    await correct(b, p, c, { email: address(), removePhone: true });
+    await db.transaction((tx) => optOut(tx, b.locs[0], "email", out.email, "customer_email"));
+    await customer(b, { email: p.email }); // a later list with the old details
+    await customer(b, { phone: p.phone });
+    await b.offboard();
+    const r = await exportCustomerData(SESSION, b.id, { requestedOn: "2026-12-20", requestedBy: "Dana Owner" });
+    if (!r.ok) throw new Error(r.reason);
+    const rows = Papa.parse<Record<string, string>>(r.csv, { header: true }).data;
+    // Still "do not contact": this location has the address blocked.
+    const blocked = { texts_opted_out: "", emails_opted_out: "", do_not_contact: "yes" };
+    expect(rows.find((x) => x.email === p.email)).toMatchObject(blocked);
+    expect(rows.find((x) => x.phone === p.phone)).toMatchObject(blocked);
+    expect(rows.find((x) => x.email === out.email)).toMatchObject({
+      emails_opted_out: expect.stringMatching(/^\d{4}-/),
+      do_not_contact: "yes",
+    });
+  });
+
+  // Audit F-237-3 (FR-6): the fallback email goes by the customer's details as they are when the text is refused.
+  it.each([
+    ["the email", false],
+    ["the phone", true],
+  ])("a text refused while %s is being corrected still goes by email", async (_what, removePhone) => {
+    const b = await business();
+    const p = person();
+    const c = await customer(b, p);
+    const now = new Date(`${day(1)}T17:00:00Z`);
+    const rr = await request(c.id, { scheduledFor: now });
+    await sendDueRequests(
+      {
+        sms: {
+          send: async (_from: string, to: string) => {
+            if (to === p.phone) await correct(b, p, c, removePhone ? { removePhone } : { email: address() });
+            throw Object.assign(new Error("refused"), { refused: true });
+          },
+          parseInbound: async () => null,
+        } as never,
+        email: { send: async () => undefined } as never,
+      },
+      { now, config: { baseUrl: "https://reviews.example.test", postalAddress: "1 Test St" } },
+    );
+    const rows = await db.select().from(s.reviewRequests).where(eq(s.reviewRequests.visitId, rr.visitId));
+    expect(rows.map((r) => [r.channel, r.status]).sort()).toEqual([
+      ["email", "scheduled"],
+      ["sms", "failed"],
+    ]);
   });
 
   it("an email corrected by mistake can be put back and is messaged again", async () => {

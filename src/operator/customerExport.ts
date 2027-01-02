@@ -30,6 +30,7 @@ import {
   suppressionList,
   visits,
 } from "../db/schema";
+import { REPLACED_SOURCE } from "../optout/deletionBlock";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
 import type { Fields } from "./businesses";
@@ -230,11 +231,12 @@ function exportInTx(session: OperatorSession, businessId: string, request: DataR
             channel: suppressionList.channel,
             address: suppressionList.address,
             at: suppressionList.createdAt,
+            source: suppressionList.source,
           })
           .from(suppressionList)
           .innerJoin(locations, eq(locations.id, suppressionList.locationId))
           .where(and(eq(locations.businessId, businessId), isNotNull(suppressionList.locationId)))
-      ).map((o) => [`${o.locationId}|${o.channel}|${o.address}`, o.at]),
+      ).map((o) => [`${o.locationId}|${o.channel}|${o.address}`, o]),
     );
 
     // Platform-wide opt-outs of this business's own customers. Only the address is read, not when or from where.
@@ -272,13 +274,13 @@ function exportInTx(session: OperatorSession, businessId: string, request: DataR
         data: rows.map((r) => {
           const c = r.customer;
           const time = (d: Date | null) => localTime(d, r.timeZone);
-          const optedOut = (channel: "sms" | "email", address: string | null) =>
-            time((address && optOuts.get(`${c.locationId}|${channel}|${address}`)) || null);
-          const textsOut = optedOut("sms", c.normalizedPhone);
-          const emailsOut = optedOut("email", c.normalizedEmail);
-          const optedOutAnywhere =
-            textsOut ||
-            emailsOut ||
+          const textsBlock = optOuts.get(`${c.locationId}|sms|${c.normalizedPhone}`);
+          const emailsBlock = optOuts.get(`${c.locationId}|email|${c.normalizedEmail}`);
+          // An address a correction replaced is blocked, but nobody opted out (audit F-237-2): no time is shown.
+          const optedOut = (o: typeof textsBlock) => time(o && o.source !== REPLACED_SOURCE ? o.at : null);
+          const doNotContact =
+            textsBlock ||
+            emailsBlock ||
             platformOptOuts.has(`sms|${c.normalizedPhone}`) ||
             platformOptOuts.has(`email|${c.normalizedEmail}`);
           const sent = (at: Date | null, unknown: boolean | null) => time(at) || (unknown ? "unknown" : "");
@@ -292,9 +294,9 @@ function exportInTx(session: OperatorSession, businessId: string, request: DataR
             consent_wording_version: c.consentWordingVersion ?? "",
             consent_time: time(c.consentAt),
             evidence_ref: c.consentEvidenceRef ?? "",
-            texts_opted_out: textsOut,
-            emails_opted_out: emailsOut,
-            do_not_contact: optedOutAnywhere ? "yes" : "",
+            texts_opted_out: optedOut(textsBlock),
+            emails_opted_out: optedOut(emailsBlock),
+            do_not_contact: doNotContact ? "yes" : "",
             visit_time: time(r.visitAt),
             request_sent: sent(r.requestSent, r.requestUnknown),
             reminder_sent: sent(r.reminderSent, r.reminderUnknown),
