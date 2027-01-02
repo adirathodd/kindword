@@ -15,7 +15,7 @@ import {
   visits,
 } from "../db/schema";
 import { normalizePhone } from "../intake/normalize";
-import { COMPLAINED_SOURCE, NOBODY_ASKED_SOURCES, notAnOptOut, withDeletionMark } from "./deletionBlock";
+import { COMPLAINED_SOURCES, NOBODY_ASKED_SOURCES, notAnOptOut, withDeletionMark } from "./deletionBlock";
 import { quiet } from "../operator/fields";
 import type { SmsProvider } from "../sms/provider";
 import { confirmationText, recordConfirmationText, recordSendError } from "./confirmations";
@@ -145,7 +145,7 @@ export async function optOut(
   const plainSilent = inArray(suppressionList.source, silent);
   const silentRow = or(plainSilent, inArray(suppressionList.source, silent.map(withDeletionMark)));
   // And any opt-out takes over a spam complaint, which stops emails only, or a bounce (./emailBlock.ts).
-  const complained = eq(suppressionList.source, COMPLAINED_SOURCE);
+  const complained = inArray(suppressionList.source, COMPLAINED_SOURCES);
   const unmarked = or(plainSilent, complained, inArray(suppressionList.source, NOBODY_ASKED_SOURCES));
   const add = async (loc: string | null) =>
     (

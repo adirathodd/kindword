@@ -28,8 +28,15 @@ export const REPLACED_SOURCE = "address_replaced";
 export const BOUNCED_SOURCE = "email_bounced";
 export const COMPLAINED_SOURCE = "email_complained";
 export const EMAIL_ONLY_SOURCES: string[] = [BOUNCED_SOURCE, COMPLAINED_SOURCE];
+// Such an address that a correction has also replaced carries both, and like any replaced address stops texts too: a
+// later list can pair it with a phone that is not on file (FR-9). Putting the address back takes the mark off again.
+export const REPLACED_SUFFIX = `,${REPLACED_SOURCE}`;
+const BOUNCED_REPLACED = BOUNCED_SOURCE + REPLACED_SUFFIX;
+export const COMPLAINED_SOURCES: string[] = [COMPLAINED_SOURCE, COMPLAINED_SOURCE + REPLACED_SUFFIX];
+// The row also says the address was replaced, here or with a bounce or complaint.
+export const REPLACED_SOURCES: string[] = [REPLACED_SOURCE, BOUNCED_REPLACED, COMPLAINED_SOURCES[1]];
 // Blocks nobody asked for. A deletion request turns one into a plain deletion block, and offboarding keeps no copy.
-export const NOBODY_ASKED_SOURCES: string[] = [REPLACED_SOURCE, BOUNCED_SOURCE];
+export const NOBODY_ASKED_SOURCES: string[] = [REPLACED_SOURCE, BOUNCED_SOURCE, BOUNCED_REPLACED];
 // The row blocks messages, but nobody opted out: no STOP, unsubscribe, complaint, provider or operator opt-out.
 export const notAnOptOut = or(onlyDeletionMark, inArray(suppressionList.source, NOBODY_ASKED_SOURCES))!;
 

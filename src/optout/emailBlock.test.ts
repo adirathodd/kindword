@@ -1,6 +1,6 @@
 // Hard bounces and spam complaints on review emails (SPEC FR-8, decided 2027-01-02), from Resend's signed webhook to the
 // next send, against the Postgres in DATABASE_URL. Fake data only: example.test emails, 555-01xx numbers, no live sends.
-import { and, eq, inArray, like } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import Papa from "papaparse";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,7 +17,7 @@ import { deleteCustomerOnRequest } from "../operator/customerDeletion";
 import { exportCustomerData } from "../operator/customerExport";
 import { recordSmsFailure, runReviewRequestJobs, sendDueRequests } from "../requests/requests";
 import { purgeOffboardedBusinesses } from "../retention/businesses";
-import { countsAsPersonOptedOut, optOutEmail, unsubscribeToken } from "./optout";
+import { countsAsPersonOptedOut, lockOptOut, optOutEmail, unsubscribeToken } from "./optout";
 
 const RUN = crypto.randomUUID().slice(0, 8);
 const SESSION = { sessionId: crypto.randomUUID() };
@@ -376,9 +376,79 @@ describe("with the operator's data requests", () => {
     await bounced(x.emailId, x.email);
     expect(await blocks(to)).toEqual([]);
     await complained(x.emailId, x.email);
-    expect(await blocks(x.email)).toMatchObject([{ source: "email_complained" }]);
+    expect(await blocks(x.email)).toMatchObject([{ source: "email_complained,address_replaced" }]);
     expect(await blocks(to)).toMatchObject([{ source: "email_complained" }]);
     expect(await peopleOptedOut(b.locs[0])).toBe(1);
+  });
+
+  it("a complaint goes to the corrected email at every location of the business", async () => {
+    const b = await business({ locations: 2 });
+    const x = await emailed(b);
+    await complained(x.emailId, x.email);
+    const to = newEmail();
+    await correct(b, x.c, x.email, to);
+    const got = await blocks(to);
+    expect(got.map((r) => r.locationId).sort()).toEqual([...b.locs].sort());
+    expect(got.every((r) => r.source === "email_complained")).toBe(true);
+  });
+
+  // FR-9: without the block the old address, now with a phone, is a new customer and is asked again by text.
+  for (const [name, steps] of [
+    ["bounce, then correction", ["bounce", "correct"]],
+    ["correction, then bounce", ["correct", "bounce"]],
+    ["complaint, then correction", ["complain", "correct"]],
+    ["correction, then complaint", ["correct", "complain"]],
+  ] as const)
+    it(`a later list with the replaced email and a new phone is not texted: ${name}`, async () => {
+      const b = await business({ smsNumber: true });
+      const x = await emailed(b);
+      for (const step of steps)
+        if (step === "correct") await correct(b, x.c, x.email, newEmail());
+        else await (step === "bounce" ? bounced : complained)(x.emailId, x.email);
+      const v = await visit(await customer(b, { email: x.email, phone: newPhone() }), plus(VISIT, DAY));
+      await run(plus(DUE, DAY));
+      expect(await requests(v)).toMatchObject([{ status: "skipped", skipReason: "opted_out" }]);
+      expect(texts).toEqual([]);
+    });
+
+  it("an email put back after a mistaken correction keeps its bounce or complaint, for emails only", async () => {
+    for (const [report, source] of [
+      [bounced, "email_bounced"],
+      [complained, "email_complained"],
+    ] as const)
+      for (const late of [false, true]) {
+        const b = await business();
+        const x = await emailed(b);
+        const wrong = newEmail();
+        if (!late) await report(x.emailId, x.email);
+        await correct(b, x.c, x.email, wrong);
+        if (late) await report(x.emailId, x.email);
+        expect(await blocks(x.email)).toMatchObject([{ source: `${source},address_replaced` }]);
+        await correct(b, x.c, wrong, x.email);
+        expect(await blocks(x.email)).toMatchObject([{ source }]);
+        mails = [];
+        await run(plus(DUE, 3 * DAY));
+        expect(mailed(x.email)).toBe(0);
+      }
+  });
+
+  it("a complaint that arrives while a second correction is being saved reaches the newest email", async () => {
+    const b = await business();
+    const x = await emailed(b);
+    const [second, third] = [newEmail(), newEmail()];
+    await correct(b, x.c, x.email, second);
+    let report!: Promise<number>;
+    await db.transaction(async (tx) => {
+      await lockOptOut(tx, b.locs[0], "email", second); // what the correction to `third` holds until it commits
+      report = complained(x.emailId, x.email);
+      await vi.waitFor(async () => {
+        const { rows } = await db.execute(sql`select 1 from pg_locks where locktype = 'advisory' and not granted`);
+        expect(rows.length).toBeGreaterThan(0);
+      });
+      await tx.update(s.customers).set({ email: third, normalizedEmail: third }).where(eq(s.customers.id, x.c.id));
+    });
+    expect(await report).toBe(204);
+    expect(await blocks(third)).toMatchObject([{ source: "email_complained" }]);
   });
 
   it("the customer's copy and the business's export say which it was", async () => {

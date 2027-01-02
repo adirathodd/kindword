@@ -19,7 +19,13 @@ import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import Papa from "papaparse";
 import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, businesses, consentEvidence, customers, locations, smsOptIns, suppressionList } from "../db/schema";
-import { BOUNCED_SOURCE, COMPLAINED_SOURCE, DELETION_SOURCE, REPLACED_SOURCE } from "../optout/deletionBlock";
+import {
+  BOUNCED_SOURCE,
+  COMPLAINED_SOURCE,
+  DELETION_SOURCE,
+  REPLACED_SOURCE,
+  REPLACED_SUFFIX,
+} from "../optout/deletionBlock";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
 import { findMatches, type CustomerMatch, type DeletionInput } from "./customerDeletion";
@@ -167,7 +173,7 @@ async function addressLines(
     const what =
       o.source === DELETION_SOURCE
         ? "Blocked after a deletion request"
-        : o.source === REPLACED_SOURCE
+        : o.source === REPLACED_SOURCE || o.source === BOUNCED_SOURCE + REPLACED_SUFFIX
           ? "Blocked after a correction"
           : o.source === BOUNCED_SOURCE
             ? "No more emails: the address does not accept mail"

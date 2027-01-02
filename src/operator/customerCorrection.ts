@@ -14,12 +14,12 @@
 // - A request not sent yet, due as a text to a removed number, goes by email instead (FR-6, FR-10). One already sent is
 //   left alone, and its reminder is skipped: a reminder uses the request's channel (FR-5).
 // - audit_log: IDs, field names, the date received and who sent the request, never a name or an address (FR-19).
-import { and, eq, inArray, isNull, ne, not, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, not, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, businesses, customers, reviewRequests, suppressionList, visits } from "../db/schema";
-import { COMPLAINED_SOURCE, deletionRequested, notAnOptOut, REPLACED_SOURCE } from "../optout/deletionBlock";
-import { carryComplaint, hasComplaint } from "../optout/emailBlock";
+import { COMPLAINED_SOURCES, deletionRequested, notAnOptOut, REPLACED_SOURCE } from "../optout/deletionBlock";
+import { carryComplaint, hasComplaint, markReplaced, unmarkReplaced } from "../optout/emailBlock";
 import { CARRIED_SOURCE, lockOptOut } from "../optout/optout";
 import { lockLocation } from "../requests/requests";
 import { UUID_RE } from "../web/request";
@@ -81,7 +81,7 @@ async function hasOptedOut(tx: Tx, c: typeof customers.$inferSelect) {
           ...addresses.map((a) => and(eq(suppressionList.channel, a.channel), eq(suppressionList.address, a.address))),
         ),
         not(notAnOptOut),
-        ne(suppressionList.source, COMPLAINED_SOURCE), // stops emails only; carried on its own below
+        notInArray(suppressionList.source, COMPLAINED_SOURCES), // stops emails only; carried on its own below
       ),
     )
     .limit(1);
@@ -177,7 +177,8 @@ async function correct(
       optedOut && normalizedEmail && { channel: "email" as const, address: normalizedEmail, source: CARRIED_SOURCE },
     ].filter((x) => !!x);
     // An email replaced by mistake and now put back is the person's again.
-    if (newEmail && normalizedEmail)
+    if (newEmail && normalizedEmail) {
+      await unmarkReplaced(tx, c.locationId, normalizedEmail);
       await tx
         .delete(suppressionList)
         .where(
@@ -188,15 +189,17 @@ async function correct(
             eq(suppressionList.source, REPLACED_SOURCE),
           ),
         );
+    }
     if (blocks.length)
       await tx
         .insert(suppressionList)
         .values(blocks.map((x) => ({ ...x, locationId: c.locationId })))
         .onConflictDoNothing();
+    if (newEmail && c.normalizedEmail) await markReplaced(tx, c.locationId, c.normalizedEmail);
     // hasOptedOut has waited for a complaint being recorded now.
     if (newEmail && normalizedEmail && !optedOut && c.normalizedEmail)
       if (await hasComplaint(tx, c.locationId, c.normalizedEmail))
-        await carryComplaint(tx, c.locationId, normalizedEmail);
+        await carryComplaint(tx, businessId, normalizedEmail);
     await tx
       .update(customers)
       .set({
