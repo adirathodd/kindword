@@ -9,6 +9,7 @@ import { db as defaultDb, type Db } from "../db/client";
 import { cleanAuthorizationRef, linkBusinessToAccount, normalizeEmail, type LinkResult } from "../accounts/accounts";
 import { accountBusinesses, auditLog, businesses, locations, ownerAccounts, ownerSessions } from "../db/schema";
 import { SENDABLE_EMAIL_RE } from "../email/resend";
+import { copyEmailBlocks } from "../optout/emailBlock";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
 import { listAttestations } from "./intake";
@@ -341,6 +342,7 @@ export async function addLocation(
       .insert(locations)
       .values({ businessId, ...l })
       .returning({ id: locations.id });
+    await copyEmailBlocks(tx, businessId, loc.id); // FR-8: bounces and complaints apply at the whole business
     await tx.insert(auditLog).values({
       locationId: loc.id,
       entity: "location",

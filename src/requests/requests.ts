@@ -4,7 +4,7 @@
 // Every eligible visit gets exactly one request row (attempt 1), scheduled or skipped with a reason; nothing filters
 // by expected sentiment (FR-10). Non-clickers get one reminder (attempt 2) on the same channel. No scheduler is
 // chosen yet, so callers run runReviewRequestJobs (or the three steps) every few minutes.
-import { and, asc, eq, inArray, isNotNull, isNull, lte, notExists, or, sql, gt, lt, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lte, notExists, notInArray, or, sql, gt, lt, ne } from "drizzle-orm";
 import { z } from "zod";
 import { db as defaultDb, isPoolUnavailable, type Db } from "../db/client";
 import {
@@ -21,9 +21,16 @@ import {
   type channel,
 } from "../db/schema";
 import type { EmailProvider } from "../email/provider";
+import { EMAIL_ONLY_SOURCES } from "../optout/deletionBlock";
 import { optOut, unsubscribeToken } from "../optout/optout";
 import type { SmsProvider } from "../sms/provider";
-import { DELIVERED_ACTION, recordDelivery, recordEmailBounce, type DeliveryChannel } from "./delivery";
+import {
+  DELIVERED_ACTION,
+  recordDelivery,
+  recordEmailBounce,
+  recordEmailComplaint,
+  type DeliveryChannel,
+} from "./delivery";
 import { pickLanguage, reviewEmail, smsBody, type Attempt } from "./messages";
 import { inSendWindow, nextSendTime } from "./window";
 
@@ -101,12 +108,18 @@ const audit = (q: Tx | Db, locationId: string, requestId: string, action: string
     .values({ locationId, entity: "review_request", entityId: requestId, action, actor: "system", detail });
 
 // FR-8: never message an opted-out customer. Stricter than per channel: an opt-out on either of the customer's
-// addresses (here or platform-wide) stops every review request to them.
-async function isOptedOut(tx: Tx, locationId: string, c: Customer) {
+// addresses (here or platform-wide) stops every review request to them. The exception is a bounce or a spam complaint,
+// which stops emails only (decided 2027-01-02), so it does not count for a text.
+async function isOptedOut(tx: Tx, locationId: string, c: Customer, ch: Channel) {
   if (c.optedOutAt) return true;
   const addresses = [
     c.normalizedPhone && and(eq(suppressionList.channel, "sms"), eq(suppressionList.address, c.normalizedPhone)),
-    c.normalizedEmail && and(eq(suppressionList.channel, "email"), eq(suppressionList.address, c.normalizedEmail)),
+    c.normalizedEmail &&
+      and(
+        eq(suppressionList.channel, "email"),
+        eq(suppressionList.address, c.normalizedEmail),
+        ch === "sms" ? notInArray(suppressionList.source, EMAIL_ONLY_SOURCES) : undefined,
+      ),
   ].filter((x) => !!x);
   if (!addresses.length) return false;
   const [hit] = await tx
@@ -193,13 +206,15 @@ export async function scheduleReviewRequests(o: RequestJobOptions = {}, db: Db =
 
       const { visit, customer: c, location: l } = row;
       // Text when there is a phone (it always has a consent record) and the location's number is live; until its
-      // 10DLC campaign is approved (no sms_number) email is used when there is one (FR-6, Risks).
-      const ch: Channel = c.normalizedPhone && (l.smsNumber || !c.normalizedEmail) ? "sms" : "email";
+      // 10DLC campaign is approved (no sms_number) email is used when there is one (FR-6, Risks) that can be emailed:
+      // a bounce or complaint does not stop texts (FR-8), so this customer waits for the number like one without email.
+      const byEmail = !!c.normalizedEmail && !(await isOptedOut(tx, l.id, c, "email"));
+      const ch: Channel = c.normalizedPhone && (l.smsNumber || !byEmail) ? "sms" : "email";
       const scheduledFor = nextSendTime(
         new Date(Math.max(visit.visitAt.getTime() + delayMs, now.getTime())),
         l.timezone,
       );
-      const skip: SkipReason | null = (await isOptedOut(tx, l.id, c))
+      const skip: SkipReason | null = (await isOptedOut(tx, l.id, c, ch))
         ? "opted_out"
         : scheduledFor.getTime() > visit.visitAt.getTime() + staleMs
           ? "stale"
@@ -382,7 +397,7 @@ export async function sendDueRequests(
         return reason;
       };
 
-      if (await isOptedOut(tx, l.id, c)) return skip("opted_out");
+      if (await isOptedOut(tx, l.id, c, rr.channel)) return skip("opted_out");
       // A request is due relative to the visit; the reminder relative to when the request went out.
       let dueAt = visit.visitAt.getTime();
       if (rr.attempt === 2) {
@@ -623,7 +638,7 @@ async function deliver(
       // Read again: a correction saved since the claim changes the address, and blocks the old one (audit F-237-3).
       if (!refused || rr.channel !== "sms" || rr.attempt !== 1) return;
       const [current] = await tx.select().from(customers).where(eq(customers.id, c.id));
-      if (current?.normalizedEmail && !(await isOptedOut(tx, l.id, current))) {
+      if (current?.normalizedEmail && !(await isOptedOut(tx, l.id, current, "email"))) {
         const [fb] = await tx
           .insert(reviewRequests)
           .values({ visitId: rr.visitId, scheduledFor: now, channel: "email", attempt: 1 })
@@ -666,7 +681,7 @@ async function deliver(
   // A receipt can beat the line above that records the message ID (audit O-66-1); apply any that did. Never changes
   // the outcome of this send.
   if (messageId)
-    await applyPendingReceipts(rr.channel, messageId, now, db).catch((e) =>
+    await applyPendingReceipts(rr.channel, messageId, now, db, s.address).catch((e) =>
       console.error(
         `send_due_requests: pending receipts not applied id=${rr.id} error=${e instanceof Error ? e.name : "unknown"}`,
       ),
@@ -741,7 +756,7 @@ export async function recordSmsFailure(
         await optOut(tx, found.locationId, "sms", customer.normalizedPhone, "provider_sms");
       return "failed";
     }
-    if (rr.attempt !== 1 || !customer?.normalizedEmail || (await isOptedOut(tx, found.locationId, customer)))
+    if (rr.attempt !== 1 || !customer?.normalizedEmail || (await isOptedOut(tx, found.locationId, customer, "email")))
       return "failed";
     const [reminder] = await tx
       .select({ id: reviewRequests.id })
@@ -765,9 +780,10 @@ export async function recordSmsFailure(
 // deliver() once it records the ID. Each side writes first and reads second, so whichever runs last sees the other;
 // applying a receipt twice changes nothing (recordDelivery and recordSmsFailure are idempotent). Receipts for
 // messages that are not review requests (owner emails, opt-out confirmations) stay pending until the purge job
-// deletes them after PENDING_RECEIPT_MAX_AGE_MS. For an email, "failed" is a bounce, which is only counted: the
-// request stays sent.
-export type ReceiptStatus = "delivered" | (typeof CARRIER_FAILURE_STATUSES)[number];
+// deletes them after PENDING_RECEIPT_MAX_AGE_MS. For an email, "bounced" is a hard bounce, "failed" any other
+// bounce and "complained" a spam complaint. All are counted and the request stays sent; the first and last also stop
+// later emails (FR-8). Until migration 0029 has run, keeping one of those two fails, and Resend sends the event again.
+export type ReceiptStatus = "delivered" | (typeof CARRIER_FAILURE_STATUSES)[number] | "bounced" | "complained";
 export const PENDING_RECEIPT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 function applyReceipt(
@@ -775,11 +791,14 @@ function applyReceipt(
   id: string,
   status: ReceiptStatus,
   errorCode: number | null,
+  sentTo: string | null,
   now: Date,
   db: Db,
 ) {
   if (status === "delivered") return recordDelivery(channel, id, db);
-  return channel === "sms" ? recordSmsFailure(id, errorCode, now, db) : recordEmailBounce(id, db);
+  if (channel === "sms") return recordSmsFailure(id, errorCode, now, db);
+  if (status === "complained") return recordEmailComplaint(id, sentTo, db);
+  return recordEmailBounce(id, status === "bounced", sentTo, db);
 }
 
 export async function handleReceipt(
@@ -787,15 +806,16 @@ export async function handleReceipt(
   providerMessageId: string,
   status: ReceiptStatus,
   errorCode: number | null,
+  sentTo: string | null = null, // never stored with a receipt that is kept
   db: Db = defaultDb,
 ): Promise<"recorded" | "duplicate" | "failed" | "ignored" | "pending" | "unknown"> {
   const id = providerMessageId.trim();
   if (!id || id.length > 200) return "unknown";
   const now = new Date();
-  const first = await applyReceipt(channel, id, status, errorCode, now, db);
+  const first = await applyReceipt(channel, id, status, errorCode, sentTo, now, db);
   if (first !== "unknown") return first;
   await db.insert(pendingReceipts).values({ channel, providerMessageId: id, status, errorCode }).onConflictDoNothing();
-  const again = await applyReceipt(channel, id, status, errorCode, now, db);
+  const again = await applyReceipt(channel, id, status, errorCode, sentTo, now, db);
   if (again === "unknown") return "pending";
   await db
     .delete(pendingReceipts)
@@ -814,13 +834,14 @@ export async function applyPendingReceipts(
   providerMessageId: string,
   now: Date = new Date(),
   db: Db = defaultDb,
+  sentTo: string | null = null,
 ) {
   const waiting = await db
     .select()
     .from(pendingReceipts)
     .where(and(eq(pendingReceipts.channel, channel), eq(pendingReceipts.providerMessageId, providerMessageId)));
   for (const r of waiting) {
-    await applyReceipt(channel, providerMessageId, r.status as ReceiptStatus, r.errorCode, now, db);
+    await applyReceipt(channel, providerMessageId, r.status as ReceiptStatus, r.errorCode, sentTo, now, db);
     await db.delete(pendingReceipts).where(eq(pendingReceipts.id, r.id));
   }
   return waiting.length;

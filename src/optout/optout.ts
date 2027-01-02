@@ -15,7 +15,7 @@ import {
   visits,
 } from "../db/schema";
 import { normalizePhone } from "../intake/normalize";
-import { notAnOptOut, REPLACED_SOURCE, withDeletionMark } from "./deletionBlock";
+import { COMPLAINED_SOURCE, NOBODY_ASKED_SOURCES, notAnOptOut, withDeletionMark } from "./deletionBlock";
 import { quiet } from "../operator/fields";
 import type { SmsProvider } from "../sms/provider";
 import { confirmationText, recordConfirmationText, recordSendError } from "./confirmations";
@@ -79,7 +79,7 @@ export async function isSuppressed(
 // in the month or window of their first opt-out there. They read the audit log, because a suppression row's date moves
 // when a STOP takes over an opt-out the operator recorded. An opt-out by someone already counted there carries REPEAT.
 // A deletion request (FR-20) writes no opted_out row, so it is never counted.
-const REPEAT = "person=repeat";
+export const REPEAT = "person=repeat";
 export const countsAsPersonOptedOut = and(
   eq(auditLog.entity, "customer"),
   eq(auditLog.action, "opted_out"),
@@ -90,7 +90,7 @@ type Contact = { phone?: string; email?: string };
 
 // Whether any of these addresses is opted out of messages at the location; a block left by a deletion or a
 // correction is not an opt-out.
-async function anyOptedOut(tx: Tx, locationId: string, addresses: string[]) {
+export async function anyOptedOut(tx: Tx, locationId: string, addresses: string[]) {
   const [hit] = await tx
     .select({ id: suppressionList.id })
     .from(suppressionList)
@@ -102,7 +102,7 @@ async function anyOptedOut(tx: Tx, locationId: string, addresses: string[]) {
 }
 
 // The addresses given and those of the location's customers who have any of them, without the one being opted out.
-async function samePersonAddresses(tx: Tx, locationId: string, address: string, contact: Contact) {
+export async function samePersonAddresses(tx: Tx, locationId: string, address: string, contact: Contact) {
   const given = [address, contact.phone, contact.email].filter((a) => !!a) as string[];
   const onFile = await tx
     .select({ phone: customers.normalizedPhone, email: customers.normalizedEmail })
@@ -144,6 +144,9 @@ export async function optOut(
   const silent = [OPERATOR_SOURCE, CARRIED_SOURCE];
   const plainSilent = inArray(suppressionList.source, silent);
   const silentRow = or(plainSilent, inArray(suppressionList.source, silent.map(withDeletionMark)));
+  // And any opt-out takes over a spam complaint, which stops emails only, or a bounce (./emailBlock.ts).
+  const complained = eq(suppressionList.source, COMPLAINED_SOURCE);
+  const unmarked = or(plainSilent, complained, inArray(suppressionList.source, NOBODY_ASKED_SOURCES));
   const add = async (loc: string | null) =>
     (
       await tx
@@ -152,10 +155,10 @@ export async function optOut(
         .onConflictDoUpdate({
           target: [suppressionList.locationId, suppressionList.channel, suppressionList.address],
           set: {
-            source: sql`case when ${or(plainSilent, eq(suppressionList.source, REPLACED_SOURCE))} then ${source}::text else ${withDeletionMark(source)}::text end`,
+            source: sql`case when ${unmarked} then ${source}::text else ${withDeletionMark(source)}::text end`,
             createdAt: sql`now()`,
           },
-          setWhere: source === "customer_sms" ? or(notAnOptOut, silentRow) : notAnOptOut,
+          setWhere: or(notAnOptOut, complained, source === "customer_sms" ? silentRow : undefined),
         })
         .returning({ id: suppressionList.id })
     ).length > 0;

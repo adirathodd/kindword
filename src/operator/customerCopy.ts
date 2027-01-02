@@ -19,7 +19,7 @@ import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import Papa from "papaparse";
 import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, businesses, consentEvidence, customers, locations, smsOptIns, suppressionList } from "../db/schema";
-import { DELETION_SOURCE, REPLACED_SOURCE } from "../optout/deletionBlock";
+import { BOUNCED_SOURCE, COMPLAINED_SOURCE, DELETION_SOURCE, REPLACED_SOURCE } from "../optout/deletionBlock";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
 import { findMatches, type CustomerMatch, type DeletionInput } from "./customerDeletion";
@@ -169,11 +169,17 @@ async function addressLines(
         ? "Blocked after a deletion request"
         : o.source === REPLACED_SOURCE
           ? "Blocked after a correction"
-          : "Opted out";
+          : o.source === BOUNCED_SOURCE
+            ? "No more emails: the address does not accept mail"
+            : o.source.startsWith(COMPLAINED_SOURCE)
+              ? "Opted out of emails by marking one as spam"
+              : "Opted out";
     const name = `Opt-out ${++n}`;
     lines.push([name, o.location, "Phone or email", o.address], [name, o.location, what, zoned(o.at, o.tz)]);
   }
-  for (const address of new Set(optOuts.map((o) => o.address))) lines.push(["Do not contact", "", "Yes", address]);
+  // A bounce stops our emails, but the person never asked not to be contacted.
+  const asked = optOuts.filter((o) => o.source !== BOUNCED_SOURCE);
+  for (const address of new Set(asked.map((o) => o.address))) lines.push(["Do not contact", "", "Yes", address]);
   return lines;
 }
 

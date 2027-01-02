@@ -1,14 +1,31 @@
 // Resend webhook events (https://resend.com/docs/dashboard/webhooks/introduction). Resend signs each event the
 // Svix / Standard Webhooks way: base64(HMAC-SHA256(secret, `${svix-id}.${svix-timestamp}.${raw body}`)), where the
 // secret is the base64 part of the endpoint's "whsec_…" signing secret, sent as "v1,<signature>" in svix-signature
-// (several space-separated when the secret is being rotated). No SDK. Only the event type and the email ID are read;
-// the payload's recipient and subject are never returned or logged.
+// (several space-separated when the secret is being rotated). No SDK. Read: the event type, the email ID,
+// the recipient (the address a bounce or complaint is about; never logged) and whether a bounce is hard. Nothing else.
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { SENDABLE_EMAIL_RE } from "./resend";
 
 const MAX_BODY_BYTES = 256 * 1024;
 const TOLERANCE_S = 5 * 60; // Svix's default: refuse events signed more than 5 minutes from now (replays)
 
-export type ResendEvent = { type: string; emailId: string | null };
+// recipient: the one address the email went to, lower-cased; null when the event does not name exactly one.
+export type ResendEvent = { type: string; emailId: string | null; recipient: string | null; hardBounce: boolean };
+
+// A hard bounce: Resend's bounce type "Permanent" (the address does not exist or its server rejects mail). Anything else,
+// named or not, may be temporary and must not block the address. Not "Suppressed" either: then Resend held the email
+// back because of its own list, which another Kindword business's email can have put the address on, and FR-8 keeps a
+// bounce to the business that sent the email.
+function isHardBounce(bounce: { type?: unknown; subType?: unknown } | null | undefined) {
+  if (typeof bounce?.type !== "string" || bounce.type.toLowerCase() !== "permanent") return false;
+  return !(typeof bounce.subType === "string" && /suppress/i.test(bounce.subType));
+}
+
+function oneRecipient(to: unknown) {
+  const list: unknown[] = Array.isArray(to) ? to : [to];
+  const address = list.length === 1 && typeof list[0] === "string" ? list[0].trim().toLowerCase() : "";
+  return address.length <= 254 && SENDABLE_EMAIL_RE.test(address) ? address : null;
+}
 
 // Reads RESEND_WEBHOOK_SECRET. Throws naming the setting, never its value.
 export function resendWebhookSecretFromEnv(env: Record<string, string | undefined> = process.env): Buffer {
@@ -51,8 +68,16 @@ export async function parseResendEvent(req: Request, key: Buffer, now: Date = ne
   } catch {
     return null;
   }
-  const o = json as { type?: unknown; data?: { email_id?: unknown } | null } | null;
+  const o = json as {
+    type?: unknown;
+    data?: { email_id?: unknown; to?: unknown; bounce?: { type?: unknown; subType?: unknown } | null } | null;
+  } | null;
   if (typeof o?.type !== "string") return null;
   const emailId = typeof o.data?.email_id === "string" ? o.data.email_id : null;
-  return { type: o.type, emailId };
+  return {
+    type: o.type,
+    emailId,
+    recipient: oneRecipient(o.data?.to),
+    hardBounce: o.type === "email.bounced" && isHardBounce(o.data?.bounce),
+  };
 }
