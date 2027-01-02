@@ -13,11 +13,14 @@
 //
 // Resend also reports a review email that bounced (the recipient's mail server refused it for good) or that the
 // recipient marked as spam. Both are recorded the same way, under their own action, for the operator dashboard
-// (SPEC Compliance, CAN-SPAM: complaint-rate monitoring; Integrations, Resend: spam complaints under 0.10%). They are
-// only counted: what a bounce or complaint should do to later sends is the owner's open decision.
+// (SPEC Compliance, CAN-SPAM: complaint-rate monitoring; Integrations, Resend: spam complaints under 0.10%). A hard
+// bounce and a complaint also block the address, in the same transaction (src/optout/emailBlock.ts, FR-8). That is done
+// again for a repeated event, and changes nothing then.
 import { and, eq, sql } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, reviewRequests, visits } from "../db/schema";
+import { BOUNCED_SOURCE, COMPLAINED_SOURCE } from "../optout/deletionBlock";
+import { blockReviewEmail, type EmailBlock } from "../optout/emailBlock";
 
 export const DELIVERED_ACTION = "delivered";
 export const EMAIL_BOUNCED_ACTION = "email_bounced";
@@ -29,17 +32,30 @@ export type DeliveryResult = "recorded" | "duplicate" | "unknown";
 export const recordDelivery = (channel: DeliveryChannel, providerMessageId: string, db: Db = defaultDb) =>
   recordOnce(DELIVERED_ACTION, channel, providerMessageId, db);
 
-export const recordEmailBounce = (providerMessageId: string, db: Db = defaultDb) =>
-  recordOnce(EMAIL_BOUNCED_ACTION, "email", providerMessageId, db);
+// sentTo: the address the email went to, when known (blockReviewEmail).
+export const recordEmailBounce = (
+  providerMessageId: string,
+  hard: boolean,
+  sentTo: string | null,
+  db: Db = defaultDb,
+) =>
+  recordOnce(
+    EMAIL_BOUNCED_ACTION,
+    "email",
+    providerMessageId,
+    db,
+    hard ? { source: BOUNCED_SOURCE, sentTo } : undefined,
+  );
 
-export const recordEmailComplaint = (providerMessageId: string, db: Db = defaultDb) =>
-  recordOnce(EMAIL_COMPLAINED_ACTION, "email", providerMessageId, db);
+export const recordEmailComplaint = (providerMessageId: string, sentTo: string | null, db: Db = defaultDb) =>
+  recordOnce(EMAIL_COMPLAINED_ACTION, "email", providerMessageId, db, { source: COMPLAINED_SOURCE, sentTo });
 
 async function recordOnce(
   action: string,
   channel: DeliveryChannel,
   providerMessageId: string,
   db: Db,
+  block?: { source: EmailBlock; sentTo: string | null },
 ): Promise<DeliveryResult> {
   const id = providerMessageId.trim();
   if (!id || id.length > 200) return "unknown";
@@ -58,6 +74,7 @@ async function recordOnce(
       .limit(1);
     if (!rr) return "unknown";
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${action}:${rr.id}`}))`);
+    if (block) await blockReviewEmail(tx, rr.id, block.source, block.sentTo);
     const [seen] = await tx
       .select({ id: auditLog.id })
       .from(auditLog)

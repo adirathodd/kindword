@@ -27,11 +27,45 @@ describe("parseResendEvent", () => {
     "svix-signature": `v1,${resendSignature(KEY, id, ts, b)}`,
   });
 
-  it("returns only the type and email ID of a signed event", async () => {
+  it("returns the type, email ID and recipient of a signed event, and nothing else", async () => {
     expect(await parseResendEvent(req(body, signed()), KEY, NOW)).toEqual({
       type: "email.delivered",
       emailId: "abc-123",
+      recipient: "x@example.test",
+      hardBounce: false,
     });
+  });
+
+  it("names a recipient only when the event has exactly one plain address", async () => {
+    for (const [to, recipient] of [
+      [[" X@Example.test "], "x@example.test"],
+      ["x@example.test", "x@example.test"],
+      [["x@example.test", "y@example.test"], null],
+      [["Pat <x@example.test>"], null],
+      [[], null],
+      [7, null],
+      [undefined, null],
+    ] as const) {
+      const b = JSON.stringify({ type: "email.complained", data: { email_id: "a", to } });
+      expect((await parseResendEvent(req(b, signed(b)), KEY, NOW))?.recipient).toBe(recipient);
+    }
+  });
+
+  it("calls only a permanent bounce from the recipient's server a hard bounce", async () => {
+    for (const [type, bounce, hard] of [
+      ["email.bounced", { type: "Permanent", subType: "General" }, true],
+      ["email.bounced", { type: "Permanent" }, true],
+      ["email.bounced", { type: "Permanent", subType: "Suppressed" }, false],
+      ["email.bounced", { type: "Permanent", subType: "OnAccountSuppressionList" }, false],
+      ["email.bounced", { type: "Transient", subType: "MailboxFull" }, false],
+      ["email.bounced", { type: "Undetermined" }, false],
+      ["email.bounced", null, false],
+      ["email.bounced", "Permanent", false],
+      ["email.delivered", { type: "Permanent" }, false],
+    ] as const) {
+      const b = JSON.stringify({ type, data: { email_id: "a", bounce } });
+      expect((await parseResendEvent(req(b, signed(b)), KEY, NOW))?.hardBounce).toBe(hard);
+    }
   });
 
   it("refuses replays outside 5 minutes, other keys and tampered bodies", async () => {
@@ -53,7 +87,12 @@ describe("parseResendEvent", () => {
 
   it("returns a null email ID when the event has none", async () => {
     const b = JSON.stringify({ type: "domain.updated", data: {} });
-    expect(await parseResendEvent(req(b, signed(b)), KEY, NOW)).toEqual({ type: "domain.updated", emailId: null });
+    expect(await parseResendEvent(req(b, signed(b)), KEY, NOW)).toEqual({
+      type: "domain.updated",
+      emailId: null,
+      recipient: null,
+      hardBounce: false,
+    });
   });
 });
 

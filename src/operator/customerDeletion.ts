@@ -18,7 +18,7 @@ import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db as defaultDb, type Db } from "../db/client";
 import { auditLog, businesses, customers, locations, suppressionList, visits } from "../db/schema";
-import { DELETION_SOURCE, REPLACED_SOURCE, withDeletionMark } from "../optout/deletionBlock";
+import { DELETION_SOURCE, NOBODY_ASKED_SOURCES, withDeletionMark } from "../optout/deletionBlock";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
 import type { Fields } from "./businesses";
@@ -208,8 +208,8 @@ async function deleteMatches(
     const added = await tx
       .update(suppressionList)
       .set({
-        // A block left by a correction is not an opt-out, so it becomes a plain deletion block.
-        source: sql`case when ${suppressionList.source} = ${REPLACED_SOURCE} then ${DELETION_SOURCE}::text else ${suppressionList.source} || ${withDeletionMark("")}::text end`,
+        // A block left by a correction or a bounce is not an opt-out, so it becomes a plain deletion block.
+        source: sql`case when ${inArray(suppressionList.source, NOBODY_ASKED_SOURCES)} then ${DELETION_SOURCE}::text else ${suppressionList.source} || ${withDeletionMark("")}::text end`,
       })
       .where(
         and(

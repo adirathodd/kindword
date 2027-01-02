@@ -254,7 +254,7 @@ describe("POST /api/email/events", () => {
     expect((await emailEvents(event(delivered(`owner-digest-${RUN}`)))).status).toBe(204); // not a request
   });
 
-  it("records a bounce and a spam complaint once each, IDs only, and changes nothing else", async () => {
+  it("records a bounce and a spam complaint once each, IDs only, and leaves the request as it was", async () => {
     const t = await tenant();
     const emailId = `bounce-${RUN}`;
     const id = await request(t, { channel: "email", providerMessageId: emailId, attempt: 2 });
@@ -274,16 +274,19 @@ describe("POST /api/email/events", () => {
       });
     expect(await db.select().from(s.reviewRequests).where(eq(s.reviewRequests.id, id))).toEqual([before]);
     expect(await receipts(id)).toHaveLength(0); // neither counts as delivered
-    expect(await db.select().from(s.suppressionList).where(eq(s.suppressionList.locationId, t.locationId))).toEqual([]);
+    // Without a type the bounce is not a hard one, so only the complaint blocks anything (src/optout/emailBlock.ts).
+    const blocked = await db.select().from(s.suppressionList).where(eq(s.suppressionList.locationId, t.locationId));
+    expect(new Set(blocked.map((b) => b.source))).toEqual(new Set(["email_complained"]));
   });
 
-  it("acknowledges a complaint that matches no recorded review email, and keeps nothing", async () => {
+  it("keeps a complaint that matches no recorded review email, IDs only, until the purge", async () => {
     const emailId = `owner-${RUN}`; // an owner email, or a review email whose send timed out and has no ID yet
     const res = await emailEvents(event({ ...delivered(emailId), type: "email.complained" }));
     expect(res.status).toBe(204);
-    expect(await db.select().from(s.pendingReceipts).where(eq(s.pendingReceipts.providerMessageId, emailId))).toEqual(
-      [],
-    );
+    const kept = await db.select().from(s.pendingReceipts).where(eq(s.pendingReceipts.providerMessageId, emailId));
+    expect(kept).toMatchObject([{ channel: "email", status: "complained", errorCode: null }]);
+    expect(JSON.stringify(kept)).not.toContain("example.test");
+    await db.delete(s.pendingReceipts).where(eq(s.pendingReceipts.providerMessageId, emailId));
   });
 
   it("keeps a bounce that arrives before the send has recorded the email's ID, then records it", async () => {

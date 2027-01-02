@@ -30,7 +30,7 @@ import {
   suppressionList,
   visits,
 } from "../db/schema";
-import { REPLACED_SOURCE } from "../optout/deletionBlock";
+import { BOUNCED_SOURCE, NOBODY_ASKED_SOURCES } from "../optout/deletionBlock";
 import { UUID_RE } from "../web/request";
 import type { OperatorSession } from "./auth";
 import type { Fields } from "./businesses";
@@ -276,11 +276,12 @@ function exportInTx(session: OperatorSession, businessId: string, request: DataR
           const time = (d: Date | null) => localTime(d, r.timeZone);
           const textsBlock = optOuts.get(`${c.locationId}|sms|${c.normalizedPhone}`);
           const emailsBlock = optOuts.get(`${c.locationId}|email|${c.normalizedEmail}`);
-          // An address a correction replaced is blocked, but nobody opted out (audit F-237-2): no time is shown.
-          const optedOut = (o: typeof textsBlock) => time(o && o.source !== REPLACED_SOURCE ? o.at : null);
+          // An address a correction replaced is blocked, but nobody opted out (audit F-237-2): no time is shown. Nor for
+          // one that bounced, which does not make its owner "do not contact" either: they can still be texted (FR-8).
+          const optedOut = (o: typeof textsBlock) => time(o && !NOBODY_ASKED_SOURCES.includes(o.source) ? o.at : null);
           const doNotContact =
             textsBlock ||
-            emailsBlock ||
+            (emailsBlock && emailsBlock.source !== BOUNCED_SOURCE) ||
             platformOptOuts.has(`sms|${c.normalizedPhone}`) ||
             platformOptOuts.has(`email|${c.normalizedEmail}`);
           const sent = (at: Date | null, unknown: boolean | null) => time(at) || (unknown ? "unknown" : "");

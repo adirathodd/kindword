@@ -9,7 +9,7 @@
 //
 // suppression_list has one row per location, channel and address, so an address that also opted out carries both in
 // `source`: "<opt-out source>,deletion_request". Either can come first; neither removes the other.
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { locations, suppressionList } from "../db/schema";
 
@@ -23,8 +23,22 @@ export const onlyDeletionMark = eq(suppressionList.source, DELETION_SOURCE);
 // The mark a correction (src/operator/customerCorrection.ts) leaves at the location on the address it replaced, so a
 // later list with the old details neither messages it nor asks the person twice (FR-9). Not an opt-out either.
 export const REPLACED_SOURCE = "address_replaced";
-// The row blocks messages, but nobody opted out: no STOP, unsubscribe, provider or operator opt-out.
-export const notAnOptOut = or(onlyDeletionMark, eq(suppressionList.source, REPLACED_SOURCE))!;
+// A hard bounce, and a spam complaint, on a review email (./emailBlock.ts, FR-8): they stop emails only. A complaint is
+// the customer's opt-out; a bounce is nobody's.
+export const BOUNCED_SOURCE = "email_bounced";
+export const COMPLAINED_SOURCE = "email_complained";
+export const EMAIL_ONLY_SOURCES: string[] = [BOUNCED_SOURCE, COMPLAINED_SOURCE];
+// Such an address that a correction has also replaced carries both, and like any replaced address stops texts too: a
+// later list can pair it with a phone that is not on file (FR-9). Putting the address back takes the mark off again.
+export const REPLACED_SUFFIX = `,${REPLACED_SOURCE}`;
+const BOUNCED_REPLACED = BOUNCED_SOURCE + REPLACED_SUFFIX;
+export const COMPLAINED_SOURCES: string[] = [COMPLAINED_SOURCE, COMPLAINED_SOURCE + REPLACED_SUFFIX];
+// The row also says the address was replaced, here or with a bounce or complaint.
+export const REPLACED_SOURCES: string[] = [REPLACED_SOURCE, BOUNCED_REPLACED, COMPLAINED_SOURCES[1]];
+// Blocks nobody asked for. A deletion request turns one into a plain deletion block, and offboarding keeps no copy.
+export const NOBODY_ASKED_SOURCES: string[] = [REPLACED_SOURCE, BOUNCED_SOURCE, BOUNCED_REPLACED];
+// The row blocks messages, but nobody opted out: no STOP, unsubscribe, complaint, provider or operator opt-out.
+export const notAnOptOut = or(onlyDeletionMark, inArray(suppressionList.source, NOBODY_ASKED_SOURCES))!;
 
 const marked = or(onlyDeletionMark, sql`right(${suppressionList.source}, ${SUFFIX.length}) = ${SUFFIX}`);
 

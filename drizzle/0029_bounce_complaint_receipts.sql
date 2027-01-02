@@ -1,0 +1,2 @@
+ALTER TABLE "pending_receipts" DROP CONSTRAINT "pending_receipt_status";--> statement-breakpoint
+ALTER TABLE "pending_receipts" ADD CONSTRAINT "pending_receipt_status" CHECK ("pending_receipts"."status" in ('delivered', 'undelivered', 'failed', 'bounced', 'complained'));

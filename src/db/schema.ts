@@ -430,7 +430,7 @@ export const auditLog = pgTable(
   ],
 );
 
-// A delivery receipt (Twilio status callback, Resend email.delivered or email.bounced) that matched no request yet: it can arrive
+// A delivery receipt (Twilio status callback, Resend email.delivered, email.bounced or email.complained) that matched no request yet: it can arrive
 // before the send has recorded the provider's message ID (audit O-66-1). Kept so the send can apply it as soon as
 // it records the ID. IDs and status only: no number, address or text. Deleted after a day by the purge job, which
 // also clears receipts for messages that are not review requests (owner emails, opt-out confirmations).
@@ -440,14 +440,17 @@ export const pendingReceipts = pgTable(
     id: id(),
     channel: channel("channel").notNull(),
     providerMessageId: text("provider_message_id").notNull(),
-    status: text("status").notNull(), // delivered, undelivered or failed (for an email, failed is a bounce)
+    status: text("status").notNull(), // delivered, undelivered or failed; for an email: delivered, bounced (hard), failed (any other bounce) or complained
     errorCode: integer("error_code"),
     receivedAt: ts("received_at").notNull().defaultNow(),
   },
   (t) => [
     unique().on(t.channel, t.providerMessageId, t.status),
     index().on(t.receivedAt),
-    check("pending_receipt_status", sql`${t.status} in ('delivered', 'undelivered', 'failed')`),
+    check(
+      "pending_receipt_status",
+      sql`${t.status} in ('delivered', 'undelivered', 'failed', 'bounced', 'complained')`,
+    ),
   ],
 );
 

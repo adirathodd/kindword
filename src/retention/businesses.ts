@@ -26,7 +26,7 @@
 //
 // Not done here: revoking Google access. SPEC says tokens are revoked on offboarding (FR-20), which happens at
 // offboarding time, not 30 days later. Deleting the business deletes our encrypted copy of the token.
-import { and, asc, eq, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import { db as defaultDb, type Db } from "../db/client";
 import {
   accountBusinesses,
@@ -39,7 +39,7 @@ import {
   ownerAccounts,
   suppressionList,
 } from "../db/schema";
-import { REPLACED_SOURCE } from "../optout/deletionBlock";
+import { NOBODY_ASKED_SOURCES } from "../optout/deletionBlock";
 import {
   countsTowardStop,
   logPurgeFailure,
@@ -140,8 +140,8 @@ async function keepRecords(tx: Tx, businessId: string) {
       .from(suppressionList)
       .innerJoin(locations, eq(locations.id, suppressionList.locationId))
       .innerJoin(businesses, eq(businesses.id, locations.businessId))
-      // Not the address a correction replaced: nobody opted out there, so it goes with the business (audit F-237-1).
-      .where(and(eq(businesses.id, businessId), ne(suppressionList.source, REPLACED_SOURCE))),
+      // Not an address a correction replaced or that bounced: nobody opted out there, so it goes with the business (audit F-237-1).
+      .where(and(eq(businesses.id, businessId), notInArray(suppressionList.source, NOBODY_ASKED_SOURCES))),
   );
   await tx.insert(offboardedAttestations).select(
     tx
