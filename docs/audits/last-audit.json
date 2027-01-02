@@ -1,151 +1,86 @@
 {
-  "audit_id": "audit-2026-12-26-02",
-  "started_at": "2026-12-26",
-  "completed_at": "2026-12-26",
+  "audit_id": "audit-2026-12-30-01",
+  "started_at": "2026-12-30",
+  "completed_at": "2026-12-30",
   "status": "complete_with_documented_unresolved_issues",
   "target_branch": "main",
   "repository_note": "GitHub reports the repository as adirathodd/kindword; this session's API access works under the old name adirathodd/review-automation.",
   "previous_audit": {
-    "audit_id": "audit-2026-12-26-01",
+    "audit_id": "audit-2026-12-28-01",
     "status": "complete_with_documented_unresolved_issues",
-    "end_sha": "fa1f6a3e95eea0c9c8ac208294e10ec4fc998523",
-    "fix_prs": [223],
-    "record_note": "Merged as #224 (c4f4103). Earlier records are in the git history of this file."
+    "baseline_sha": "f8491e73e22ee7c73130d383d3ab13b6500c5a0f",
+    "end_sha": "be0889e2d34b7d95980e9476795d0ad780484b47",
+    "original_prs": [230, 231, 232, 233, 228, 229],
+    "fix_prs": [235],
+    "record_note": "Its record is in #236, which was still open when this audit ran. This record replaces it: its finding, observations and open items are carried over below. Full per-PR notes are in #236."
   },
   "baseline": {
-    "sha": "fa1f6a3e95eea0c9c8ac208294e10ec4fc998523",
+    "sha": "be0889e2d34b7d95980e9476795d0ad780484b47",
     "inferred": false,
-    "reasoning": "next_audit_starts_after of audit-2026-12-26-01 (record merged as #224)"
+    "reasoning": "next_audit_starts_after of audit-2026-12-28-01 (record in #236, completed but not merged)"
   },
-  "end_sha": "f8491e73e22ee7c73130d383d3ab13b6500c5a0f",
-  "end_sha_note": "5 squash commits, linear. main moved from 250cf49 to f8491e7 (#225, docs only) at the start of the run; #225 was added to this audit.",
+  "end_sha": "81980f0231f30fd271428cc3436b5d4eb9522798",
+  "end_sha_note": "1 squash commit (#238). main did not move during the run.",
   "spec": {
     "file": "docs/SPEC.md",
-    "note": "Changed by #225, #226 and #227. Claude Doc not read or written. This audit does not edit the SPEC."
+    "note": "Not changed in this period. Claude Doc not read or written. This audit does not edit the SPEC."
   },
-  "not_in_scope": [],
+  "not_in_scope": [
+    "#234 (SPEC sync), #235 (audit fix), #236 (previous record) and #237 (customer correction) are open, not merged"
+  ],
   "direct_commits_outside_prs": [],
   "in_scope": [
     {
-      "pr": 223,
-      "title": "Audit fix for #217: approval rate leaves out replies the AI could not draft (F-217-1)",
-      "url": "https://github.com/adirathodd/kindword/pull/223",
+      "pr": 238,
+      "title": "Remove the draft-wording banner from policy and opt-in pages (FR-23)",
+      "url": "https://github.com/adirathodd/kindword/pull/238",
       "author": "adirathodd",
-      "merge_commit": "8caab36",
-      "merged_at": "2026-12-26T19:43:24Z",
-      "changed_files": ["src/operator/dashboard.test.ts", "src/operator/dashboard.ts"],
+      "merge_commit": "81980f0",
+      "merged_at": "2026-12-30T05:10:15Z",
+      "changed_files": ["src/compliance/compliance.ts"],
       "previously_audited": false,
-      "audit_status": "audited; closes F-217-1; its test fails on the old code; no findings",
-      "findings": []
-    },
-    {
-      "pr": 224,
-      "title": "Audit record: audit-2026-12-26-01 (main 13fcc62..fa1f6a3, 1 finding fixed in #223)",
-      "url": "https://github.com/adirathodd/kindword/pull/224",
-      "author": "adirathodd",
-      "merge_commit": "c4f4103",
-      "merged_at": "2026-12-26T19:43:37Z",
-      "changed_files": ["docs/audits/last-audit.json"],
-      "previously_audited": false,
-      "audit_status": "record only; used as this audit's baseline; no findings",
-      "findings": []
-    },
-    {
-      "pr": 226,
-      "title": "Waitlist notice email leaves out personal details, and the operator sees who joined (D-8)",
-      "url": "https://github.com/adirathodd/kindword/pull/226",
-      "author": "adirathodd",
-      "merge_commit": "a0862d7",
-      "merged_at": "2026-12-26T19:43:51Z",
-      "changed_files": [
-        "docs/SPEC.md",
-        "docs/sync/proposed-spec-changes.md",
-        "src/app/api/waitlist/route.test.ts",
-        "src/app/operator/waitlist/route.ts",
-        "src/app/operator/waitlistDeletion.test.ts",
-        "src/app/protected.test.ts",
-        "src/operator/http.ts",
-        "src/operator/waitlist.ts",
-        "src/operator/waitlistDeletion.ts",
-        "src/operator/waitlistDeletionPage.ts",
-        "src/operator/waitlistPage.ts",
-        "src/waitlist/waitlist.ts"
-      ],
-      "previously_audited": false,
-      "audit_status": "audited; 3 of its tests in src/app/api/waitlist/route.test.ts fail on the old code; no findings; see O-226-1 (older than this PR)",
-      "findings": []
-    },
-    {
-      "pr": 227,
-      "title": "Opt-out figures count people, not addresses (FR-17, FR-18)",
-      "url": "https://github.com/adirathodd/kindword/pull/227",
-      "author": "adirathodd",
-      "merge_commit": "250cf49",
-      "merged_at": "2026-12-26T19:44:04Z",
-      "changed_files": [
-        "docs/SPEC.md",
-        "docs/sync/proposed-spec-changes.md",
-        "src/app/operator/optOut.test.ts",
-        "src/operator/dashboard.test.ts",
-        "src/operator/dashboard.ts",
-        "src/operator/optOut.ts",
-        "src/optout/deletionBlock.ts",
-        "src/optout/optout.test.ts",
-        "src/optout/optout.ts",
-        "src/reports/monthly.test.ts",
-        "src/reports/monthly.ts"
-      ],
-      "previously_audited": false,
-      "audit_status": "audited; closes O-219-1; 7 of the tests in src/app/operator/optOut.test.ts fail on the old code; no findings",
-      "findings": []
-    },
-    {
-      "pr": 225,
-      "title": "SPEC sync at main fa1f6a3 (sync-2026-12-26-02)",
-      "url": "https://github.com/adirathodd/kindword/pull/225",
-      "author": "adirathodd",
-      "merge_commit": "f8491e7",
-      "merged_at": "2026-12-26T19:47:25Z",
-      "changed_files": ["docs/SPEC.md", "docs/sync/last-sync.json", "docs/sync/proposed-spec-changes.md"],
-      "previously_audited": false,
-      "audit_status": "docs only; its changed SPEC lines match the code at 250cf49; no findings; see O-225-1",
+      "audit_status": "audited; removes only the banner, no other wording changes; no findings; see O-238-1",
       "findings": []
     }
   ],
   "completed_stages": ["scope_inventory", "audit", "verification", "remediation (none needed)", "validation", "report"],
-  "method": "Every app code, test and SPEC change was read with the surrounding code. One detached worktree each for #223, #224, #226 and #227 at its merge commit; #225 read as a diff. The full suite was run at 250cf49 only, not at each intermediate commit. New tests of #223, #226 (route test) and #227 (opt-out test) were run against the code from before each PR.",
+  "method": "The word-level diff of #238 was read with the page builders, the wording versions and the operator's texting registration page, which all depend on the same draft versions. The full suite was run on main with #235 merged in, because #235 was last tested on be0889e.",
   "spec_requirements_reviewed": [
-    "FR-18, Success metrics, Quality checks: approval rate without edits (#223)",
-    "D-8, Security, Retention: waitlist notice and the operator's list (#226)",
-    "Hard constraint: personal details stay out of logs (#226, #227)",
-    "FR-8, FR-17, FR-18, D-13, D-23: opt-out figures count people; suppression and confirmations unchanged (#227)",
-    "FR-20: deletion requests stay out of the opt-out figures (#227)",
-    "Implementation status rows and decisions against the code (#225)"
+    "FR-23 and its status row: opt-in page, SMS terms, SMS privacy, Kindword terms and privacy (#238)",
+    "FR-3: the wording version stored with an opt-in still matches the consent wording, which did not change (#238)"
   ],
   "findings": [],
-  "observations": [
+  "carried_over_findings": [
     {
-      "id": "O-226-1",
-      "pr": 226,
-      "summary": "Not from this PR, which flagged it: the draft Kindword privacy page lists what the waitlist collects (name, business, email, Google Maps link) but not what the business does, which the form asks for and the SPEC's Scope lists ('kind of business'). Not changed: the wording is a draft that waits for owner and lawyer approval. Suggested: 'Waitlist requests: name, business, what it does, email and Google Maps link.'"
-    },
-    {
-      "id": "O-225-1",
-      "pr": 225,
-      "summary": "docs/sync/last-sync.json still lists FR-17 and FR-18 as partial, F-217-1 as a bug on main, and the work of #223, #226 and #227 as not built. It records the sync at fa1f6a3; docs/SPEC.md was corrected before merging. The next sync replaces it."
-    },
-    {
-      "id": "O-221-1",
-      "pr": 221,
-      "summary": "From reading, not reproduced: the copy page says a sign-up, proof of consent or opt-out kept for the entered phone or email is in the file, but it is left out when the operator leaves the record holding that address unticked. The file is right; only the sentence is too definite."
-    },
-    {
-      "id": "O-210-1",
-      "pr": 210,
-      "summary": "Text that predates the decision that the operator connects as a manager: the draft Kindword terms say 'Google access uses your own grant' (src/compliance/compliance.ts), the offboarding text says 'Kindword does not yet revoke its Google access: remove that from the owner's Business Profile by hand' (src/operator/statusSection.ts), and comments in src/google/endpointGuard.ts and src/retention/businesses.ts still plan a revoke. Not changed: no location can be connected yet, and the terms wait for the lawyer. Suggested terms wording: 'You give us Google access by adding our Google account as a manager of your profile, and you can remove it at any time; we never ask for your password.'"
+      "id": "F-232-1",
+      "pr": 232,
+      "severity": "low",
+      "status": "fixed in #235 (open)",
+      "classification": "introduced by #232",
+      "spec": "D-21: retries go on for 3 days, then the reply goes back to the owner's inbox as not posted; runs in which the whole review check fails count too. D-20: lost access also puts posting by hand on hold.",
+      "summary": "With all three Google settings blank and no location with working access, the reviews job skips countUncheckedReplies. An approved reply at a location whose access was lost (refresh_failed) is then never posted, cannot be posted by hand and never returns to the owner, while the job reports success.",
+      "conditions": "Blank Google settings together with a refresh_failed token. No location can be connected yet, so it cannot happen in production today.",
+      "evidence": "New test in src/jobs/run.test.ts through the real job: passes at 55ac73c (before #232), fails at 947a329 (#232), passes with the fix."
     }
   ],
-  "closed_in_period": ["F-217-1 (#223)", "O-222-1 (#223, #225, #226, #227)", "O-219-1 (#227)"],
+  "observations": [
+    {
+      "id": "O-238-1",
+      "pr": 238,
+      "summary": "For the owner, not a bug: the SPEC's FR-23 row still lists owner approval of the draft wording as missing. With the banner gone, the only public signs of that are '(draft)' in the effective dates on the terms and privacy pages and the '-draft' version labels. The operator's texting registration page still says not to submit the campaign until the wording is final."
+    },
+    {
+      "id": "O-232-1",
+      "pr": 232,
+      "summary": "docs/ONBOARDING.md says a request that can't go out within 72 hours of the visit is skipped. FR-5 and the code count the 72 hours from when the request was due (2 hours after the visit by default). The guide errs on the safe side; wording only, not changed."
+    },
+    {
+      "id": "O-229-1",
+      "pr": 229,
+      "summary": "The SPEC's FR-18 and FR-19 status rows do not mention the bounce and spam counts of #233 (they are described only under Decisions needed). docs/sync/proposed-spec-changes.md already leaves this to the next sync."
+    }
+  ],
+  "closed_in_period": [],
   "still_open_from_earlier_audits": [
     "O-191-2 (owner: check production)",
     "O-185-1",
@@ -214,32 +149,42 @@
     "O-169-2",
     "O-169-3",
     "O-203-1",
-    "O-210-1 (repeated above; the terms sentence is now listed as missing in the SPEC's FR-23 row)",
-    "O-221-1 (repeated above)"
+    "O-210-1 (terms wording fixed by #231; left: the offboarding text in src/operator/statusSection.ts and comments in src/google/endpointGuard.ts and src/retention/businesses.ts)"
   ],
-  "fix_prs": [],
+  "fix_prs": [
+    {
+      "pr": 235,
+      "url": "https://github.com/adirathodd/kindword/pull/235",
+      "branch": "fix/audit-232-revoked-replies-return",
+      "base": "main",
+      "fixes": ["F-232-1"],
+      "original_prs": [232],
+      "mergeable": "no conflicts with main 81980f0; full suite passes on the combination; needs owner approval",
+      "depends_on": [],
+      "opened_by": "audit-2026-12-28-01"
+    }
+  ],
   "tests_added": [],
   "validation": {
     "environment": "local Postgres 16 (CI uses 17); Node 24 via npx; 4 shards, one database each",
-    "main_250cf49": {
+    "main_81980f0": "CI check passed; not run separately here",
+    "main_81980f0_plus_235": {
       "format_check": "pass",
       "lint": "pass",
-      "vitest": "1395/1395",
+      "vitest": "1414/1414",
       "next_build": "pass",
       "drizzle_kit_generate": "no schema changes"
     },
-    "main_f8491e7": "docs only on top of 250cf49; suite not run again locally, CI passed",
-    "tests_of_223_without_its_fix": "1 of 22 fails (src/operator/dashboard.test.ts)",
-    "tests_of_226_without_its_change": "3 of 24 fail (src/app/api/waitlist/route.test.ts)",
-    "tests_of_227_without_its_change": "7 of 21 fail (src/app/operator/optOut.test.ts)",
-    "temporary_probe_227": "Not committed. 25 rounds of three simultaneous STOPs plus the operator's entry, 25 rounds of the same phone at two locations at once, and one mixed sequence: each person counted once per location, no deadlock",
-    "ci_main": "passed for 250cf49 and f8491e7; cancelled by the next merge for 8caab36, c4f4103 and a0862d7, which 250cf49 contains",
     "not_run": "no live Google, Twilio, Resend or AI call; no browser check; Vercel project and production not inspected"
   },
-  "merge_order": ["This record only; no fix PRs"],
+  "merge_order": [
+    "#235 and this record are independent; any order",
+    "This record replaces #236: merge this one and close #236. They change the same file, so merging both will conflict."
+  ],
   "unresolved": [
+    "F-232-1 stays on main until #235 is merged",
     "observations above and items in still_open_from_earlier_audits",
     "Claude Doc edits pending (not accessed); listed in docs/sync/proposed-spec-changes.md"
   ],
-  "next_audit_starts_after": "f8491e73e22ee7c73130d383d3ab13b6500c5a0f"
+  "next_audit_starts_after": "81980f0231f30fd271428cc3436b5d4eb9522798"
 }
