@@ -1,25 +1,25 @@
 {
-  "sync_id": "sync-2027-01-02-05",
-  "synced_at": "2027-01-02, from about 17:46 UTC (scheduled)",
+  "sync_id": "sync-2027-01-02-06",
+  "synced_at": "2027-01-02, from about 20:46 UTC (scheduled)",
   "repository": "adirathodd/review-automation (GitHub API name: adirathodd/kindword)",
   "target_branch": "main",
-  "audited_sha": "1e8bfa5ea22b0f737cea9e4af0313282ee3596be",
+  "audited_sha": "0e332133e060257b460425acbea7c0a15cb83e82",
   "main_moved_during_run": "no",
   "previous_sync": {
-    "sync_id": "sync-2026-12-30-01",
-    "audited_sha": "81980f0231f30fd271428cc3436b5d4eb9522798",
+    "sync_id": "sync-2027-01-02-05",
+    "audited_sha": "1e8bfa5ea22b0f737cea9e4af0313282ee3596be",
     "status": "complete_with_documented_discrepancies",
-    "pr": "#239 (merged). The reruns at the same SHA (2026-12-30-02 to 2027-01-02-04) are in the Notion log"
+    "pr": "#241 (merged)"
   },
-  "commits_reviewed": "81980f0..1e8bfa5, 4 commits: #235 (audit fix F-232-1), #237 (correct one customer's details), #239 (SPEC sync), #240 (audit record)",
+  "commits_reviewed": "1e8bfa5..0e33213, 4 commits: #242 (audit fixes F-237-1 to F-237-3), #243 (audit record), #241 (SPEC sync), #244 (owner decisions of 2027-01-02)",
   "sources_of_truth": {
     "spec": "docs/SPEC.md and the Claude Doc https://claude.ai/artifact/2MP1j84JD2TXC7B8SwriPs, always kept in sync (D-1)",
     "status_and_priorities": "Notion: Kindword (v1.0), https://app.notion.com/p/420000200ba98170a686ee8e3cb40d3d",
     "sync_log": "Notion: SPEC sync log, https://app.notion.com/p/421000200ba9812c94dccabe099500f0",
     "doc_status": "No Claude Docs connector in this session; edits the Doc still needs: docs/sync/proposed-spec-changes.md"
   },
-  "evidence": "Non-test source diffs of #235 and #237 read in full, test names only for their new tests. 1,445 of 1,445 tests on Node 24 and Postgres 16 (4 shards, one database each); format, lint and build pass; CI green on 1e8bfa5. No live Google, Twilio, Resend or AI call; no browser check; production not looked at",
-  "requirements_reviewed": "FR-15 (#235), and FR-3, FR-5, FR-6, FR-8, FR-9, FR-19, FR-20 and FR-23 where #237 touches them. No other application code changed since 81980f0, so every other status is carried over from sync-2026-12-30-01",
+  "evidence": "Full diff of #242, and the email webhook and delivery code for the #244 decision, read. 1,449 of 1,449 tests on Node 24 and Postgres 16 (4 shards, one database each); format, lint and build pass; CI green on 0e33213. Resend's suppression behavior comes from a web search of resend.com docs (the site itself is not reachable from the session). No live Google, Twilio, Resend or AI call; no browser check; production not looked at",
+  "requirements_reviewed": "FR-6, FR-20, Retention and the Data model where #242 touches them; FR-8 and FR-18 for #244. No other application code changed since 1e8bfa5, so every other status is carried over from sync-2027-01-02-05",
   "requirements": {
     "implemented": [
       "FR-1",
@@ -27,7 +27,6 @@
       "FR-5",
       "FR-6",
       "FR-7",
-      "FR-8",
       "FR-9",
       "FR-10",
       "FR-12",
@@ -40,25 +39,28 @@
       "Google least privilege (Provider notes)",
       "Retention (Security)"
     ],
-    "partial": ["FR-2", "FR-2a", "FR-11", "FR-13", "FR-15", "FR-20", "FR-23", "FR-24", "FR-25"],
+    "partial": ["FR-2", "FR-2a", "FR-8", "FR-11", "FR-13", "FR-15", "FR-20", "FR-23", "FR-24", "FR-25"],
     "not_implemented": [],
     "later": ["FR-4", "FR-21"],
     "noncompliant": [],
     "status_changes_since_last_sync": {
-      "none": "FR-15 and FR-20 stay Partial: no location can be connected to Google yet, and the stored Google access is not deleted at offboarding. FR-23 stays Partial: the draft wording is not approved and opt-in records are not used as consent by imports"
+      "FR-8": "Implemented -> Partial: the rule decided on 2027-01-02 (hard bounces and spam complaints stop review emails at that business) is not built. Nothing regressed"
     },
     "bugs_on_main": []
   },
   "spec_changes": [
-    "Header and status sentence -> 1e8bfa5",
-    "FR-15 row: the 3 days also count with the Google settings blank and access lost (#235)",
-    "FR-19 row: corrected, customer_correction_request and channel_changed audit rows (#237)",
-    "FR-20 row: the customer-correction page (#237)"
+    "Header and status sentence -> 0e33213",
+    "FR-8 requirement: the owner decision of 2027-01-02 on hard bounces and spam complaints (#244)",
+    "FR-8 row: Implemented -> Partial, that rule is not built",
+    "FR-6, FR-20, Retention rows and the offboarded_opt_outs Data model row: #242",
+    "FR-18 row: points to FR-8 for the rule",
+    "Decisions needed, email bounces: answered question removed; Resend's team-wide suppression list added as an open point"
   ],
   "doc_edits_pending": "docs/sync/proposed-spec-changes.md",
-  "notion_changes": "See the SPEC sync log entry sync-2027-01-02-05",
-  "open_documentation_prs": ["this PR (sync-2027-01-02-05)"],
+  "notion_changes": "See the SPEC sync log entry sync-2027-01-02-06",
+  "open_documentation_prs": ["this PR (sync-2027-01-02-06)"],
   "decided_not_built": [
+    "Hard bounces and spam complaints stop later review emails at that business (FR-8, decided 2027-01-02)",
     "Google connect by the operator as a manager, two lookups, pasted-review clean-up; waits for the Business Profile API application",
     "Deleting the stored Google token at offboarding (same step)",
     "Test text to the owner (after Twilio)"
@@ -72,10 +74,10 @@
     "Report data (ask Google)",
     "NY sales tax",
     "O-139-1 (low)",
-    "What an email bounce or spam complaint does (SPEC, Decisions needed; a lawyer should check whether a complaint is an opt-out)",
+    "Email bounces and complaints, what is left: soft bounces, emailing the operator, counting owner emails, Resend's team-wide suppression list; a lawyer should check whether a complaint is an opt-out",
     "Replies the AI cannot draft: defaults (2), (4) and (5)",
     "Copy of one customer's data: defaults other than (2) and (5)",
-    "Correcting one customer's details: all eight defaults (#237; a lawyer should check)",
+    "Correcting one customer's details: the eight defaults (#237; a lawyer should check). Only the export of a replaced address is decided (#244)",
     "What counts as a heavily edited draft, and how rejected and heavily edited drafts are reviewed",
     "Lawyer checks: D-13, D-18, D-20, consent points (#155), O-158-3 periods, deletion, export and one customer's copy, copying reviews by hand (#159), whether to record the date of an opt-out request (#219)",
     "Confirm: a customer who texts STOP one month and unsubscribes in a later month counts only in the first (#227, built that way)",
@@ -99,6 +101,6 @@
     "Lawyer checks listed under open_decisions"
   ],
   "status": "complete_with_documented_discrepancies",
-  "next_sync_starts_after": "1e8bfa5ea22b0f737cea9e4af0313282ee3596be",
+  "next_sync_starts_after": "0e332133e060257b460425acbea7c0a15cb83e82",
   "reruns_at_same_sha": []
 }
