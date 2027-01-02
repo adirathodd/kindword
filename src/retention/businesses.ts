@@ -39,6 +39,7 @@ import {
   ownerAccounts,
   suppressionList,
 } from "../db/schema";
+import { REPLACED_SOURCE } from "../optout/deletionBlock";
 import {
   countsTowardStop,
   logPurgeFailure,
@@ -139,7 +140,8 @@ async function keepRecords(tx: Tx, businessId: string) {
       .from(suppressionList)
       .innerJoin(locations, eq(locations.id, suppressionList.locationId))
       .innerJoin(businesses, eq(businesses.id, locations.businessId))
-      .where(eq(businesses.id, businessId)),
+      // Not the address a correction replaced: nobody opted out there, so it goes with the business (audit F-237-1).
+      .where(and(eq(businesses.id, businessId), ne(suppressionList.source, REPLACED_SOURCE))),
   );
   await tx.insert(offboardedAttestations).select(
     tx

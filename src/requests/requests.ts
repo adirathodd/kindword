@@ -620,13 +620,10 @@ async function deliver(
         return;
       }
       // FR-6: a request whose text was refused goes by email instead (one channel per request, never both).
-      if (
-        refused &&
-        rr.channel === "sms" &&
-        rr.attempt === 1 &&
-        c.normalizedEmail &&
-        !(await isOptedOut(tx, l.id, c))
-      ) {
+      // Read again: a correction saved since the claim changes the address, and blocks the old one (audit F-237-3).
+      if (!refused || rr.channel !== "sms" || rr.attempt !== 1) return;
+      const [current] = await tx.select().from(customers).where(eq(customers.id, c.id));
+      if (current?.normalizedEmail && !(await isOptedOut(tx, l.id, current))) {
         const [fb] = await tx
           .insert(reviewRequests)
           .values({ visitId: rr.visitId, scheduledFor: now, channel: "email", attempt: 1 })
