@@ -1,25 +1,25 @@
 {
-  "sync_id": "sync-2026-12-26-06",
-  "synced_at": "2026-12-26, from about 20:46 UTC (scheduled)",
+  "sync_id": "sync-2026-12-30-01",
+  "synced_at": "2026-12-30, from about 05:46 UTC (scheduled)",
   "repository": "adirathodd/review-automation (GitHub API name: adirathodd/kindword)",
   "target_branch": "main",
-  "audited_sha": "f8491e73e22ee7c73130d383d3ab13b6500c5a0f",
+  "audited_sha": "81980f0231f30fd271428cc3436b5d4eb9522798",
   "main_moved_during_run": "no",
   "previous_sync": {
-    "sync_id": "sync-2026-12-26-02",
-    "audited_sha": "fa1f6a3e95eea0c9c8ac208294e10ec4fc998523",
+    "sync_id": "sync-2026-12-28-01",
+    "audited_sha": "be0889e2d34b7d95980e9476795d0ad780484b47",
     "status": "complete_with_documented_discrepancies",
-    "pr": "#225 (merged as f8491e7). The reruns at the same SHA (2026-12-26-03 to -05) are in the Notion log"
+    "pr": "#234 (open; its commits are included in this PR). The reruns at the same SHA (2026-12-28-02 to 2026-12-29-08) are in the Notion log"
   },
-  "commits_reviewed": "fa1f6a3..f8491e7, 5 commits: #223, #224, #226, #227, #225",
+  "commits_reviewed": "be0889e..81980f0, 1 commit: #238. f8491e7..be0889e (#228 to #233) was reviewed by sync-2026-12-28-01",
   "sources_of_truth": {
     "spec": "docs/SPEC.md and the Claude Doc https://claude.ai/artifact/2MP1j84JD2TXC7B8SwriPs, always kept in sync (D-1)",
     "status_and_priorities": "Notion: Kindword (v1.0), https://app.notion.com/p/420000200ba98170a686ee8e3cb40d3d",
     "sync_log": "Notion: SPEC sync log, https://app.notion.com/p/421000200ba9812c94dccabe099500f0",
     "doc_status": "No Claude Docs connector in this session; edits the Doc still needs: docs/sync/proposed-spec-changes.md"
   },
-  "evidence": "Non-test code diff of those PRs read on main f8491e7. 1,395 of 1,395 tests on Node 24 and Postgres 16; format and lint pass; build not run locally, CI green on f8491e7. Open PR #228 not counted as merged. No live Google, Twilio, Resend or AI call; production not looked at",
-  "requirements_reviewed": "FR-8, FR-17, FR-18, FR-19, FR-23, Retention and the Waitlist, dashboard, approval rate and opt-out decision items checked against the changed code. No code changed for the other rows, so their status is carried over from sync-2026-12-26-02, which read the whole SPEC",
+  "evidence": "The #238 diff read in full. 1,413 of 1,413 tests on Node 24 and Postgres 16 (4 shards); format and lint pass; build not run locally, CI green on 81980f0. No live Google, Twilio, Resend or AI call; production not looked at",
+  "requirements_reviewed": "FR-23 and the draft warning on the texting registration page (FR-1), against #238. No other code changed since be0889e, so every other status is carried over from sync-2026-12-28-01 and -02",
   "requirements": {
     "implemented": [
       "FR-1",
@@ -45,22 +45,22 @@
     "later": ["FR-4", "FR-21"],
     "noncompliant": [],
     "status_changes_since_last_sync": {
-      "FR-17": "Partial -> Implemented: opt-outs count people (#227)",
-      "FR-18": "Partial -> Implemented: same count (#227), and owner-written replies are left out of the approval rate (#223)"
+      "none": "FR-23 stays Partial: #238 removed the draft banner only, not the draft status of the wording. FR-17 and FR-18 went from Partial to Implemented in sync-2026-12-28-01 (#232, #233)"
     },
     "bugs_on_main": [
-      "O-221-1 (low, wording, src/operator/customerCopyPage.ts): the copy page can say an opt-in, proof or opt-out is in the file when it was left out for an unticked record; the file is right"
+      "F-232-1 (low; FR-15, D-20, D-21): with the Google settings blank and a location's access lost, an approved reply never goes back to the owner. Fix open in #235. sync-2026-12-28-01 missed it; confirmed on be0889e by sync-2026-12-28-02, and #238 does not touch that code"
     ]
   },
   "spec_changes": [
-    "Header and status sentence -> f8491e7",
-    "FR-8 row: operator-recorded opt-outs count once per person (#227)",
-    "FR-19 row: person=repeat on opt-out rows (#227)",
-    "FR-23 row: the privacy page's waitlist line leaves out what the business does (O-226-1), under Missing"
+    "Header and status sentence -> 81980f0",
+    "FR-17 row: #232 in the status cell",
+    "FR-18 row: bounce and spam counts, the 0.10% flag, counted only (#233)",
+    "FR-19 row: email_bounced and email_complained audit rows (#233)",
+    "FR-23 row: no edit needed for #238. It never mentioned the banner, and the wording still needs approval"
   ],
   "doc_edits_pending": "docs/sync/proposed-spec-changes.md",
-  "notion_changes": "See the SPEC sync log entry sync-2026-12-26-06",
-  "open_documentation_prs": ["this PR (sync-2026-12-26-06)", "#228 (audit record audit-2026-12-26-02)"],
+  "notion_changes": "See the SPEC sync log entry sync-2026-12-30-01",
+  "open_documentation_prs": ["this PR (sync-2026-12-30-01), which includes and replaces #234", "#236 (audit record)"],
   "decided_not_built": [
     "Google connect by the operator as a manager, two lookups, pasted-review clean-up; waits for the Business Profile API application",
     "Deleting the stored Google token at offboarding (same step)",
@@ -74,33 +74,34 @@
     "Employer check",
     "Report data (ask Google)",
     "NY sales tax",
-    "Bounce and complaint handling (Notion)",
     "O-139-1 (low)",
+    "What an email bounce or spam complaint does (SPEC, Decisions needed; a lawyer should check whether a complaint is an opt-out)",
     "Replies the AI cannot draft: defaults (2), (4) and (5)",
     "Copy of one customer's data: defaults other than (2) and (5)",
     "What counts as a heavily edited draft, and how rejected and heavily edited drafts are reviewed",
     "Lawyer checks: D-13, D-18, D-20, consent points (#155), O-158-3 periods, deletion, export and one customer's copy, copying reviews by hand (#159), whether to record the date of an opt-out request (#219)",
-    "Confirm: a customer who texts STOP one month and unsubscribes in a later month counts only in the first (#227, built that way)"
+    "Confirm: a customer who texts STOP one month and unsubscribes in a later month counts only in the first (#227, built that way)",
+    "Four gaps in Kindword's terms and privacy pages (Notion, from #231)"
   ],
   "open_observations": [
-    "Full list: still_open_from_earlier_audits in docs/audits/last-audit.json (newer version in #228)",
+    "Full list: still_open_from_earlier_audits in docs/audits/last-audit.json. Closed since: O-221-1 (#230), O-226-1 (#231)",
     "O-191-2 (owner: check production)",
-    "O-210-1: the terms and the offboarding page text are app changes, tracked in Notion",
-    "O-226-1: the draft privacy page's waitlist line leaves out what the business does; tracked in Notion"
+    "O-210-1: the terms sentence is fixed (#231); the offboarding page text is still an app change",
+    "O-232-1 (audit record in #236) looks wrong: docs/ONBOARDING.md matches the SPEC and the code for the first request, so do not change it"
   ],
   "owner_actions": [
-    "Review and merge this PR",
-    "Review #228",
+    "Review and merge this PR, then close #234 without merging it",
+    "Review #235, #236 and #237",
     "Run the 30-review sample test with an AI key (npm run drafts:sample)",
     "Check production: live businesses with no posting authorization; live businesses with a texting number and no attestation",
     "Copy the pending edits in docs/sync/proposed-spec-changes.md into the Claude Doc",
     "Share a real test sheet with the service account and press Read the sheet now (Week 1 gate)",
     "Point an uptime monitor at GET /api/status/jobs (#62)",
-    "Resend webhook for email.delivered (#66)",
-    "Approve the DRAFT terms and privacy wording (FR-23)",
+    "Resend webhook for email.delivered, email.bounced and email.complained (#66, #233)",
+    "Approve the DRAFT terms, privacy and SMS wording (FR-23). The pages no longer show a banner saying it is a draft (#238)",
     "Lawyer checks listed under open_decisions"
   ],
   "status": "complete_with_documented_discrepancies",
-  "next_sync_starts_after": "f8491e73e22ee7c73130d383d3ab13b6500c5a0f",
+  "next_sync_starts_after": "81980f0231f30fd271428cc3436b5d4eb9522798",
   "reruns_at_same_sha": []
 }
